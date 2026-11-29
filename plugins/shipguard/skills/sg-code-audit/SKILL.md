@@ -535,6 +535,13 @@ In `deep` and `paranoid` modes only (skip in `quick`/`standard`), run targeted t
 
 If tests fail, do NOT revert — log the failure and set `"test_regression": true` on the affected zone's results. The fix may be correct while the test needs updating. Print: `Targeted tests: {N} test files run, {M} failures`
 
+### Step 2.6: Independent fix verification (fix mode)
+
+Treat each merged zone commit as a fix lot. Dispatch one verifier per lot that did not write it, told
+to break the fix, to confirm each new test fails with the fix reverted, and to look for the same
+defect one step further (other callers, sibling paths, the inverse case). Record its findings on the
+zone; a lot whose verifier found a defect is reported as unverified, never as fixed.
+
 ### Step 3: Handle failures
 
 If ANY syntax check fails:
@@ -646,6 +653,9 @@ Merge all zone results into a single aggregated file following the **canonical s
   `fix_tier`, `fix_tier_reason`, `negative_evidence`, `verification_score`, `verified`, `lifecycle`,
   and (for UI bugs) `impacted_routes`; cross-zone bugs also carry deterministic `flow_evidence`.
 - `scope_info`: all fields in diff mode, `{"mode": "full"}` otherwise.
+- `summary.coverage`: counts of zone `files_read.full` and `diff_only`, plus every `not_read`
+  entry, every in-scope file missing from its zone's lists, and every file of a failed or skipped
+  zone, each with its reason.
 
 ### Step 3: Derive impacted routes
 

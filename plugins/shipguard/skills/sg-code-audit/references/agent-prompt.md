@@ -53,6 +53,12 @@ If they differ, run `git reset --hard {base_sha}` so you audit exactly the code 
 
 {Activated language checklists from references/checklists.md — only the detected languages}
 
+{IF the zone contains test files}
+## Changed Tests
+
+{Changed Tests Checklist from references/checklists.md}
+{END IF}
+
 ## Severity Definitions (STRICT — use only these 4 values, lowercase)
 
 | Severity | When to use |
@@ -190,6 +196,7 @@ The JSON MUST follow this exact schema:
   "zone": "{zone.paths[0]}",
   "round": {round_number},
   "files_audited": <number of files you actually read>,
+  "files_read": {"full": ["<path read completely>"], "diff_only": ["<path read only through its diff>"], "not_read": [{"path": "<path>", "reason": "<why>"}]},
   "duration_ms": <approximate time in milliseconds>,
   "bugs": [
     {
@@ -341,7 +348,7 @@ For these patterns, report ONE summary entry with the total count instead of ind
 
 ## Instructions
 
-1. Read every source file in your scope using the Read tool
+1. Read every source file in your scope using the Read tool. Account for each one in `files_read`: a file you sampled or skipped is `diff_only` or `not_read`, never `full`
 2. For each file, apply ALL checks: round focus + language-specific + application-level + skeptical heuristics
 3. For critical flows, read files OUTSIDE your scope (read-only) to verify caller/callee contracts
 4. Record every bug found in the JSON output

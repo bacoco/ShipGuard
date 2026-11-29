@@ -1,6 +1,6 @@
 ---
 name: sg-ship
-description: "Use when a user asks in ordinary language whether a change is ready, wants ShipGuard to check recent work, or requests end-to-end verification before a PR or release. Resolve and confirm scope conversationally, then orchestrate code bugs, applicable contract/invariant logic, behavior changes, visual evidence, and human review without requiring the user to know skill names or flags."
+description: "Use when a user asks in ordinary language whether a change is ready, wants ShipGuard to check recent work, or requests end-to-end verification before a PR or release. Resolve and confirm scope conversationally, then orchestrate code bugs, applicable contract/invariant logic, trust boundaries, behavior changes, visual evidence, and human review without requiring the user to know skill names or flags."
 ---
 
 # sg-ship — Conversational ShipGuard orchestration
@@ -50,9 +50,18 @@ ordinary-language authorization into the internal audit fix control.
 
 ## Phase 0 — Scope & plan (once)
 
+0. **Confirm the tree under review is the line that will ship.** Compare HEAD with the most
+   recently committed local branches and worktrees (`git for-each-ref --sort=-committerdate
+   refs/heads`, `git worktree list`). If HEAD is far behind an actively moving branch, or the only
+   change in scope is old uncommitted work, say so and settle the target before any lane runs.
+   Record `head_sha`; before the summary, compare it with the tip of the shipping branch and report
+   any drift. Results describe `head_sha` only.
 1. **Resolve the diff once.** Default scope = committed changes vs the merge-base of the upstream branch:
    - `base = git merge-base HEAD @{upstream}` (fall back to the repo's default branch if no upstream is set); `--diff=<ref>` overrides the base; `--all` means full-repo scope.
    - Scope = `git diff {base}...HEAD` (three-dot). **The diff scope covers committed changes only.**
+   - Name the base and its commit in the scope question. When the line has not shipped, also offer
+     [everything not yet in production](../sg-boundary-audit/SKILL.md#scope) as the base; a recent
+     slice leaves earlier unshipped defects unaudited.
    - If `git status --porcelain` shows uncommitted or staged work, include that fact in the single
      scope question. Do not create a separate interrogation round.
    - The resolved ref is passed as an explicit `--diff={ref}` to every lane. Passing `--diff` also suppresses each sub-skill's own interactive scope question — the lanes never re-ask.
@@ -74,6 +83,14 @@ ordinary-language authorization into the internal audit fix control.
    - **ambiguous**: fold one short clarification into the scope question, naming the candidate and
      why its contract is unclear. Never ask the user what a lane or flag means.
 
+   Classify the boundary lane the same way. Candidate signals: the diff touches identity or
+   permission signals, outgoing calls or exports, rendering or execution of received data,
+   identifiers taken from requests or files, or modes and flags that relax a control.
+
+   Check whether a live instance or long-running job shares this machine (running processes, the
+   project's own status commands), or ask in the scope question. If one does, plan
+   targeted tests only and the single full suite at the end, and say so.
+
    If the visual lane is applicable but `{base_url}` is down and `_config.yaml` declares `app.start`, start the app once for the whole pipeline: `node visual-tests/shipguard.mjs serve` (copy the CLI from `$SHIPGUARD_PLUGIN_ROOT/cli/shipguard.mjs` if missing). Stop it after Phase 5 with `node visual-tests/shipguard.mjs stop` — only if the CLI started it.
 
 2bis. **Write the lane manifest.** Create `visual-tests/_results/run.json` now and update it after every phase, so skipped work is *declared*, never silent:
@@ -87,6 +104,7 @@ ordinary-language authorization into the internal audit fix control.
   "lanes": {
     "audit":   {"status": "pending", "reason": "awaiting Phase 1"},
     "logic":   {"status": "pending", "reason": "awaiting Phase 1.5"},
+    "boundary": {"status": "pending", "reason": "awaiting Phase 1.6"},
     "process": {"status": "pending", "reason": "awaiting Phase 2"},
     "visual":  {"status": "skipped", "reason": "no agent-browser"},
     "crawl":   {"status": "not-applicable", "reason": "crawl is a CLI recette lane (shipguard run) — not part of the diff pipeline"}
@@ -137,6 +155,16 @@ audit as its internal explicit opt-in:
 ```
 
 The tree **mutates during Phase 1** in this case, so after the audit lane finishes, **re-resolve the scope** before Phase 2 (the audit's fixes are now part of the tree) and label the audit-fix delta **separately** in the Phase 5 summary — never blend the audit's edits into the user's own change.
+
+**Before writing fixes and again before merging**, list other unmerged branches and worktrees and
+any commits newer than `head_sha` that touch the files to be fixed (`git log {head_sha}..{ref} --
+{files}` for each). Report each overlap and reconcile with that work instead of stacking a second
+fix; a fix ported mechanically onto a moved line must be verified again on that line.
+
+**Verify every fix lot independently**, whichever workflow wrote it (the audit lane,
+`sg-fix-user-rules`, `sg-visual-fix`): one verifier that did not write the lot is told to break the
+fix, to confirm each new test fails with the fix reverted, and to look for the same defect one step
+further (other callers, sibling paths, the inverse case). Report its findings before merging.
 
 This produces `visual-tests/_results/audit-results.json` with `impacted_backend[]` (`{endpoint, reason, severity}` objects) and `impacted_ui_routes[]` (`{route, reason, severity, bug_count}` objects) — the lists the next lanes consume.
 
@@ -201,6 +229,18 @@ As with every executable lane, set `logic.status = "running"` before invocation;
 Logic findings judge absolute contracts and invariants. They do not replace the before/after
 process lane, even when the logic result is clean.
 
+## Phase 1.6 — Boundary audit (trust and egress)
+
+When classified applicable, run:
+
+```
+/sg-boundary-audit --diff={ref} --report-only [--focus={path}]
+```
+
+It writes `visual-tests/_results/boundary-results.json` and `boundary-report.md`. Set `running`
+before invocation and `ran` only once the result is readable. Otherwise record `not-applicable`
+with the Phase 0 reason, or `skipped` with the user's exclusion.
+
 ---
 
 ## Phase 2 — Process check (dynamic behavior)
@@ -254,6 +294,9 @@ When the visual lane was skipped (user exclusion, headless project, or no browse
 dashboard still shows **Code Audit**, **Logic** when applicable, and **Process** — every lane writes
 its results to `visual-tests/_results/`, so the review works without a browser run.
 
+The boundary lane appears only as a lane chip; its findings are not in the Findings tab, so link
+`boundary-report.md` in the summary.
+
 ---
 
 ## Phase 5 — Consolidated summary
@@ -261,6 +304,8 @@ its results to `visual-tests/_results/`, so the review works without a browser r
 Print one summary across all applicable lanes:
 - **Static:** bugs by severity (from `visual-tests/_results/audit-results.json`)
 - **Logic:** confirmed violations / risks / contract conflicts / uncovered, `not applicable — reason`, or `skipped — user exclusion` (from `logic-results.json`)
+- **Boundaries:** findings by boundary and every egress without established approval, or the lane's reason (from `boundary-results.json`)
+- **Target and coverage:** `head_sha`, the base and any drift since Phase 0. Merge the code and boundary lanes' per-file statements into changed files read fully, read by diff only, and not read. Never call the change ready while a changed file was not read, unless the summary names it as a gap.
 - **User actions** (when applicable): list the proposal IDs, intended targets, observed outcomes for the reported and ordinary cases, and remaining verification. Link the temporary user-rule report in the summary.
 - **Behavior:** units changed / new errors / surprises, reasoned-vs-measured mix (from `visual-tests/_results/process-results.json`)
 - **Visual:** pass/fail on impacted routes (or "skipped — reason")
@@ -292,7 +337,12 @@ implementation and verification steps.
 
 ## Final checklist
 
-- [ ] Scope resolved once; one plain-language scope/plan question asked only if needed
+- [ ] Target confirmed against recent branches and worktrees; `head_sha` pinned and drift reported
+- [ ] Scope resolved once with a named base (unshipped line offered when applicable); one plain-language scope/plan question asked only if needed
+- [ ] Live instance or long job on the machine checked; heavy runs limited accordingly
+- [ ] `/sg-boundary-audit --diff={ref} --report-only` run when applicable → `boundary-results.json`, or its reason recorded
+- [ ] Every changed file read fully, read by diff, or named as not read in the summary
+- [ ] Before fixing and before merging: overlapping branches, worktrees and newer commits checked; each fix lot verified independently
 - [ ] Logic candidate detection integrated into that scope decision; no flag or lane knowledge requested from the user
 - [ ] Freshness check done — a still-fresh `visual-tests/_results/audit-results.json` offered for reuse before re-running the audit lane
 - [ ] `/sg-code-audit {depth} --diff={ref} --report-only` run (or with explicit `--fix`, with scope re-resolved afterwards) → `visual-tests/_results/audit-results.json`

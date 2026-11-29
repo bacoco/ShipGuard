@@ -234,6 +234,8 @@ function assertInstructionContract() {
     'Never reconstruct it from the agent\'s output text',
     'Never glob `{results_dir}`',
     'Negative-evidence gate applied to absence claims at every severity',
+    'summary.coverage',
+    'Independent fix verification (fix mode)',
   ]);
   requireText('agent-prompt.md', files.agentPrompt, [
     'Negative Claims Require Positive Proof Of The Search',
@@ -244,12 +246,18 @@ function assertInstructionContract() {
     'node "{artifact_retention_script}" --run-id "{run_id}"',
     'artifact_retention_failed',
     'git commit -a',
+    '"files_read"',
+    'never `full`',
+    '{Changed Tests Checklist from references/checklists.md}',
   ]);
   requireText('checklists.md', files.checklists, [
     'Shell Checklist (`.sh`, `.bash`, `.zsh`)',
     'Read the complete file before judging it.',
     'executed script from a sourced library',
     'Account for `errexit`',
+    'Changed Tests Checklist (test files in scope, any language)',
+    'Protection undone mid-test',
+    'Test that cannot fail',
   ]);
   requireText('verification.md', files.verification, [
     'Negative-Evidence Gate (all severities',

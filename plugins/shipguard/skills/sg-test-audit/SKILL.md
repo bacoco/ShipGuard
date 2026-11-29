@@ -33,7 +33,7 @@ Before writing code or the first test, define the intended result and applicable
 
 Review the exact diff intended for the push. Start with added or changed tests, including changes that touch only tests. Inspect the executable rules and directives they exercise. Follow the affected action for new or changed rules even if no repository test was added. Cite the observation, the test and the rule when available. Mark missing links as unknown.
 
-For the reported case and an ordinary valid case, identify the essential authorized action and verify its observable result through the normal entry point. Ask whether the test would fail if the action never happened. Flag tests that pass because the rule skips the action, narrows away valid inputs, or substitutes an easier result. Check that any justified restriction still allows valid cases to complete. Report missing proof and unresolved findings before the push. Reuse evidence for the same diff and cases.
+For the reported case and an ordinary valid case, identify the essential authorized action and verify its observable result through the normal entry point. Ask whether the test would fail if the action never happened. Flag tests that pass because the rule skips the action, narrows away valid inputs, or substitutes an easier result. Check that any justified restriction still allows valid cases to complete. Apply the [changed-test checks](../sg-code-audit/references/checklists.md#changed-tests-checklist-test-files-in-scope-any-language) to every added or changed test. Report missing proof and unresolved findings before the push. Reuse evidence for the same diff and cases.
 
 ## Fix the scope and preserve the repository
 

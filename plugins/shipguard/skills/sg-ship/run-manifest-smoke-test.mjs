@@ -12,7 +12,7 @@ const phase = skill.match(/2bis\. \*\*Write the lane manifest\.\*\*[\s\S]*?```js
 assert.ok(phase, "Phase 0 run.json example is missing");
 const manifest = JSON.parse(phase[1]);
 
-for (const lane of ["audit", "logic", "process"]) {
+for (const lane of ["audit", "logic", "boundary", "process"]) {
   assert.equal(manifest.lanes[lane].status, "pending", `${lane} pre-claims execution`);
   assert.match(manifest.lanes[lane].reason, /awaiting Phase/, `${lane} has no pending reason`);
 }
@@ -29,5 +29,11 @@ assert.doesNotMatch(
   /"(?:audit|logic|process)"\s*:\s*\{\s*"status"\s*:\s*"ran"/,
   "Phase 0 example contains a false execution receipt",
 );
+
+assert.match(skill, /Confirm the tree under review is the line that will ship/);
+assert.match(skill, /Never call the change ready while a changed file was not read/);
+assert.match(skill, /Before writing fixes and again before merging/);
+assert.match(skill, /Verify every fix lot independently/);
+assert.match(skill, /live instance or long-running job/);
 
 console.log("sg-ship run manifest smoke: ok");

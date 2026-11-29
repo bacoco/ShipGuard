@@ -18,7 +18,7 @@ This file provides guidance to Claude Code, Codex and other coding agents workin
 
 ShipGuard is a Claude Code and Codex plugin providing `sg-*` skills for mission control and diff-scoped verification: code audit, contract/invariant logic audit, process simulation, visual E2E testing, macro recording, review dashboards, and self-improvement. GitHub: `bacoco/ShipGuard`. License MIT. Main branch: `main`.
 
-Pipeline: static **find** (`sg-code-audit`) → applicable semantic **check** (`sg-logic-audit`) → dynamic **simulate** (`sg-process-check`) → visual **confirm** (`sg-visual-run`) → human **decides** (`sg-visual-review`). `sg-ship` detects semantic candidates during one conversational scope decision and orchestrates the applicable lanes. Report-only by default; mutation requires an explicit natural-language request.
+Pipeline: static **find** (`sg-code-audit`) → applicable semantic **check** (`sg-logic-audit`, `sg-boundary-audit`) → dynamic **simulate** (`sg-process-check`) → visual **confirm** (`sg-visual-run`) → human **decides** (`sg-visual-review`). `sg-ship` detects semantic candidates during one conversational scope decision and orchestrates the applicable lanes. Report-only by default; mutation requires an explicit natural-language request.
 
 ## Screenshot evidence and traceability
 
@@ -61,7 +61,7 @@ plugins/shipguard/                   # The plugin itself
 ├── hooks/hooks.json                 # Mission-lock + opt-in dialogue checks
 ├── docs/                            # sandbox.md, codex-migration.md
 ├── examples/                        # e.g. client-validation-report.html
-└── skills/                          # 22 canonical skills + 1 deprecated alias
+└── skills/                          # 23 canonical skills + 1 deprecated alias
     ├── grill-goal/                  # Human interview → confirmed synthesis → standalone Markdown goal
     ├── sg-pre-review/               # Explicit interfaces-first review before coding
     ├── sg-skill-discovery/          # Project skill discovery and review after use
@@ -73,6 +73,7 @@ plugins/shipguard/                   # The plugin itself
     ├── sg-ship/                     # Orchestrator: full pipeline on a diff
     ├── sg-code-audit/               # Parallel audit agents + verification
     ├── sg-logic-audit/              # Contracts, invariants, paths, counterexamples
+    ├── sg-boundary-audit/           # Trust boundaries, data egress, unshipped-line scope
     ├── sg-test-audit/               # Read-only audit of tests that hide broken actions
     ├── sg-fix-user-rules/           # Discovery, selection, repair and outcome verification
     ├── sg-process-check/            # Before/after behavior simulation (reason/hybrid/execute)
