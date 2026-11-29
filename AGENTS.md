@@ -181,7 +181,7 @@ separate marketplaces and caches.
 
 ## Conventions and constraints
 
-- Results contract: skills read/write `visual-tests/_results/` (`audit-results.json` canonical, `audit-results.toon` compact, `logic-results.json`, `process-results.json`, change reports under `change-reports/`). Legacy `.code-audit-results/` is read as a fallback. Keep these paths and JSON shapes stable — skills consume each other's outputs (`--from-audit`, `--from-logic`, `--from-process`).
+- Results contract: skills read/write `visual-tests/_results/` (`audit-results.json` canonical, `audit-results.toon` compact, `logic-results.json`, `boundary-results.json`, `process-results.json`, change reports under `change-reports/`). Legacy `.code-audit-results/` is read as a fallback. Keep these paths and JSON shapes stable — skills consume each other's outputs (`--from-audit`, `--from-logic`, `--from-process`).
 - Version bumps go in `plugins/shipguard/.claude-plugin/plugin.json` (keep `.codex-plugin/plugin.json` and marketplace manifests consistent).
 - Visual flows require `agent-browser` (npm, global). Always close browsers after use.
 - Code-audit dispatch is host-specific: Claude Code uses Agent worktree isolation; Codex report-only uses native delegation and assigned linked worktrees only when the skill's host preflight confirms the required capabilities and authorization.

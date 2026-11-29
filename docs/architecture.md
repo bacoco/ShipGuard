@@ -18,7 +18,7 @@ ShipGuard is composed of 23 canonical skills plus one deprecated alias: a cross-
 | `sg-model-scope-test` | Probe model and effort combinations for scope-protection behavior | Requested model/effort matrix | `PASS`, `FAIL`, or `UNAVAILABLE` per configuration |
 | `sg-beat-reference` | Build a bounded prompt that compares an artifact against a named, fetchable reference | Quality goal + reference + ceiling | Paste-ready comparison-loop prompt |
 | `sg-gauntlet` | Deprecated compatibility alias for `sg-beat-reference` | Former command | Delegates to canonical skill |
-| `sg-ship` | Conversational orchestrator -- proposes scope once, then code -> applicable logic -> process -> visual -> review | User request + repo diff | Unified review across applicable signals |
+| `sg-ship` | Conversational orchestrator -- proposes scope once, then code -> applicable logic and boundary -> process -> visual -> review | User request + repo diff | Unified review across applicable signals |
 | `sg-code-audit` | Parallel AI codebase audit -- dispatches agents to find and fix bugs | Repo source code | `audit-results.json` (structured bug list) |
 | `sg-logic-audit` | Check procedures and algorithms against traceable contracts/invariants; report only | Diff or named procedure/algorithm | `logic-results.json` + `logic-report.md` |
 | `sg-boundary-audit` | Check asserted identity, data egress and its approval, execution of received data, identifier ownership and control-relaxing modes; report only | Diff, or everything not yet in production | `boundary-results.json` + `boundary-report.md` |
@@ -73,7 +73,7 @@ sg-code-audit --> impacted_backend[] --> sg-process-check --from-audit
 sg-process-check --> impacted_ui_routes[] --> sg-visual-run --from-process (visual confirm)
 ```
 
-All result files live in `visual-tests/_results/` (created if missing): `audit-results.json`, `logic-results.json`, `logic-report.md`, `process-results.json`, `visual-results.json`, `report.md`, `fix-manifest.json`, `change-reports/`, `persona-reports/` — plus, since 2.5.0, `run.json` (lane manifest), `findings.json` (derived unified findings), and `crawl-results.json` (measured link/asset checks). `visual-results.json` is the canonical machine-readable visual-run output; `report.md` is its human-readable summary. Legacy `.code-audit-results/` and `.process-check-results/` directories are still read as fallbacks (read-only compat) but are no longer written.
+All result files live in `visual-tests/_results/` (created if missing): `audit-results.json`, `logic-results.json`, `logic-report.md`, `boundary-results.json`, `boundary-report.md`, `process-results.json`, `visual-results.json`, `report.md`, `fix-manifest.json`, `change-reports/`, `persona-reports/` — plus, since 2.5.0, `run.json` (lane manifest), `findings.json` (derived unified findings), and `crawl-results.json` (measured link/asset checks). `visual-results.json` is the canonical machine-readable visual-run output; `report.md` is its human-readable summary. Legacy `.code-audit-results/` and `.process-check-results/` directories are still read as fallbacks (read-only compat) but are no longer written.
 
 ---
 
