@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.18.6 — 2026-11-29
+
+Changes since [2.18.5](https://github.com/bacoco/ShipGuard/releases/tag/v2.18.5),
+covering `v2.18.5..e976d7818fd932b871e23bc242e8415235758f89`.
+
+### Changes
+
+- Tighten the boundary audit trigger and pin lane results to the shipped head (`dbc552b`, #247)
+- Add a boundary audit and check the shipping target before sg-ship (`88880e8`, #247)
+- Document Ponytail as an optional ShipGuard companion (#241) (`3c6277f`)
+- Check the shared Claude and Codex skill source (`0e80dd0`)
+- Require evidence before proposing a new skill (`5be4b70`)
+- docs: study Reflektor review workflow and validation options (#230) (`ae90a49`)
+
 ## 2.18.5 — 2026-11-25
 
 Changes since [2.18.4](https://github.com/bacoco/ShipGuard/releases/tag/v2.18.4),

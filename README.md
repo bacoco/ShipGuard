@@ -46,10 +46,10 @@ You can also ask Claude or Codex to test one or several model/effort combination
 
 ShipGuard replies in the chat with `PASS`, `FAIL`, or `UNAVAILABLE` for each configuration.
 
-## Version 2.18.5
+## Version 2.18.6
 
-Prepared from 21 non-merge commits since 2.18.4,
-through `a633175b78f7`. See the [changelog](CHANGELOG.md#2185--2026-11-25)
+Prepared from 6 non-merge commits since 2.18.5,
+through `e976d7818fd9`. See the [changelog](CHANGELOG.md#2186--2026-11-29)
 for the complete commit range.
 
 ## Consolidated release 2.16.0
@@ -122,10 +122,10 @@ Choose the source files to inspect from the inventory and save their project-rel
 ![ShipGuard Demo](docs/screenshots/code-audit-dark.png)
 
 ```
-code audit → check contracts and invariants → simulate behavior → confirm on screen → human review
+code audit → check contracts, invariants and trust boundaries → simulate behavior → confirm on screen → human review
 ```
 
-ShipGuard closes the loop between static analysis, intended behavior, and visual reality. Code audit finds implementation bugs. Logic Audit checks workflows, state machines, retries, transactions, and algorithms against declared contracts and invariants. Process Check compares before/after behavior. Visual tests verify what users see. You decide what ships.
+ShipGuard closes the loop between static analysis, intended behavior, and visual reality. Code audit finds implementation bugs. Logic Audit checks workflows, state machines, retries, transactions, and algorithms against declared contracts and invariants. Boundary Audit checks who may assert an identity, what leaves the machine and under which approval, whether received data is executed or rendered, whether identifiers are bound to their owner, and whether a mode switches a control off. Process Check compares before/after behavior. Visual tests verify what users see. You decide what ships.
 
 ### Screenshot evidence for issues and pull requests
 
@@ -140,6 +140,7 @@ Record the affected files, revisions, route or command, fixture, environment, ca
 | Visual E2E Debugger | 🟢 Stable | discover → run → review → fix loop |
 | Code Audit | 🟢 Updated in 2.9.0 | report-only default, fix-safety tiers, run isolation, evidence gates |
 | Logic Audit | 🟢 Stable | detected automatically by SG-SHIP; contract/invariant checks and counterexamples |
+| Boundary Audit | 🟢 New in 2.18.6 | run alone or detected automatically by SG-SHIP; a diff or everything not yet in production; report-only |
 | Macro Recorder | 🟢 Stable | record → replay via YAML manifests |
 | Self-Improving Engine | 🟡 Experimental | sg-improve + sg-scout, evolving |
 | Review Dashboard | 🟢 Stable | HTML generation, Findings tab, annotations, monitor |
@@ -221,9 +222,13 @@ ShipGuard **learns from every run** and gets smarter. Scouts GitHub for new tech
 
 ### 🔗 One request
 
-Static **find** → semantic **logic check** when applicable → dynamic **process check** → **visual**
-confirm → **human** decides. Speak normally: ShipGuard inspects the change, proposes the perimeter
-and checks in one sentence, then asks once if anything is ambiguous.
+Static **find** → semantic **logic** and **boundary checks** when applicable → dynamic **process
+check** → **visual** confirm → **human** decides. Speak normally: ShipGuard inspects the change,
+proposes the perimeter and checks in one sentence, then asks once if anything is ambiguous.
+Before the lanes run, it confirms the tree under review is the line that ships, names the diff base
+and checks for a live job on the machine. Before fixes and merges, it checks overlapping work and
+has each fix lot verified independently. The summary describes the pinned head only and lists every
+changed file a lane did not read.
 
 > “Use ShipGuard to check whether my changes are ready to ship.”
 
@@ -443,6 +448,10 @@ source changes require explicit `--fix`. Watch progress in real-time on the Miss
 - **R2** — Race conditions, async pitfalls, state management
 - **R3** — Edge cases, injection, auth bypass, data leaks
 
+Zones that contain test files also apply a changed-tests checklist: protection undone mid-test,
+tests that cannot fail, dependence on wall-clock or machine load, and real personal or production
+data in fixtures.
+
 ### Model Configuration
 
 By default, `auto` mode dispatches audit agents on **Opus 4.7** (deep bug hunt — the +8 points SWE-bench Verified gap over Sonnet 4.6 translates to real cross-file bugs caught) and verifies their findings with **Sonnet** verification agents. Override with `--model` to control which model runs the audit agents:
@@ -513,6 +522,11 @@ severity, then independently verifies each remaining critical/high bug is real �
 
 Cuts false positives ~15-30%. Medium/low findings skip verification (too cheap to be worth it).
 
+With `--fix`, each merged zone commit is a fix lot checked by a verifier that did not write it: it
+tries to break the fix, confirms each new test fails with the fix reverted, and looks for the same
+defect one step further. `fix_verified` is `true` only when that verifier completed and found no
+defect; otherwise the lot is reported as modified but not verified.
+
 ### Risk Score
 
 A single 0-100 number representing codebase risk. Uses geometric weighting — many low-severity findings can't inflate past the worst single finding:
@@ -538,6 +552,7 @@ Results are written to `visual-tests/_results/` (created if missing; legacy `.co
 **`audit-results.json`** (canonical):
 - `run_id` + `base_sha` — immutable run identity; in-flight artifacts live under `runs/{run_id}/`
 - `summary` — totals by severity, category, fix-safety tier, and `risk_score` (0-100)
+- `summary.coverage` — counts of files read fully and by diff only (from each zone's `files_read`), plus every file not read, with its reason
 - `verification` — how many findings were checked, confirmed, uncertain, rejected
 - `bugs[]` — file, line, severity, description, fix tier/evidence, `verification_score`, `verified`
 - `unverified_bugs[]` — findings rejected by verification (score < 40)
