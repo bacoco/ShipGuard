@@ -539,8 +539,10 @@ If tests fail, do NOT revert — log the failure and set `"test_regression": tru
 
 Treat each merged zone commit as a fix lot. Dispatch one verifier per lot that did not write it, told
 to break the fix, to confirm each new test fails with the fix reverted, and to look for the same
-defect one step further (other callers, sibling paths, the inverse case). Record its findings on the
-zone; a lot whose verifier found a defect is reported as unverified, never as fixed.
+defect one step further (other callers, sibling paths, the inverse case). Set `"fix_verified": true`
+on the zone's results only when its verifier completed and found no defect; otherwise (defect found,
+timeout, not dispatched) set `false`, record why, and report the lot as modified but not verified,
+never as fixed.
 
 ### Step 3: Handle failures
 

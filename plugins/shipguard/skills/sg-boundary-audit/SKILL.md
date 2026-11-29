@@ -1,6 +1,6 @@
 ---
 name: sg-boundary-audit
-description: "Audit trust boundaries and data egress in a change or in everything not yet in production: who may assert an identity, what leaves the machine and under which approval, whether received data is executed or rendered, whether an identifier is bound to its owner, and whether a mode switches a control off. Report only; use it alone or as an sg-ship lane."
+description: "Audit trust boundaries and data egress in a change or in everything not yet in production: who may assert an identity, what leaves the machine and under which approval, whether received data is executed or rendered, whether an identifier is bound to its owner, and whether a mode switches a control off. Use when a change touches authentication or permissions, outgoing calls, exports, logs or telemetry, rendering of fetched data, identifiers taken from requests or files, or debug, demo or offline modes, even if the user never says boundary. Report only; runs alone or as an sg-ship lane. Not for file-level bug scans (sg-code-audit) or contract and invariant checks (sg-logic-audit)."
 ---
 
 # /sg-boundary-audit — Trust boundaries and data egress
@@ -14,9 +14,11 @@ report-only: never edit source, configuration or tests.
 ## Scope
 
 Name the diff base explicitly in the scope question, with its commit and why it was chosen. Resolve
-the committed scope with `git diff {base}...HEAD`; `--diff=<ref>` overrides the base, `--all`
-selects the whole repository and `--focus=<path>` restricts either. `--report-only` spells out the
-default; refuse `--fix`. State that staged or uncommitted work is outside a committed diff.
+the committed scope with `git diff {base}...HEAD`, the base being the upstream merge-base or, without
+an upstream, the default branch; `--diff=<ref>` overrides the base, `--all` selects the whole
+repository and `--focus=<path>` restricts either. An explicit `--diff`, `--all` or `--focus` (as
+`sg-ship` passes) settles the scope: do not ask again. `--report-only` spells out the default;
+refuse `--fix`. State that staged or uncommitted work is outside a committed diff.
 
 When the line under review has not shipped yet, offer **everything not yet in production** next to
 the recent slice: use as base the revision that actually runs in production or was last released,
@@ -53,7 +55,8 @@ full. Ask:
    modes and flags that bypass authentication, redaction, validation, rate limits or approval.
    Check how each is enabled, its default, and whether a production or released build can reach it.
 
-A boundary with no changed path in scope is out of scope; name it rather than auditing silently.
+A boundary with no changed path in scope is out of scope; name it in `boundary-report.md` rather
+than skipping it silently.
 Absence claims (no check, no redaction, no caller) need the complete search record required by the
 [code audit's negative-evidence rule](../sg-code-audit/references/agent-prompt.md#negative-claims-require-positive-proof-of-the-search).
 

@@ -348,7 +348,7 @@ For these patterns, report ONE summary entry with the total count instead of ind
 
 ## Instructions
 
-1. Read every source file in your scope using the Read tool. Account for each one in `files_read`: a file you sampled or skipped is `diff_only` or `not_read`, never `full`
+1. Read every source file in your scope using the Read tool. Account for each one in `files_read`: `diff_only` is a file read only through its diff; a file you only sampled or skipped is `not_read` with that reason, never `full`
 2. For each file, apply ALL checks: round focus + language-specific + application-level + skeptical heuristics
 3. For critical flows, read files OUTSIDE your scope (read-only) to verify caller/callee contracts
 4. Record every bug found in the JSON output

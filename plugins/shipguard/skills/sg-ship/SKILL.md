@@ -54,8 +54,10 @@ ordinary-language authorization into the internal audit fix control.
    recently committed local branches and worktrees (`git for-each-ref --sort=-committerdate
    refs/heads`, `git worktree list`). If HEAD is far behind an actively moving branch, or the only
    change in scope is old uncommitted work, say so and settle the target before any lane runs.
-   Record `head_sha`; before the summary, compare it with the tip of the shipping branch and report
-   any drift. Results describe `head_sha` only.
+   Record `head_sha`, and record it again when audit fixes move HEAD. Before the summary, compare it
+   with HEAD, with any head a lane result records and with the tip of the shipping branch; report
+   any drift, and rerun or name as a gap a lane that read another revision. Results describe
+   `head_sha` only.
 1. **Resolve the diff once.** Default scope = committed changes vs the merge-base of the upstream branch:
    - `base = git merge-base HEAD @{upstream}` (fall back to the repo's default branch if no upstream is set); `--diff=<ref>` overrides the base; `--all` means full-repo scope.
    - Scope = `git diff {base}...HEAD` (three-dot). **The diff scope covers committed changes only.**
@@ -88,8 +90,9 @@ ordinary-language authorization into the internal audit fix control.
    identifiers taken from requests or files, or modes and flags that relax a control.
 
    Check whether a live instance or long-running job shares this machine (running processes, the
-   project's own status commands), or ask in the scope question. If one does, plan
-   targeted tests only and the single full suite at the end, and say so.
+   project's own status commands), or ask in the scope question. If one does, run only targeted
+   tests during the lanes and the full suite once at the end, so the live work keeps its resources,
+   and say so in the plan.
 
    If the visual lane is applicable but `{base_url}` is down and `_config.yaml` declares `app.start`, start the app once for the whole pipeline: `node visual-tests/shipguard.mjs serve` (copy the CLI from `$SHIPGUARD_PLUGIN_ROOT/cli/shipguard.mjs` if missing). Stop it after Phase 5 with `node visual-tests/shipguard.mjs stop` — only if the CLI started it.
 
@@ -161,10 +164,11 @@ any commits newer than `head_sha` that touch the files to be fixed (`git log {he
 {files}` for each). Report each overlap and reconcile with that work instead of stacking a second
 fix; a fix ported mechanically onto a moved line must be verified again on that line.
 
-**Verify every fix lot independently**, whichever workflow wrote it (the audit lane,
-`sg-fix-user-rules`, `sg-visual-fix`): one verifier that did not write the lot is told to break the
-fix, to confirm each new test fails with the fix reverted, and to look for the same defect one step
-further (other callers, sibling paths, the inverse case). Report its findings before merging.
+**Verify every fix lot independently**, whichever workflow wrote it. The audit lane and
+`sg-fix-user-rules` already do it; for any other lot, such as one from `sg-visual-fix`, dispatch one
+verifier that did not write it, with the brief of
+[`sg-code-audit` Step 2.6](../sg-code-audit/SKILL.md#step-26-independent-fix-verification-fix-mode).
+Report the findings before merging.
 
 This produces `visual-tests/_results/audit-results.json` with `impacted_backend[]` (`{endpoint, reason, severity}` objects) and `impacted_ui_routes[]` (`{route, reason, severity, bug_count}` objects) — the lists the next lanes consume.
 
@@ -305,7 +309,7 @@ Print one summary across all applicable lanes:
 - **Static:** bugs by severity (from `visual-tests/_results/audit-results.json`)
 - **Logic:** confirmed violations / risks / contract conflicts / uncovered, `not applicable — reason`, or `skipped — user exclusion` (from `logic-results.json`)
 - **Boundaries:** findings by boundary and every egress without established approval, or the lane's reason (from `boundary-results.json`)
-- **Target and coverage:** `head_sha`, the base and any drift since Phase 0. Merge the code and boundary lanes' per-file statements into changed files read fully, read by diff only, and not read. Never call the change ready while a changed file was not read, unless the summary names it as a gap.
+- **Target and coverage:** `head_sha`, the base and any drift since Phase 0. Report the code and boundary lanes' coverage (counts read fully and by diff only) and list every changed file a lane did not read, with its reason. Never call the change ready while a changed file was not read, unless the summary names it as a gap.
 - **User actions** (when applicable): list the proposal IDs, intended targets, observed outcomes for the reported and ordinary cases, and remaining verification. Link the temporary user-rule report in the summary.
 - **Behavior:** units changed / new errors / surprises, reasoned-vs-measured mix (from `visual-tests/_results/process-results.json`)
 - **Visual:** pass/fail on impacted routes (or "skipped — reason")
