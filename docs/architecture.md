@@ -6,7 +6,7 @@ Code audit narrows the field. Logic Audit checks declared contracts and invarian
 
 ## Skills Overview
 
-ShipGuard is composed of 22 canonical skills plus one deprecated alias: a cross-skill mission guard, independent verification lanes, self-improvement, macro recording, durable change reports, and a bounded reference-comparison prompt. `sg-ship` orchestrates the applicable verification lanes end to end.
+ShipGuard is composed of 23 canonical skills plus one deprecated alias: a cross-skill mission guard, independent verification lanes, self-improvement, macro recording, durable change reports, and a bounded reference-comparison prompt. `sg-ship` orchestrates the applicable verification lanes end to end.
 
 | Skill | Purpose | Input | Output |
 |-------|---------|-------|--------|
@@ -21,6 +21,7 @@ ShipGuard is composed of 22 canonical skills plus one deprecated alias: a cross-
 | `sg-ship` | Conversational orchestrator -- proposes scope once, then code -> applicable logic -> process -> visual -> review | User request + repo diff | Unified review across applicable signals |
 | `sg-code-audit` | Parallel AI codebase audit -- dispatches agents to find and fix bugs | Repo source code | `audit-results.json` (structured bug list) |
 | `sg-logic-audit` | Check procedures and algorithms against traceable contracts/invariants; report only | Diff or named procedure/algorithm | `logic-results.json` + `logic-report.md` |
+| `sg-boundary-audit` | Check asserted identity, data egress and its approval, execution of received data, identifier ownership and control-relaxing modes; report only | Diff, or everything not yet in production | `boundary-results.json` + `boundary-report.md` |
 | `sg-process-check` | Diff-driven behavior simulation at the PROCESS level -- traces changed units before/after (reasoning by default, optional real execution), observe-not-fix | Git diff (+ optional running code) | `process-results.json` + `process-report.md` |
 | `sg-visual-discover` | Scan codebase for routes, navigation, forms -- generate YAML test manifests | Repo source code | `visual-tests/**/*.yaml` manifest tree |
 | `sg-visual-run` | Execute test manifests via agent-browser with hybrid assertions | YAML manifests | Screenshots + `visual-results.json` (canonical) + `report.md` (human summary) + updated `_regressions.yaml` |
@@ -112,8 +113,9 @@ The orchestrator. It runs ShipGuard's applicable verification lanes in order and
 
 - **Resolves scope once, conversationally.** It inspects the diff, proposes the scope and applicable checks in plain language, and folds any ambiguity about a procedure or contract into that single question.
 - **Detects semantic work automatically.** Bounded candidate discovery runs without user flags; applicable procedures/algorithms are traced, while an empty candidate set is recorded as `not-applicable`.
-- **Sequences via existing internal bridges.** `sg-code-audit` → `sg-logic-audit` when applicable → `sg-process-check` → `sg-visual-run` → `sg-visual-review`. The handoff is the result files each lane already writes; `sg-ship` adds no schema or analysis.
+- **Sequences via existing internal bridges.** `sg-code-audit` → `sg-logic-audit` and `sg-boundary-audit` when applicable → `sg-process-check` → `sg-visual-run` → `sg-visual-review`. The handoff is the result files each lane already writes; `sg-ship` adds no schema or analysis.
 - **Reviews product rules.** For every change that affects an authorized action, invoke `sg-test-audit` on the affected journeys. Record its status in `run.json` and present its external report with the other results. An explicit selection of fixes is handed to `sg-fix-user-rules`.
+- **Checks the target and coverage.** It confirms the tree under review is the line that ships, names the diff base (offering everything not yet in production), reports drift, lists changed files that were not read, checks overlapping work before fixes and merges, and keeps heavy runs off a machine that hosts a live job.
 - **Order matters.** Audit runs first because it produces `impacted_backend[]` / `impacted_ui_routes[]`, which the process and visual lanes consume.
 - **Degrades gracefully.** Lanes with nothing to do are skipped and logged (no backend → process-check reasons on functions only; no UI / no agent-browser / `--no-visual` → visual skipped). A failing lane doesn't abort the others.
 - **Decides nothing.** It consolidates a cross-lane summary and hands the human the dashboard; accepted fixes go to `sg-fix-user-rules`, `sg-visual-fix` or `sg-code-audit` as applicable. Natural-language exclusions are respected and recorded. Internal flags and bridges remain implementation details for compatibility and automation.

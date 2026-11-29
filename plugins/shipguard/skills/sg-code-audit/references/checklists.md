@@ -76,6 +76,14 @@ Find what R1+R2 missed. Think like a security auditor + QA tester.
 - Check quoting of expansions, safe temporary-file creation and cleanup, traps, signal forwarding, and cleanup on early exit.
 - A claim that a guard, error check, trap, caller, or test is missing requires the positive search record defined in `agent-prompt.md`; absence by inspection of one local snippet is not proof.
 
+## Changed Tests Checklist (test files in scope, any language)
+
+- Protection undone mid-test: a blanket reset of patches, mocks, settings or environment before the assertion it was meant to protect
+- Test that cannot fail: branch never taken, assertion always true, loop over an empty set, or a silent skip where the test asserts presence
+- Dependence on wall-clock or machine load: two events assumed to share the same second, "today" computed once at import, timing thresholds
+- Real personal or production data in fixtures, snapshots or recorded responses
+- For each finding, state the change to the code under test that the test would fail to catch
+
 ## Next.js Checklist
 
 - Server Component importing client-only module (useState, useEffect, browser APIs)

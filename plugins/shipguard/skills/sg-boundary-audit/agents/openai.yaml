@@ -1,0 +1,13 @@
+interface:
+  display_name: "ShipGuard Boundary Audit"
+  short_description: "Audit trust boundaries and data egress"
+  default_prompt: "Use $sg-boundary-audit to check who may assert an identity, what leaves the machine and under which approval, and whether identifiers and modes respect their boundaries, on my change or on everything not yet in production."
+
+policy:
+  allow_implicit_invocation: false
+
+dependencies:
+  tools:
+    - type: "shell"
+      value: "git"
+      description: "Resolve the diff base, including the revision in production."

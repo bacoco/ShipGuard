@@ -18,6 +18,7 @@ orchestrator's `run_dir` by SKILL.md Phase 5:
   "zone": "src/routes/",
   "round": 1,
   "files_audited": 23,
+  "files_read": {"full": ["src/routes/documents.py"], "diff_only": [], "not_read": []},
   "duration_ms": 245000,
   "bugs": [
     {
@@ -144,6 +145,7 @@ Merge all zone results into a single aggregated file:
       "other": <count>
     },
     "files_audited": <sum of files_audited across all zones>,
+    "coverage": {"read_fully": <count>, "read_by_diff": <count>, "not_read": [{"path": "<path>", "reason": "<why>"}]},
     "files_modified": <count of unique files with fix_applied: true>,
     "duration_ms": <total wall-clock time from Phase 1 start to Phase 6>,
     "risk_score": <0-100 diminishing-returns score>,
@@ -342,7 +344,10 @@ Top categories:
   {category}: {count}
   {category}: {count}
 
-Files audited: {count}
+Files audited: {count} ({read_fully} read fully, {read_by_diff} by diff only, {not_read_count} not read)
+{IF not_read not empty}
+Not read: {path} — {reason}, one per line
+{END IF}
 Files modified: {count}{IF not fix_mode} (report-only mode){END IF}
 
 {IF skipped_merges exist}

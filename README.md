@@ -77,6 +77,7 @@ Describe what you need in ordinary language. These examples lead to different ki
 | Check a completed change | “Check whether my change is ready to ship.” | [`sg-ship`](plugins/shipguard/skills/sg-ship/SKILL.md) |
 | Look for implementation bugs | “Audit this change for technical bugs.” | [`sg-code-audit`](plugins/shipguard/skills/sg-code-audit/SKILL.md) |
 | Check a workflow rule or invariant | “Check that this workflow still respects its rules.” | [`sg-logic-audit`](plugins/shipguard/skills/sg-logic-audit/SKILL.md) |
+| Check trust boundaries and what leaves the machine | “Check who can claim an identity and what data leaves, on everything not yet in production.” | [`sg-boundary-audit`](plugins/shipguard/skills/sg-boundary-audit/SKILL.md) |
 | Find passing tests that hide broken actions | “Find tests an AI made pass by adding a rule that blocks or skips a valid action.” | [`sg-test-audit`](plugins/shipguard/skills/sg-test-audit/SKILL.md) |
 | Apply specific corrections from a review | “Fix R01 and R04 and show the result on the intended target.” | [`sg-fix-user-rules`](plugins/shipguard/skills/sg-fix-user-rules/SKILL.md) |
 | Compare behavior before and after | “Compare this process before and after my change.” | [`sg-process-check`](plugins/shipguard/skills/sg-process-check/SKILL.md) |
