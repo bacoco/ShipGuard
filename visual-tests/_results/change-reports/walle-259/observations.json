@@ -1,0 +1,115 @@
+{
+  "scan": {
+    "at": "2026-12-13T16:50:01Z",
+    "candidates": [
+      {"title": "Codex worktree changed/demo", "bytes": 25178112, "tier": "judgment", "failed": []},
+      {"title": "Codex worktree done/demo", "bytes": 25178112, "tier": "judgment", "failed": []},
+      {"title": "Codex worktree pending/demo", "bytes": 25178112, "tier": "judgment", "failed": []},
+      {"title": "Codex worktree other/demo", "bytes": 25174016, "tier": "judgment", "failed": []}
+    ],
+    "heldBack": [
+      {
+        "title": "Codex worktree unpushed/demo",
+        "bytes": 25313280,
+        "tier": "judgment",
+        "failed": ["0 uncommitted and 1 unpushed change inside, salvage first"]
+      },
+      {
+        "title": "Codex worktree active/demo",
+        "bytes": 25178112,
+        "tier": "judgment",
+        "failed": ["written 1m ago (…ests/_results/runs/B/zone-active-r1-worker.json), inside the 3d quiet window"]
+      },
+      {
+        "title": "Codex worktree retained/demo",
+        "bytes": 25178112,
+        "tier": "judgment",
+        "failed": ["1 uncommitted and 0 unpushed change inside, salvage first"]
+      }
+    ]
+  },
+  "why": {
+    "done": {"rule": "codex.worktrees", "bytes": 25178112, "failed": []},
+    "small": {"rule": null, "bytes": 1060864, "failed": []},
+    "pending": {"rule": "codex.worktrees", "bytes": 25178112, "failed": []},
+    "retained": {"rule": "codex.worktrees", "bytes": 25178112, "failed": ["git"]},
+    "active": {"rule": "codex.worktrees", "bytes": 25178112, "failed": ["quiet"]},
+    "changed": {"rule": "codex.worktrees", "bytes": 25178112, "failed": []},
+    "unpushed": {"rule": "codex.worktrees", "bytes": 25313280, "failed": ["git"]},
+    "foreign": {"rule": null, "bytes": 25165824, "failed": []},
+    "other": {"rule": "codex.worktrees", "bytes": 25174016, "failed": []}
+  },
+  "dryRun": {"bytes": 25178112, "id": "2c0587", "tier": "judgment", "title": "Codex worktree done/demo"},
+  "clean": {"freed": 25169920, "held": false, "id": "2c0587", "note": "", "ok": true, "title": "Codex worktree done/demo"},
+  "changedBefore": {"bytes": 25178112, "id": "7e2be5", "tier": "judgment", "title": "Codex worktree changed/demo"},
+  "changedAfter": {"bytes": 25178112, "id": "7e2be5", "tier": "judgment", "title": "Codex worktree changed/demo"},
+  "rescan": {
+    "at": "2026-12-13T16:50:19Z",
+    "candidates": [
+      {"title": "Codex worktree pending/demo", "bytes": 25178112, "tier": "judgment", "failed": []},
+      {"title": "Codex worktree other/demo", "bytes": 25174016, "tier": "judgment", "failed": []}
+    ],
+    "heldBack": [
+      {
+        "title": "Codex worktree changed/demo",
+        "bytes": 26226688,
+        "tier": "judgment",
+        "failed": ["written 0m ago (~/.codex/worktrees/changed/demo/payload), inside the 3d quiet window"]
+      },
+      {
+        "title": "Codex worktree unpushed/demo",
+        "bytes": 25313280,
+        "tier": "judgment",
+        "failed": ["0 uncommitted and 1 unpushed change inside, salvage first"]
+      },
+      {
+        "title": "Codex worktree active/demo",
+        "bytes": 25178112,
+        "tier": "judgment",
+        "failed": ["written 2m ago (…ests/_results/runs/B/zone-active-r1-worker.json), inside the 3d quiet window"]
+      },
+      {
+        "title": "Codex worktree retained/demo",
+        "bytes": 25178112,
+        "tier": "judgment",
+        "failed": ["1 uncommitted and 0 unpushed change inside, salvage first"]
+      }
+    ]
+  },
+  "sourceSha256BeforeByEquality": {
+    "done": "bf779ec744c64212c1e3fb2eb04b4febeab35a731fbf615939e83f4f78fc9093",
+    "small": "b3a461f2a6d42fba52a5be825fbe7eec32e9ef62bbaf21a33f8e0a8123f0c88c",
+    "changed": "a5f60d50ed94f8d2a0b342cbec2d10b54e3a8951134ed36267b0d90b12cd3f04"
+  },
+  "sha256Before": {
+    "visual-tests/_results/audit-results.json": "3ec0fe996b558133c6cc2064276c64d9997e039def35324f1a29488b008a392a",
+    "visual-tests/_results/runs/A/zone-small-r1-worker.json": "b3a461f2a6d42fba52a5be825fbe7eec32e9ef62bbaf21a33f8e0a8123f0c88c",
+    "visual-tests/_results/runs/A/zone-done-r1-worker.json": "bf779ec744c64212c1e3fb2eb04b4febeab35a731fbf615939e83f4f78fc9093",
+    "visual-tests/_results/runs/A/zone-changed-r1-worker.json": "a5f60d50ed94f8d2a0b342cbec2d10b54e3a8951134ed36267b0d90b12cd3f04"
+  },
+  "sha256After": {
+    "visual-tests/_results/audit-results.json": "3ec0fe996b558133c6cc2064276c64d9997e039def35324f1a29488b008a392a",
+    "visual-tests/_results/runs/A/zone-small-r1-worker.json": "b3a461f2a6d42fba52a5be825fbe7eec32e9ef62bbaf21a33f8e0a8123f0c88c",
+    "visual-tests/_results/runs/A/zone-done-r1-worker.json": "bf779ec744c64212c1e3fb2eb04b4febeab35a731fbf615939e83f4f78fc9093",
+    "visual-tests/_results/runs/A/zone-changed-r1-worker.json": "a5f60d50ed94f8d2a0b342cbec2d10b54e3a8951134ed36267b0d90b12cd3f04"
+  },
+  "beforeGit": {"worktrees": 8, "prunable": 0},
+  "afterGit": {"worktrees": 8, "prunable": 1},
+  "repeat": {
+    "at": "2026-12-13T16:53:58+00:00",
+    "before": {"duKiB": 24588},
+    "clean": {"freed": 25178112, "held": false, "id": "1cfcb1", "note": "", "ok": true, "title": "Codex worktree done/demo"},
+    "after": {"duKiB": 0},
+    "dfDeltaBytes": 25178112,
+    "duDeltaBytes": 25178112
+  },
+  "changedPayload": {"initialBytes": 25165824, "finalBytes": 25165825, "finalAllocatedBytes": 26214400},
+  "assignment": {
+    "done": ["A", "visual-tests/_results/runs/A/zone-done-r1-worker.json"],
+    "small": ["A", "visual-tests/_results/runs/A/zone-small-r1-worker.json"],
+    "pending": ["B", "visual-tests/_results/runs/B/zone-pending-r1-worker.json"],
+    "retained": ["B", "visual-tests/_results/runs/B/zone-retained-r1-worker.json"],
+    "active": ["B", "visual-tests/_results/runs/B/zone-active-r1-worker.json"],
+    "changed": ["A", "visual-tests/_results/runs/A/zone-changed-r1-worker.json"]
+  }
+}
