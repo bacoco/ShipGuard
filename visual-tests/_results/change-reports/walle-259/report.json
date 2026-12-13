@@ -1,0 +1,36 @@
+{
+  "id": "walle-259",
+  "title": "Diagnostic des dossiers d’audit avec Walle",
+  "summary": "Étude #259 sur neuf dossiers synthétiques. Le scan retrouve deux dossiers sur trois de l’audit terminé. Il propose également deux dossiers à préserver.",
+  "route": "walle scan --fast --json · git worktree list --porcelain",
+  "status": "ready-for-review",
+  "audiences": [
+    "engineering"
+  ],
+  "changes": [
+    {
+      "id": "worktree",
+      "title": "Vérification d’un retrait sur données jetables",
+      "problem": "Le scan ne distingue pas un JSON ignoré restant à collecter d’une preuve déjà copiée.",
+      "decision": "Utiliser les affectations de ShipGuard, Git et du pour mesurer les dossiers connus. Aucune intégration de Walle.",
+      "impact": "Après le retrait ciblé, quatre empreintes sont identiques et le rapport reste lisible. Git signale une entrée périmée.",
+      "risk": "Le test exclut les processus de la machine. Le contrôle des fichiers ouverts reste à vérifier.",
+      "tests": [
+        "Walle 0.1.6 sur macOS arm64, deux audits synthétiques. Les PNG sont des reconstructions des sorties réelles capturées dans le navigateur, avec sélection de champs JSON et normalisation des chemins. Les commandes why ont été exécutées sur deux scans concordants du même jeu, avant le retrait.",
+        "Même révision de ShipGuard avant et après le retrait dans le jeu d’essai, 9227ccee5a081e2f119be64959a84af9542e9aa7. Aucun changement du plugin."
+      ],
+      "files": [
+        "docs/scout-reports/2026-12-13-walle-259.md",
+        "visual-tests/_results/change-reports/walle-259/observations.json"
+      ],
+      "before": {
+        "src": "screenshots/before.png",
+        "caption": "13 décembre 2026 à 16 h 50 UTC. Le scan propose quatre worktrees à examiner. La simulation cible uniquement done."
+      },
+      "after": {
+        "src": "screenshots/after.png",
+        "caption": "13 décembre 2026 à 16 h 50 UTC. Git signale une entrée à élaguer. Après une écriture dans changed, le nouveau scan écarte ce dossier."
+      }
+    }
+  ]
+}
