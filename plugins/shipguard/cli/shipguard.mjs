@@ -932,6 +932,8 @@ Subcommands:
                              (mechanical steps), checks, artifacts, dashboard
   review  [--serve] [--port=N]  Build (and optionally serve) the review dashboard
   status                     Show app/review server state
+  maintainability DIR [--base=DIR] [--json]
+                             Review existing ub-mode snapshots offline (0 = report produced, never a quality gate)
   rules scan|history|report|preview|apply  Review user-facing decisions and apply accepted changes (rules --help)
 
 exit codes — each one is an instruction, not a severity:
@@ -961,17 +963,24 @@ const RULES_HELP = `Usage: shipguard.mjs rules <command> [arguments]
   --plugin-root=PATH                    Installed plugin folder, when using a standalone copy of this CLI
 A zero exit status means the requested rules operation completed. After applying edits, check the actual user journey.`;
 
-function cmdRules(argv) {
-  if (!argv.length || argv.includes('--help')) {
+function cmdPlugin(name, argv) {
+  if (name === 'rules' && (!argv.length || argv.includes('--help'))) {
     console.log(RULES_HELP);
     return EXIT.CLEAN;
   }
   const rootOption = argv.find(value => value.startsWith('--plugin-root='));
   if (argv.includes('--plugin-root') || rootOption === '--plugin-root=') {
-    console.error('rules: --plugin-root needs a directory');
+    console.error(name + ': --plugin-root needs a directory');
     return EXIT.CONFIG;
   }
-  const [command, ...args] = argv.filter(value => value !== rootOption);
+  const rest = argv.filter(value => value !== rootOption);
+  if (name === 'maintainability') {
+    return runPluginHelper(name, 'sg-code-audit/maintainability.mjs', rest, rootOption);
+  }
+  return cmdRules(rest, rootOption);
+}
+
+function cmdRules([command, ...args], rootOption) {
   const helpers = new Map([
     ['scan', 'sg-test-audit/scan.mjs'],
     ['history', 'sg-test-audit/history.mjs'],
@@ -988,23 +997,27 @@ function cmdRules(argv) {
     console.error('rules: use preview for reading, or apply with --apply=ID,... and the review digest');
     return EXIT.CONFIG;
   }
+  return runPluginHelper('rules', helpers.get(command), args, rootOption);
+}
+
+function runPluginHelper(name, helper, args, rootOption) {
   const installed = rootOption ? rootOption.slice('--plugin-root='.length) : process.env.SHIPGUARD_PLUGIN_ROOT;
   const root = installed ? resolve(installed) : resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const script = join(root, 'skills', helpers.get(command));
+  const script = join(root, 'skills', helper);
   if (!existsSync(script)) {
-    console.error('rules: helper unavailable; pass --plugin-root=PATH pointing to the installed ShipGuard plugin');
+    console.error(name + ': helper unavailable; pass --plugin-root=PATH pointing to the installed ShipGuard plugin');
     return EXIT.INFRA;
   }
   const child = spawnSync(process.execPath, [script, ...args], { stdio: 'inherit' });
   if (child.error || child.signal) {
-    console.error('rules: ' + (child.error?.message || child.signal));
+    console.error(name + ': ' + (child.error?.message || child.signal));
     return EXIT.INFRA;
   }
   return child.status ?? EXIT.INFRA;
 }
 
 export function main(argv) {
-  if (argv[0] === 'rules') return cmdRules(argv.slice(1));
+  if (argv[0] === 'rules' || argv[0] === 'maintainability') return cmdPlugin(argv[0], argv.slice(1));
   const args = parseArgs(argv);
   const cmd = args._[0];
   if (!cmd || args.flags.help || cmd === 'help' || cmd === '--help') {

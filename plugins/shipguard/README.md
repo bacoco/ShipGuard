@@ -23,6 +23,10 @@ configuration, compatibility, and usage.
 Code audits are report-only by default and include Shell support. Explicit `--fix` opts in to
 tier-gated safe fixes in Claude Code; Codex `--fix` is not supported.
 
+To review existing Crapper, Dryer and Mutator reports offline, use
+`node cli/shipguard.mjs maintainability .metrics` from the plugin directory with the path to your snapshots.
+[Maintainability evidence](skills/sg-code-audit/references/maintainability.md) stays separate from bug reports.
+
 ## Audit tests that hide broken actions
 
 ShipGuard allows test-driven development (TDD) once you define the intended result and applicable constraints from the user request. Do this before writing code or the first test, then use tests to verify the observable result.
