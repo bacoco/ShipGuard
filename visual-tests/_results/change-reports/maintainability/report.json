@@ -1,0 +1,40 @@
+{
+  "id": "maintainability",
+  "title": "Review existing maintainability reports in ShipGuard",
+  "summary": "The optional command compares CRAP scores and reads structural duplication and mutation evidence. See observations.md for reproduction, inputs and limitations.",
+  "route": "node plugins/shipguard/cli/shipguard.mjs maintainability ../metrics/head --base=../metrics/base",
+  "status": "ready-for-review",
+  "audiences": [
+    "engineering"
+  ],
+  "changes": [
+    {
+      "id": "read-snapshots",
+      "title": "Inspect change risk without running project code",
+      "problem": "An auditor could not import these three snapshots through the existing CLI. File-reading coverage in the audit cannot measure test execution.",
+      "decision": "Read specified existing EDN snapshots through an optional command. Keep the audit and delivery decisions unchanged.",
+      "impact": "A function scoring 93.1899 at 97.2% coverage stands out next to an unchanged score of 2. Unavailable and ambiguous coverage remain visible.",
+      "risk": "Inputs have no verified Git identity. A reported mutation kill can include timeouts. Review the evidence and scope independently.",
+      "tests": [
+        "node plugins/shipguard/skills/sg-code-audit/maintainability-smoke-test.mjs",
+        "node plugins/shipguard/skills/sg-code-audit/metrics-edn-smoke-test.mjs",
+        "See observations.md for the baseline suite comparison and the independent Python example."
+      ],
+      "files": [
+        "plugins/shipguard/cli/shipguard.mjs",
+        "plugins/shipguard/skills/sg-code-audit/maintainability.mjs",
+        "plugins/shipguard/skills/sg-code-audit/metrics-edn.mjs",
+        "plugins/shipguard/skills/sg-code-audit/SKILL.md",
+        "plugins/shipguard/skills/sg-code-audit/agents/openai.yaml"
+      ],
+      "before": {
+        "src": "screenshots/before.png",
+        "caption": "9227ccee5a081e2f119be64959a84af9542e9aa7 · 2026-12-13 09:36:41 UTC · Unknown subcommand, exit 3."
+      },
+      "after": {
+        "src": "screenshots/after.png",
+        "caption": "bb4fd53a0562977c565b81fdaa0757c665249b6b · 2026-12-13 09:45:30 UTC · All three sections, exit 0. Same fixtures, Linux, Node 24.24.0, Bash PTY."
+      }
+    }
+  ]
+}

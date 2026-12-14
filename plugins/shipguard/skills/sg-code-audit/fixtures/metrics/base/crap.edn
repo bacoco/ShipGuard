@@ -1,0 +1,4 @@
+{:entries [
+  {:name "price", :namespace "demo.invoice", :complexity 5, :coverage 95.0, :crap 5.0031}
+  {:name "round", :namespace "demo.invoice", :complexity 2, :coverage 100.0, :crap 2.0}
+]}
