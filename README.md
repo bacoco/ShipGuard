@@ -653,6 +653,7 @@ Inspired by [eval-robuste](https://github.com/Alexmacapple/alex-claude-skill/tre
 
 ## Engineering studies
 
+- [MiroFish scenarios and evidence provenance](docs/scout-reports/2026-11-28-mirofish-study.md) compares existing controls with optional multi-actor generation and records a bounded evaluation protocol; comparative gains remain unmeasured.
 - [Accidental complexity and repeated reviews](docs/specs/2026-11-19-review-effort-220.md) records what the current controls establish and where historical evidence is missing.
 - [UI quality checks](https://github.com/bacoco/ShipGuard/issues/221#issuecomment-7022406305) reports what the existing browser recipes detected across ten local variants.
 - [Code discoverability](https://github.com/bacoco/ShipGuard/issues/222#issuecomment-7022373434) traces a real search from a ticket to the contract, consumer and test.
