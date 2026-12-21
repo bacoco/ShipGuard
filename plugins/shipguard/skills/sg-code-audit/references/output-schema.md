@@ -222,7 +222,7 @@ Notes:
 Compare this run's findings against the previous audit so the report distinguishes what is genuinely new from what was already known, and shows what got fixed.
 
 1. **Load previous run:** If `{results_dir}/audit-results.json` exists (the file this run is about to replace), read it now and store as `previous_run`. If it does not exist or fails to parse, set every current bug to `"lifecycle": "new"`, set `lifecycle_summary = {"new": <total>, "persistent": 0, "fixed": 0, "not_rechecked": 0, "compared_to": null}`, print `Lifecycle: no previous audit found — tracking starts with this run.`, and skip to Step 1.7.
-2. **Build match keys:** Key each bug by `{file}::{title_normalized}` — the same normalization as the Step 1.5 dedup (title lowercased, whitespace collapsed). Line numbers are deliberately excluded (they shift between runs). Compare against the previous run's `bugs` array only (never its `unverified_bugs`).
+2. **Build match keys:** Key each bug by `{file}::{title_normalized}` — the same normalization as the Step 1.5 dedup (title lowercased, whitespace collapsed). Line numbers are deliberately excluded (they shift between runs). Compare against the previous run's `bugs` array (plus `not_rechecked_items[]` when present from `lifecycle.mjs`, never `unverified_bugs`).
 3. **Comparability rule (scope guard):** A previous bug is *comparable* only if its file was audited this run:
    - Current `scope_mode == "full"` and no `focus_path` → all previous bugs are comparable
    - Current `scope_mode == "diff"` → comparable only if the previous bug's file is in `scope_files`
@@ -231,8 +231,10 @@ Compare this run's findings against the previous audit so the report distinguish
    - Current bug whose key exists in the previous run → `"lifecycle": "persistent"`
    - Current bug whose key is absent from the previous run → `"lifecycle": "new"`
    - Previous bug that is comparable but absent from the current run → record `{file, title, severity}` in the `fixed_since_last_run` array. Do NOT inject it into the current `bugs` array — this run did not find it.
-   - Previous bug that is NOT comparable (file out of scope this run) → count it in `not_rechecked` only. Never claim it fixed.
+   - Previous bug that is NOT comparable (file out of scope this run) → count it in `not_rechecked` and preserve it in `not_rechecked_items[]` (never claim it fixed).
 5. **Store:** `lifecycle_summary = {"new": N, "persistent": P, "fixed": F, "not_rechecked": K, "compared_to": "<previous_run.timestamp>"}` (stored as `summary.lifecycle`).
+
+For deterministic comparisons across successive scoped runs (A → B → C → A), same-title collisions with distinct `cause_id`/`symbol`/`subcategory`, worsening (higher severity or added `sensitive_fields`), and missing/foreign/partial baselines, use `lifecycle.mjs` (`computeLifecycle`). It keeps `not_rechecked` as an integer count for backward compatibility while optionally carrying `not_rechecked_items[]` with original provenance (`run_id`, `base_sha`, `timestamp`).
 
 Print: `Lifecycle vs {previous timestamp}: {N} new, {P} persistent, {F} fixed since last run, {K} not re-checked (out of scope)`
 
