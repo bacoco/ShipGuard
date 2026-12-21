@@ -1283,8 +1283,13 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
   };
   const isHistoricalLane = (lane, artifactSha, requireShaWhenRunHasSha = false) => {
     if (!runData) return false;
-    const status = runData.lanes?.[lane]?.status;
-    if (status !== 'ran' && status !== 'error') return true;
+    const laneInfo = runData.lanes?.[lane];
+    const status = laneInfo?.status;
+    if (status === 'error') {
+      if (lane === 'visual' && !laneInfo?.results) return true;
+    } else if (status !== 'ran') {
+      return true;
+    }
     if (runSha && requireShaWhenRunHasSha && !artifactSha) return true;
     if (runSha && artifactSha && artifactSha !== runSha) return true;
     return false;

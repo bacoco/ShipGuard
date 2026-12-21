@@ -169,11 +169,11 @@ try {
   assert.equal(histMulti.audit_lifecycle.historical, true);
   assert.equal(histMulti.audit_lifecycle.head_sha, shaA);
 
-  // visual:error during the current run (same SHA) must NOT be mislabeled as historical.
+  // visual:error during the current run (declares results, same SHA) must NOT be mislabeled as historical.
   writeFileSync(join(work, '_results/run.json'), JSON.stringify({
     schema_version: '1.0',
     scope: { type: 'diff', value: 'main', head_sha: shaB },
-    lanes: { visual: { status: 'error', reason: 'tooling failure' } },
+    lanes: { visual: { status: 'error', reason: 'tooling failure', results: '_results/visual-results.json' } },
   }));
   writeFileSync(join(work, '_results/visual-results.json'), JSON.stringify({
     schema_version: '1.0',
@@ -190,6 +190,23 @@ try {
   assert.equal(errVis.findings.find(x => x.origin.id === 't1').origin.historical, false);
   assert.equal(errVis.findings.find(x => x.origin.id === 't2').source, 'tooling');
   assert.equal(errVis.findings.find(x => x.origin.id === 't2').origin.historical, false);
+
+  // Early visual:error BEFORE any execution (no results field) with an old visual-results.json must stay historical.
+  writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { type: 'diff', value: 'main', head_sha: shaB },
+    lanes: { visual: { status: 'error', reason: 'agent-browser missing' } },
+  }));
+  writeFileSync(join(work, '_results/visual-results.json'), JSON.stringify({
+    schema_version: '1.0',
+    tests: [{ id: 'old1', name: 'Previous Login', url: '/login', status: 'FAIL', duration_ms: 50, failure_reason: 'old' }],
+  }));
+  const earlyVisRes = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(earlyVisRes.status, 0, earlyVisRes.stderr + earlyVisRes.stdout);
+  const earlyVis = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  assert.equal(earlyVis.findings.find(x => x.origin.id === 'old1').source, 'browser-historical');
+  assert.equal(earlyVis.findings.find(x => x.origin.id === 'old1').origin.historical, true);
+  assert.equal(earlyVis.lane_loaded.visual, false);
 
   // Lifecycle HTML banner + row badge rendered cleanly via renderFindingsTab() (both current and historical).
   const created = [];
