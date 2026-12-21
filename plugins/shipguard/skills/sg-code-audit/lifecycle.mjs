@@ -5,39 +5,41 @@ export function normalizeTitle(title) {
   return String(title || '').toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
-export function findingBaseKey(bug) {
-  return `${String(bug?.file || '').trim()}::${normalizeTitle(bug?.title)}`;
+function normalizePath(path) {
+  return String(path || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').trim();
 }
 
-// Use a secondary discriminant only when present so distinct causes with the same title
-// in one file stay separate without breaking legacy (file::title) keys.
-export function findingKey(bug, disambiguate = false) {
+export function findingBaseKey(bug) {
+  return `${normalizePath(bug?.file)}::${normalizeTitle(bug?.title)}`;
+}
+
+// Include all explicit discriminants present on a finding so distinct causes
+// (even 1-vs-1 replacements or same symbol with different fingerprint) never collide.
+export function findingKey(bug) {
   const base = findingBaseKey(bug);
-  if (!disambiguate) return base;
-  const extra = bug?.cause_id || bug?.symbol || bug?.subcategory || bug?.fingerprint || '';
-  return extra ? `${base}::${String(extra).toLowerCase().trim()}` : base;
+  const parts = [bug?.cause_id, bug?.symbol, bug?.subcategory, bug?.fingerprint]
+    .filter(v => v != null && String(v).trim() !== '')
+    .map(v => String(v).toLowerCase().trim());
+  return parts.length ? `${base}::${parts.join('|')}` : base;
+}
+
+function isUnderFocus(file, focusPath) {
+  const normFile = normalizePath(file);
+  const normFocus = normalizePath(focusPath);
+  if (!normFocus) return true;
+  return normFile === normFocus || normFile.startsWith(normFocus + '/');
 }
 
 function isComparable(bug, scope) {
   if (!scope || scope.mode === 'full') {
-    if (!scope?.focus_path) return true;
-    return String(bug?.file || '').startsWith(String(scope.focus_path));
+    return scope?.focus_path ? isUnderFocus(bug?.file, scope.focus_path) : true;
   }
   if (scope.mode === 'diff') {
-    const files = new Set(Array.isArray(scope.files) ? scope.files : []);
-    return files.has(bug?.file);
+    const files = new Set((Array.isArray(scope.files) ? scope.files : []).map(normalizePath));
+    return files.has(normalizePath(bug?.file));
   }
-  if (scope.focus_path) return String(bug?.file || '').startsWith(String(scope.focus_path));
+  if (scope.focus_path) return isUnderFocus(bug?.file, scope.focus_path);
   return false;
-}
-
-function hasDuplicateBaseKeys(list) {
-  const counts = new Map();
-  for (const b of list) {
-    const k = findingBaseKey(b);
-    counts.set(k, (counts.get(k) || 0) + 1);
-  }
-  return new Set([...counts.entries()].filter(([, n]) => n > 1).map(([k]) => k));
 }
 
 function normalizeFields(list) {
@@ -50,11 +52,13 @@ function detectWorsening(curr, prev) {
   if (currRank > prevRank && prevRank > 0) {
     return { worsened: true, reason: `severity increased (${prev.severity} -> ${curr.severity})` };
   }
-  const prevFields = normalizeFields(prev?.sensitive_fields);
-  const currFields = normalizeFields(curr?.sensitive_fields);
-  const added = [...currFields].filter(f => !prevFields.has(f));
-  if (added.length > 0 && prevFields.size > 0) {
-    return { worsened: true, reason: `added sensitive field(s): ${added.join(', ')}` };
+  if (Array.isArray(prev?.sensitive_fields) && Array.isArray(curr?.sensitive_fields)) {
+    const prevFields = normalizeFields(prev.sensitive_fields);
+    const currFields = normalizeFields(curr.sensitive_fields);
+    const added = [...currFields].filter(f => !prevFields.has(f));
+    if (added.length > 0) {
+      return { worsened: true, reason: `added sensitive field(s): ${added.join(', ')}` };
+    }
   }
   return { worsened: false, reason: null };
 }
@@ -71,8 +75,11 @@ function provenanceOf(bug, previousRun) {
  * Compare current audited bugs against a previous completed audit-results object.
  * Backward compatible with legacy reports that have no not_rechecked_items or cause_id.
  */
-export function computeLifecycle({ currentBugs = [], previousRun = null, scope = { mode: 'full' } } = {}) {
-  const safeCurrent = Array.isArray(currentBugs) ? currentBugs : [];
+export function computeLifecycle({ currentBugs, previousRun = null, scope = { mode: 'full' } } = {}) {
+  if (!Array.isArray(currentBugs)) {
+    throw new TypeError('currentBugs must be an array');
+  }
+  const safeCurrent = currentBugs;
   if (!previousRun || typeof previousRun !== 'object' || !Array.isArray(previousRun.bugs)) {
     return {
       bugs: safeCurrent.map(b => ({ ...b, lifecycle: 'new', worsened: false })),
@@ -81,7 +88,9 @@ export function computeLifecycle({ currentBugs = [], previousRun = null, scope =
       summary: { new: safeCurrent.length, persistent: 0, fixed: 0, worsened: 0, not_rechecked: 0, compared_to: null, baseline_status: 'missing' },
     };
   }
-  if (previousRun.repo_id && scope?.repo_id && previousRun.repo_id !== scope.repo_id) {
+  const prevRepo = previousRun.repo_id ?? previousRun.repo ?? null;
+  const currRepo = scope?.repo_id ?? scope?.repo ?? null;
+  if (prevRepo && currRepo && prevRepo !== currRepo) {
     return {
       bugs: safeCurrent.map(b => ({ ...b, lifecycle: 'new', worsened: false })),
       fixed_since_last_run: [],
@@ -105,35 +114,25 @@ export function computeLifecycle({ currentBugs = [], previousRun = null, scope =
     ...(Array.isArray(previousRun.not_rechecked_items) ? previousRun.not_rechecked_items : []),
   ];
 
-  const dupBases = new Set([
-    ...hasDuplicateBaseKeys(safeCurrent),
-    ...hasDuplicateBaseKeys(priorItems),
-  ]);
-  const keyOf = b => findingKey(b, dupBases.has(findingBaseKey(b)));
-
-  const prevByKey = new Map();
-  for (const p of priorItems) {
-    const k = keyOf(p);
-    if (!prevByKey.has(k)) prevByKey.set(k, p);
-  }
-
-  const matchedKeys = new Set();
+  // Use unique internal slot keys when identical keys occur twice so unreviewed entries are not dropped.
+  const prevSlots = priorItems.map((item, idx) => ({ key: findingKey(item), item, idx }));
+  const matchedSlots = new Set();
   let newCount = 0;
   let persistentCount = 0;
   let worsenedCount = 0;
 
   const tagged = safeCurrent.map(bug => {
-    const k = keyOf(bug);
-    const prev = prevByKey.get(k);
-    if (prev && !matchedKeys.has(k)) {
-      matchedKeys.add(k);
+    const k = findingKey(bug);
+    const slot = prevSlots.find(s => !matchedSlots.has(s.idx) && s.key === k);
+    if (slot) {
+      matchedSlots.add(slot.idx);
       persistentCount++;
-      const w = detectWorsening(bug, prev);
+      const w = detectWorsening(bug, slot.item);
       if (w.worsened) worsenedCount++;
       return {
         ...bug,
         lifecycle: 'persistent',
-        origin: prev.origin,
+        origin: slot.item.origin,
         worsened: w.worsened,
         ...(w.reason ? { worsening_reason: w.reason } : {}),
       };
@@ -144,10 +143,16 @@ export function computeLifecycle({ currentBugs = [], previousRun = null, scope =
 
   const fixed = [];
   const notRecheckedItems = [];
-  for (const [k, prev] of prevByKey.entries()) {
-    if (matchedKeys.has(k)) continue;
+  for (const slot of prevSlots) {
+    if (matchedSlots.has(slot.idx)) continue;
+    const prev = slot.item;
     if (isComparable(prev, scope)) {
-      fixed.push({ file: prev.file, title: prev.title, severity: prev.severity, ...(prev.cause_id ? { cause_id: prev.cause_id } : {}) });
+      fixed.push({
+        file: prev.file,
+        title: prev.title,
+        severity: prev.severity,
+        ...(prev.cause_id ? { cause_id: prev.cause_id } : {}),
+      });
     } else {
       notRecheckedItems.push({ ...prev });
     }

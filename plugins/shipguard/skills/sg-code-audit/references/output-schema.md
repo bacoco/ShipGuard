@@ -222,7 +222,7 @@ Notes:
 Compare this run's findings against the previous audit so the report distinguishes what is genuinely new from what was already known, and shows what got fixed.
 
 1. **Load previous run:** If `{results_dir}/audit-results.json` exists (the file this run is about to replace), read it now and store as `previous_run`. If it does not exist or fails to parse, set every current bug to `"lifecycle": "new"`, set `lifecycle_summary = {"new": <total>, "persistent": 0, "fixed": 0, "not_rechecked": 0, "compared_to": null}`, print `Lifecycle: no previous audit found — tracking starts with this run.`, and skip to Step 1.7.
-2. **Build match keys:** Key each bug by `{file}::{title_normalized}` — the same normalization as the Step 1.5 dedup (title lowercased, whitespace collapsed). Line numbers are deliberately excluded (they shift between runs). Compare against the previous run's `bugs` array only (never its `unverified_bugs`).
+2. **Build match keys:** Key each bug by `{file}::{title_normalized}` — the same normalization as the Step 1.5 dedup (title lowercased, whitespace collapsed). Line numbers are deliberately excluded (they shift between runs). Compare against the previous run's `bugs` array (plus `not_rechecked_items[]` when present from `lifecycle.mjs`, never `unverified_bugs`).
 3. **Comparability rule (scope guard):** A previous bug is *comparable* only if its file was audited this run:
    - Current `scope_mode == "full"` and no `focus_path` → all previous bugs are comparable
    - Current `scope_mode == "diff"` → comparable only if the previous bug's file is in `scope_files`

@@ -118,4 +118,52 @@ assert.equal(rLegacy.summary.persistent, 1);
 assert.equal(rLegacy.summary.worsened, 1);
 assert.match(rLegacy.bugs[0].worsening_reason, /high -> critical/);
 
+// 7. Astra regressions: path-boundary focus_path, invalid currentBugs, 1-vs-1 cause_id mismatch,
+// canonical repo field, [] -> ["email"] sensitive_fields, and same symbol with different fingerprint.
+const rFocus = computeLifecycle({
+  currentBugs: [],
+  previousRun: { bugs: [{ file: 'src/payments/a.js', title: 'Leak', severity: 'medium' }] },
+  scope: { mode: 'full', focus_path: 'src/pay' },
+});
+assert.equal(rFocus.summary.fixed, 0);
+assert.equal(rFocus.summary.not_rechecked, 1);
+
+assert.throws(() => computeLifecycle({ currentBugs: null, previousRun: { bugs: [{ file: 'a.js', title: 'x', severity: 'low' }] } }), TypeError);
+
+const rReplace = computeLifecycle({
+  currentBugs: [{ file: 'src/payments/a.js', title: 'Leak', cause_id: 'B', severity: 'high' }],
+  previousRun: { bugs: [{ file: 'src/payments/a.js', title: 'Leak', cause_id: 'A', severity: 'medium' }] },
+  scope: { mode: 'full' },
+});
+assert.equal(rReplace.summary.new, 1);
+assert.equal(rReplace.summary.persistent, 0);
+assert.equal(rReplace.summary.fixed, 1);
+
+const rRepo = computeLifecycle({
+  currentBugs: [],
+  previousRun: { repo: 'elsewhere', bugs: [{ file: 'a.js', title: 'Leak', severity: 'medium' }] },
+  scope: { mode: 'full', repo: 'here' },
+});
+assert.equal(rRepo.summary.baseline_status, 'foreign_history');
+assert.equal(rRepo.summary.fixed, 0);
+
+const rFirstField = computeLifecycle({
+  currentBugs: [{ file: 'log.js', title: 'PII', severity: 'medium', sensitive_fields: ['email'] }],
+  previousRun: { bugs: [{ file: 'log.js', title: 'PII', severity: 'medium', sensitive_fields: [] }] },
+  scope: { mode: 'diff', files: ['log.js'] },
+});
+assert.equal(rFirstField.summary.worsened, 1);
+
+const rTwoFp = computeLifecycle({
+  currentBugs: [],
+  previousRun: {
+    bugs: [
+      { file: 'out.js', title: 'Dup', symbol: 'run', fingerprint: 'fp1', severity: 'low' },
+      { file: 'out.js', title: 'Dup', symbol: 'run', fingerprint: 'fp2', severity: 'low' },
+    ],
+  },
+  scope: { mode: 'diff', files: ['other.js'] },
+});
+assert.equal(rTwoFp.summary.not_rechecked, 2);
+
 console.log('lifecycle smoke: ok');
