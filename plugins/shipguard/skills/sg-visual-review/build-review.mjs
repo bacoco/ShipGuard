@@ -1283,7 +1283,8 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
   };
   const isHistoricalLane = (lane, artifactSha, requireShaWhenRunHasSha = false) => {
     if (!runData) return false;
-    if (runData.lanes?.[lane]?.status !== 'ran') return true;
+    const status = runData.lanes?.[lane]?.status;
+    if (status !== 'ran' && status !== 'error') return true;
     if (runSha && requireShaWhenRunHasSha && !artifactSha) return true;
     if (runSha && artifactSha && artifactSha !== runSha) return true;
     return false;
@@ -1527,6 +1528,8 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     },
     audit_lifecycle: audit && typeof audit === 'object' && (audit.summary?.lifecycle || Array.isArray(audit.fixed_since_last_run) || Array.isArray(audit.not_rechecked_items))
       ? {
+          historical: historicalAudit,
+          head_sha: auditSha,
           summary: audit.summary?.lifecycle || null,
           fixed_since_last_run: Array.isArray(audit.fixed_since_last_run) ? audit.fixed_since_last_run.map(publicLifecycleItem).filter(Boolean) : [],
           not_rechecked_items: Array.isArray(audit.not_rechecked_items) ? audit.not_rechecked_items.map(publicLifecycleItem).filter(Boolean) : [],

@@ -166,8 +166,32 @@ try {
   assert.equal(logicF.origin.historical, true);
   assert.equal(histMulti.lane_loaded.audit, false);
   assert.equal(histMulti.lane_loaded.logic, false);
+  assert.equal(histMulti.audit_lifecycle.historical, true);
+  assert.equal(histMulti.audit_lifecycle.head_sha, shaA);
 
-  // Lifecycle HTML banner + row badge rendered cleanly via renderFindingsTab().
+  // visual:error during the current run (same SHA) must NOT be mislabeled as historical.
+  writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { type: 'diff', value: 'main', head_sha: shaB },
+    lanes: { visual: { status: 'error', reason: 'tooling failure' } },
+  }));
+  writeFileSync(join(work, '_results/visual-results.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { head_sha: shaB },
+    tests: [
+      { id: 't1', name: 'Login', url: '/login', status: 'FAIL', duration_ms: 50, failure_reason: 'mismatch' },
+      { id: 't2', name: 'Upload', url: '/upload', status: 'ERROR', duration_ms: 20, failure_reason: 'crash' },
+    ],
+  }));
+  const errVisRes = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(errVisRes.status, 0, errVisRes.stderr + errVisRes.stdout);
+  const errVis = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  assert.equal(errVis.findings.find(x => x.origin.id === 't1').source, 'browser');
+  assert.equal(errVis.findings.find(x => x.origin.id === 't1').origin.historical, false);
+  assert.equal(errVis.findings.find(x => x.origin.id === 't2').source, 'tooling');
+  assert.equal(errVis.findings.find(x => x.origin.id === 't2').origin.historical, false);
+
+  // Lifecycle HTML banner + row badge rendered cleanly via renderFindingsTab() (both current and historical).
   const created = [];
   const rowNodes = [];
   const fakeParent = {
@@ -207,6 +231,29 @@ try {
   assert.match(created[0].textContent, /2 not re-checked/);
   assert.match(rowNodes[0].kids[2].kids[0].textContent, /persistent \(worsened\)/);
   assert.match(rowNodes[0].kids[2].title, /added token/);
+  const histCreated = [];
+  const histParent = { insertBefore(el) { histCreated.push(el); }, removeChild() {} };
+  const histTable = { style: {}, parentNode: histParent };
+  const histNodes = {
+    'findings-tab-badge': makeNode('span'),
+    'findings-table': histTable,
+    'findings-tbody': { textContent: '', appendChild() {} },
+    'findings-empty': makeNode('div'),
+    'findings-empty-title': makeNode('div'),
+    'findings-empty-detail': makeNode('div'),
+  };
+  const histCtx = vm.createContext({
+    __RUN_DATA__: { lanes: { audit: { status: 'skipped' } } },
+    __FINDINGS_DATA__: {
+      findings: [],
+      lane_loaded: { audit: false },
+      audit_lifecycle: { historical: true, head_sha: shaA, summary: { baseline_status: 'compared', fixed: 3 } },
+    },
+    document: { getElementById: id => histNodes[id] || null, createElement: makeNode },
+  });
+  vm.runInContext(`${fnSource}\nrenderFindingsTab();`, histCtx);
+  assert.match(histCreated[0].textContent, new RegExp(`Historical audit lifecycle \\(${shaA}\\)`));
+  assert.equal(histNodes['findings-empty-title'].textContent, 'No findings data.');
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

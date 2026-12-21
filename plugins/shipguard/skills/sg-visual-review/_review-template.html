@@ -1933,7 +1933,8 @@ function renderFindingsTab() {
       if (s.worsened) parts.push(s.worsened + ' worsened');
       if (s.fixed != null) parts.push(s.fixed + ' fixed');
       if (s.not_rechecked != null) parts.push(s.not_rechecked + ' not re-checked');
-      banner.textContent = 'Audit lifecycle' + (parts.length ? ' — ' + parts.join(' | ') : '');
+      banner.textContent = (lc.historical ? 'Historical audit lifecycle (' + (lc.head_sha || 'unknown SHA') + ')' : 'Audit lifecycle')
+        + (parts.length ? ' — ' + parts.join(' | ') : '');
       table.parentNode.insertBefore(banner, table);
     }
   }
