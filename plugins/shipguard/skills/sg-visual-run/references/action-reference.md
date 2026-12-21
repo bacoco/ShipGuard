@@ -127,6 +127,7 @@ Supports modifiers: `Enter`, `Tab`, `Escape`, `Control+a`, `Meta+k`, `ArrowDown`
 
 1. `agent-browser snapshot` → find file input (includes hidden inputs)
 2. `agent-browser upload <ref> <file_path>`
+3. Verify persistence after reload/reopen at the intended target (folder/section and file identity when duplicates or homonyms exist). An "uploaded" toast or cleared picker alone does not prove the file landed at the right destination.
 
 See `advanced-interactions.md` §5 for hidden input workarounds.
 
