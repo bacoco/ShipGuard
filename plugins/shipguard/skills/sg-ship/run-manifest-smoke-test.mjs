@@ -18,7 +18,7 @@ const FULL_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // Require the audited full SHA from initialization (matching sg-boundary-audit).
 function hasAuditedHeadSha(doc) {
   const value = doc?.scope?.head_sha;
-  return typeof value === "string" && FULL_SHA_RE.test(value.trim());
+  return typeof value === "string" && FULL_SHA_RE.test(value);
 }
 
 assert.equal(
@@ -40,6 +40,11 @@ assert.equal(
   hasAuditedHeadSha({ ...manifest, scope: { type: "diff", value: "main", head_sha: "abc123" } }),
   false,
   "a manifest with an abbreviated scope.head_sha must be rejected",
+);
+assert.equal(
+  hasAuditedHeadSha({ ...manifest, scope: { type: "diff", value: "main", head_sha: " " + "a".repeat(40) + " " } }),
+  false,
+  "a manifest with a whitespace-padded scope.head_sha must be rejected",
 );
 
 function laneRecordedRevision(laneResult) {
