@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.18.7 — 2026-12-21
+
+Changes since [2.18.6](https://github.com/bacoco/ShipGuard/releases/tag/v2.18.6),
+covering `v2.18.6..d1aa663bb6bf3251b07f05fe2ee81acbced62ac6`.
+
+### Changes
+
+- feat(review,code-audit): lifecycle HTML, per-lane loaded/historical & strict evidence (#283) (`d1aa663`)
+- fix(audit,improve,boundary,cli): extracts for #257, #254, #250, #265, #242 (#284) (`d0f1776`)
+- feat(code-audit,review): lifecycle CLI & additive review projection (#269) (#282) (`ce1d329`)
+- feat(improve,cli): stale-command, conflict_context & JPEG matrix tests (#281) (`4504413`)
+- fix(sg-record): disambiguate upload selectors across cards and note empty uploads (#260) (#279) (`b2c0c3f`)
+- fix(sg-code-audit): include .mjs/.cjs (#257) and delimit untrusted CLAUDE.md (#261) (#280) (`6ec8856`)
+- fix(visual-review): treat stale empty boundary results as not current (#255) (`aef8516`)
+- fix: mark stale boundary findings historical and align sg-ship/output-schema docs (`6cb61d6`)
+- fix: project boundary findings (#255) and align SKILL.md lifecycle dedup (#269) (`1bf2f9b`)
+- fix(change-report): require exploitable proof before rendering [verified] (#234) (`5b08a2a`)
+- fix(code-audit): prefer stable cause_id and tag fallback discriminant fields (#269) (`d8d8a96`)
+- fix(change-report): gate engineering sections, allowlist verified kinds, keep link-only hrefs (#234) (`64cd5bf`)
+- fix(code-audit): tighten focus_path, discriminants, repo guard, and sensitive_fields (#269) (`e5428f6`)
+- fix(visual-review): exclude unprojected boundary lane from empty-findings claim (#255) (`9c30275`)
+- feat(change-report): extend engineering view with revisions and evidence (#234) (`7c6186d`)
+- feat(code-audit): add lifecycle helper preserving not_rechecked and worsening (#269) (`619ab7f`)
+- fix(visual-review): do not treat review:ran alone as evaluated findings (#255) (`ac95049`)
+- fix(cli): keep placeholders out of leaks, fallback browser errors, strict target checks (#265) (`4167c43`)
+- fix(cli): reject blank targets/args, split assert_url errors, keep stdout diagnostics (#265) (`3a85fbe`)
+- test(sg-ship): reject whitespace-padded head_sha values (#252) (`d4d5a59`)
+- test(sg-ship): isolate temp git env and cover lane revision shapes (#252) (`79a2c03`)
+- docs: address Codex review feedback on upload timing and manual checklists (`2055488`)
+- fix(code-audit): restrict EDN keywords to Mutator outcomes and respect -- (`1a84964`)
+- docs: extract low-risk checks from studies #250, #260-#263 (`6a7b507`)
+- docs(codex): note hook re-approval after plugin updates (#253) (`af41466`)
+- fix(sg-ship): record scope.head_sha in run.json manifest (#252) (`cda86cf`)
+- fix(code-audit): accept empty Crapper snapshots (`fd2a540`)
+- docs: étude de Walle sur les dossiers d’audit de ShipGuard (#259) (`198434a`)
+- docs(code-audit): preserve matching CLI captures, real snapshots and baseline test results (`ff0d6b5`)
+- feat(code-audit): compare CRAP scores and review Dryer and Mutator snapshots offline (`bb4fd53`)
+- docs: preserve MiroFish scenarios and evidence provenance study (`58f814f`)
+
 ## 2.18.6 — 2026-11-29
 
 Changes since [2.18.5](https://github.com/bacoco/ShipGuard/releases/tag/v2.18.5),
