@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -33,16 +35,52 @@ function runEmptyState(runData, findings = []) {
   };
 }
 
-// review:ran or unprojected boundary:ran alone must never claim no findings were found.
+// review:ran alone must never claim no findings were found.
 assert.equal(runEmptyState({ lanes: { review: { status: 'ran' } } }).title, 'No findings data.');
-assert.equal(runEmptyState({ lanes: { boundary: { status: 'ran' } } }).title, 'No findings data.');
 assert.equal(runEmptyState({ lanes: { review: { status: 'ran' }, audit: { status: 'skipped', reason: 'not run' } } }).title, 'No findings data.');
 assert.equal(runEmptyState({ lanes: { review: { status: 'ran' }, audit: null } }).title, 'No findings data.');
 assert.equal(runEmptyState(null).title, 'No findings data.');
 
-// A projected evaluated lane marked ran legitimately reports no findings in the supplied results.
-for (const lane of ['audit', 'logic', 'process', 'visual', 'crawl']) {
+// Every projected evaluated lane marked ran legitimately reports no findings when empty.
+for (const lane of ['audit', 'logic', 'boundary', 'process', 'visual', 'crawl']) {
   assert.equal(runEmptyState({ lanes: { [lane]: { status: 'ran' } } }).title, 'No findings in the supplied results.');
+}
+
+// build-review.mjs must project boundary-results.json findings into findings.json.
+const work = mkdtempSync(join(tmpdir(), 'sg-boundary-proj-'));
+try {
+  copyFileSync(join(here, 'build-review.mjs'), join(work, 'build-review.mjs'));
+  copyFileSync(join(here, '_review-template.html'), join(work, '_review-template.html'));
+  writeFileSync(join(work, '_config.yaml'), 'version: 1\napp:\n  base_url: http://127.0.0.1:3000\n');
+  mkdirSync(join(work, '_results'), { recursive: true });
+  writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+    schema_version: '1.0',
+    lanes: { boundary: { status: 'ran' } },
+  }));
+  writeFileSync(join(work, '_results/boundary-results.json'), JSON.stringify({
+    schema_version: '1.0',
+    findings: [{
+      id: 'B-001',
+      boundary: 'egress',
+      severity: 'high',
+      file: 'src/client.js',
+      line: 14,
+      title: 'Unapproved external upload',
+      trace: 'submit -> fetch -> external host',
+      evidence: 'reasoned',
+    }],
+  }));
+  const res = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  const findings = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  assert.equal(findings.summary.total, 1);
+  assert.equal(findings.findings[0].source, 'boundary');
+  assert.equal(findings.findings[0].severity, 'high');
+  assert.equal(findings.findings[0].title, 'Unapproved external upload');
+  assert.equal(findings.findings[0].origin.id, 'B-001');
+  assert.match(findings.findings[0].detail, /Boundary: egress/);
+} finally {
+  rmSync(work, { recursive: true, force: true });
 }
 
 console.log('findings empty state smoke: ok');

@@ -176,6 +176,7 @@ const VISUAL_RESULTS_PATH = join(RESULTS_DIR, 'visual-results.json');
 const REPORT_PATH = join(RESULTS_DIR, 'report.md');
 const PROCESS_RESULTS_PATH = join(RESULTS_DIR, 'process-results.json');
 const LOGIC_RESULTS_PATH = join(RESULTS_DIR, 'logic-results.json');
+const BOUNDARY_RESULTS_PATH = join(RESULTS_DIR, 'boundary-results.json');
 const REGRESSIONS_PATH = join(ROOT, '_regressions.yaml');
 const CONFIG_PATH = join(ROOT, '_config.yaml');
 const OUTPUT_PATH = join(RESULTS_DIR, 'review.html');
@@ -1260,7 +1261,7 @@ function readJsonSafe(path) {
 
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 
-function buildFindings({ audit, logicResults, processResults, visual, crawlResults, runData, fixManifest }) {
+function buildFindings({ audit, logicResults, boundaryResults, processResults, visual, crawlResults, runData, fixManifest }) {
   const findings = [];
   for (const bug of (audit && Array.isArray(audit.bugs) ? audit.bugs : [])) {
     if (!bug || typeof bug !== 'object') continue;
@@ -1282,6 +1283,24 @@ function buildFindings({ audit, logicResults, processResults, visual, crawlResul
         reason: bug.verification_protocol.reason ?? null,
         semantic_verification: bug.verification_protocol.semantic_verification ?? null,
       } : null,
+    });
+  }
+  for (const finding of (boundaryResults && Array.isArray(boundaryResults.findings) ? boundaryResults.findings : [])) {
+    if (!finding || typeof finding !== 'object') continue;
+    const detail = [
+      finding.boundary ? `Boundary: ${finding.boundary}` : null,
+      finding.trace || null,
+    ].filter(Boolean).join(' — ');
+    findings.push({
+      title: finding.title || 'Boundary finding',
+      severity: SEV_RANK[finding.severity] !== undefined ? finding.severity : 'medium',
+      evidence: finding.evidence === 'measured' ? 'measured' : 'reasoned',
+      source: 'boundary',
+      route: null,
+      file: finding.file || null,
+      line: Number.isFinite(finding.line) ? finding.line : null,
+      detail,
+      origin: { lane: 'boundary', id: finding.id || null },
     });
   }
   for (const candidate of (logicResults && Array.isArray(logicResults.candidates) ? logicResults.candidates : [])) {
@@ -1612,12 +1631,14 @@ if (existsSync(preReviewPath)) {
 
 // ── Build the unified findings projection + lane availability ──
 const auditForFindings = readJsonSafe(AUDIT_RESULTS_PATH);
+const boundaryResults = readJsonSafe(BOUNDARY_RESULTS_PATH);
 const crawlResults = readJsonSafe(CRAWL_RESULTS_PATH);
 const runData = readJsonSafe(RUN_JSON_PATH);
 const fixManifestData = readJsonSafe(FIX_MANIFEST_PATH);
 const findingsData = buildFindings({
   audit: auditForFindings,
   logicResults,
+  boundaryResults,
   processResults,
   visual: visualRawForFindings,
   crawlResults,
