@@ -855,7 +855,7 @@ export function browser(cmdArgs, opts = {}) {
     return { ok: true, stdout, stderr: '', code: 0 };
   } catch (e) {
     if (e.code === 'ENOENT') return { ok: false, stdout: '', stderr: 'agent-browser not installed', code: -1 };
-    return { ok: false, stdout: e.stdout ? String(e.stdout) : '', stderr: e.stderr ? String(e.stderr) : String(e.message), code: e.status ?? 1 };
+    return { ok: false, stdout: e.stdout ? String(e.stdout) : '', stderr: e.stderr && String(e.stderr).trim() ? String(e.stderr) : (e.stdout && String(e.stdout).trim() ? '' : String(e.message)), code: e.status ?? 1 };
   }
 }
 
@@ -1211,10 +1211,20 @@ function screenshotReference(file, ctx) {
 }
 
 function resolveStepTarget(step, ctx, runBrowser, interactive = true) {
-  if (typeof step.selector === 'string' && step.selector.trim()) return { ok: true, ref: interpolate(step.selector, ctx) };
+  if (step.selector != null) {
+    if (typeof step.selector !== 'string' || !step.selector.trim()) {
+      return { ok: false, kind: 'declaration', reason: 'selector must resolve to a non-empty value' };
+    }
+    const ref = interpolate(step.selector, ctx);
+    if (!ref.trim()) return { ok: false, kind: 'declaration', reason: 'selector must resolve to a non-empty value' };
+    return { ok: true, ref };
+  }
+  if (step.target == null) return { ok: false, kind: 'declaration', reason: 'step requires a non-empty target or selector' };
+  const targetText = interpolate(step.target, ctx);
+  if (!targetText.trim()) return { ok: false, kind: 'declaration', reason: 'target must resolve to a non-empty value' };
   const snap = runBrowser(['snapshot', ...(interactive ? ['-i'] : [])]);
-  if (!snap.ok) return { ok: false, kind: 'tool', reason: `snapshot failed: ${snap.stderr}` };
-  const ref = matchSnapshotRef(snap.stdout, interpolate(step.target, ctx));
+  if (!snap.ok) return { ok: false, kind: 'tool', reason: `snapshot failed: ${snap.stderr || snap.stdout}`.trim() };
+  const ref = matchSnapshotRef(snap.stdout, targetText);
   return ref ? { ok: true, ref } : { ok: false, kind: 'stale', reason: `target not found in accessibility tree: "${step.target}"` };
 }
 
@@ -1236,7 +1246,10 @@ async function runStep(step, ctx) {
     { timeout: Math.max(1, Math.min(60000, (ctx.deadline ?? Infinity) - Date.now())) });
   switch (action) {
     case 'open': {
-      const r = runBrowser(['open', interpolate(step.url, ctx)]);
+      if (step.url == null) return { ok: false, kind: 'declaration', reason: 'open requires a non-empty url' };
+      const url = interpolate(step.url, ctx);
+      if (!url.trim()) return { ok: false, kind: 'declaration', reason: 'open requires a non-empty url' };
+      const r = runBrowser(['open', url]);
       if (!r.ok) return { ok: false, kind: 'tool', reason: `open failed: ${r.stderr || r.stdout}`.trim() };
       return { ok: true };
     }
@@ -1249,25 +1262,34 @@ async function runStep(step, ctx) {
     case 'fill':
     case 'select':
     case 'upload': {
+      let extra = [];
+      if (action === 'fill') extra = [interpolate(step.value ?? step.text ?? '', ctx)];
+      else if (action === 'select') {
+        const option = interpolate(step.option ?? step.value ?? '', ctx);
+        if (!option.trim()) return { ok: false, kind: 'declaration', reason: 'select requires a non-empty option or value' };
+        extra = [option];
+      } else if (action === 'upload') {
+        const file = interpolate(step.file ?? '', ctx);
+        if (!file.trim()) return { ok: false, kind: 'declaration', reason: 'upload requires a non-empty file path' };
+        extra = [file];
+      }
       const target = resolveStepTarget(step, ctx, runBrowser);
       if (!target.ok) return target;
-      const extra = action === 'fill' ? [interpolate(step.value ?? step.text ?? '', ctx)]
-        : action === 'select' ? [interpolate(step.option ?? step.value ?? '', ctx)]
-        : action === 'upload' ? [interpolate(step.file ?? '', ctx)]
-        : [];
       const r = runBrowser([action, target.ref, ...extra]);
       return r.ok ? { ok: true } : { ok: false, kind: 'tool', reason: `${action} failed: ${r.stderr || r.stdout}`.trim() };
     }
     case 'press': {
       // Older manifests use target as the key when key is absent.
-      if (step.selector || (step.key && step.target)) {
+      const key = step.key != null ? interpolate(step.key, ctx) : interpolate(step.target ?? '', ctx);
+      if (!key.trim()) return { ok: false, kind: 'declaration', reason: 'press requires a non-empty key' };
+      if (step.selector != null || (step.key != null && step.target != null)) {
         const target = resolveStepTarget(step, ctx, runBrowser);
         if (!target.ok) return target;
         const focus = runBrowser(['focus', target.ref]);
-        if (!focus.ok) return { ok: false, kind: 'tool', reason: `focus failed: ${focus.stderr}` };
+        if (!focus.ok) return { ok: false, kind: 'tool', reason: `focus failed: ${focus.stderr || focus.stdout}`.trim() };
       }
-      const r = runBrowser(['press', step.key || interpolate(step.target ?? '', ctx)]);
-      return r.ok ? { ok: true } : { ok: false, kind: 'tool', reason: `press failed: ${r.stderr}` };
+      const r = runBrowser(['press', key]);
+      return r.ok ? { ok: true } : { ok: false, kind: 'tool', reason: `press failed: ${r.stderr || r.stdout}`.trim() };
     }
     case 'wait': {
       // A declared duration is honoured or reported — never silently replaced
@@ -1284,22 +1306,25 @@ async function runStep(step, ctx) {
     case 'assert_url': {
       const expected = interpolate(step.expected ?? step.url ?? step.value ?? '', ctx);
       if (!expected.trim()) return { ok: false, kind: 'declaration', reason: 'expected must resolve to a non-empty URL or path' };
+      let expectedPath;
+      try { expectedPath = new URL(expected, ctx.baseUrl).pathname; }
+      catch { return { ok: false, kind: 'declaration', reason: `invalid expected URL or path: "${expected}"` }; }
       const r = runBrowser(['get', 'url']);
       if (!r.ok) return { ok: false, kind: 'tool', reason: `get url failed: ${r.stderr || r.stdout}`.trim() };
-      let actualPath, expectedPath;
-      try {
-        actualPath = new URL(r.stdout.trim(), ctx.baseUrl).pathname;
-        expectedPath = new URL(expected, ctx.baseUrl).pathname;
-      } catch { return { ok: false, kind: 'declaration', reason: `invalid expected URL or path: "${expected}"` }; }
+      const actual = r.stdout.trim();
+      if (!actual) return { ok: false, kind: 'tool', reason: 'get url returned an empty URL' };
+      let actualPath;
+      try { actualPath = new URL(actual).pathname; }
+      catch { return { ok: false, kind: 'tool', reason: `get url returned an invalid URL: "${actual}"` }; }
       const normalize = path => path === '/' ? path : path.replace(/\/$/, '');
       return normalize(actualPath) === normalize(expectedPath)
-        ? { ok: true } : { ok: false, reason: `url is "${r.stdout.trim()}", expected path "${expectedPath}"` };
+        ? { ok: true } : { ok: false, reason: `url is "${actual}", expected path "${expectedPath}"` };
     }
     case 'assert_text': {
       const expected = interpolate(step.expected ?? step.text ?? step.value ?? '', ctx);
       if (!expected.trim()) return { ok: false, kind: 'declaration', reason: 'expected must resolve to non-empty text' };
       let snap;
-      if (step.target || step.selector) {
+      if (step.target != null || step.selector != null) {
         const target = resolveStepTarget(step, ctx, runBrowser, false);
         if (!target.ok) return target;
         snap = runBrowser(['get', 'text', target.ref]);
@@ -1316,7 +1341,7 @@ async function runStep(step, ctx) {
       return { ok: true };
     }
     default:
-      return { ok: true };
+      return { ok: false, kind: 'declaration', reason: `unknown action "${action}"` };
   }
 }
 
@@ -1442,7 +1467,8 @@ export async function executeManifest(entry, ctx) {
     if (!errs.ok || !cons.ok) {
       // The bridge collected nothing: "no errors" was never observed, so it
       // must not be concluded. Additive field, so an existing verdict stands.
-      result.console_capture_error = `browser error capture failed: ${((errs.ok ? cons : errs).stderr || '').trim()}`;
+      const failedCheck = errs.ok ? cons : errs;
+      result.console_capture_error = `browser error capture failed: ${(failedCheck.stderr || failedCheck.stdout || '').trim()}`;
       if (result.status === 'PASS') { result.status = 'ERROR'; result.failure_reason = result.console_capture_error; }
     } else if (result.status === 'PASS' && result.browser_errors.some((e) => e.level === 'error')) {
       result.status = 'FAIL';
