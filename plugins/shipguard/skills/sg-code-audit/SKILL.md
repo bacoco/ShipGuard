@@ -624,18 +624,21 @@ accepted. Leave the previous `audit-results.json` and `audit-results.toon` uncha
 
 Apply the **severity** and **category normalization maps** from `references/output-schema.md` § "Normalization maps (Phase 6 Step 1.5)" to every bug.
 
-**Deduplication:** group bugs by `(file, title_normalized)` (title lowercased, whitespace collapsed). For duplicates: keep the highest severity, set `occurrence_count`, discard the rest.
+**Deduplication:** group bugs by `findingKey()` from `lifecycle.mjs` (same `(file, title_normalized)`, plus `cause_id=<v>` when present or tagged fallback `symbol=`/`subcategory=`/`fingerprint=`), so distinct causes sharing the same title in one file are never merged or dropped before lifecycle comparison. For exact duplicates: keep the highest severity, set `occurrence_count`, discard the rest.
 
 Log: `Normalized {N} severity values, {M} category values, deduplicated {D} bugs.`
 
 ### Step 1.6: Finding Lifecycle (cross-run diff)
 
-Compare this run's findings against the Phase 1 `previous_run`: tag each current bug
-`"lifecycle": "new"` or `"persistent"` by the `{file}::{title_normalized}` match key, record
-comparable previous bugs that disappeared in `fixed_since_last_run`, and count out-of-scope previous
-bugs as `not_rechecked`. A previous bug is comparable only if its file was audited this run.
+Compare this run's findings against the Phase 1 `previous_run` using `computeLifecycle()` from
+`lifecycle.mjs`: read `previous_run.bugs` plus `previous_run.not_rechecked_items[]` (never
+`unverified_bugs`), tag each current bug `"lifecycle": "new"` or `"persistent"` (and `"worsened":
+true` with `worsening_reason` on severity increase or added `sensitive_fields`), record comparable
+previous bugs that disappeared in `fixed_since_last_run`, and preserve out-of-scope previous bugs in
+both `not_rechecked` (integer count) and `not_rechecked_items[]` (with original provenance). A
+previous bug is comparable only if its file was audited this run.
 
-Print: `Lifecycle vs {previous timestamp}: {N} new, {P} persistent, {F} fixed since last run, {K} not re-checked (out of scope)`
+Print: `Lifecycle vs {previous timestamp}: {N} new, {P} persistent, {F} fixed since last run, {K} not re-checked (out of scope){IF W > 0}, {W} worsened{END IF}`
 
 ### Step 1.7: Apply Accepted Risks
 
