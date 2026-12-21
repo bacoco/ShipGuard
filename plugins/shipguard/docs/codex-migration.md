@@ -76,6 +76,13 @@ installation and hook trust alone do not prove the behavior of every already-run
 If the hook is not trusted, the mission guard remains available when explicitly requested in chat,
 but automatic activation is not guaranteed.
 
+After updating ShipGuard, restart Codex and check `/hooks` even when the plugin version updated
+and the hook commands did not change. If ShipGuard entries show `modified`, review and trust their
+current definitions again. Installed version and hook trust status must be checked separately;
+re-approval after an update was observed with Codex CLI 0.173.0 using a local adapter preserving
+the upstream hooks (2.18.5 to 2.18.6: `modified` 10/10, then `trusted` 10/10 after re-approval in
+`/hooks`). Reproduction with the official `shipguard@shipguard` package remains pending.
+
 ## 4. Refresh Claude
 
 If Claude Code does not have ShipGuard yet, install it from the marketplace:
