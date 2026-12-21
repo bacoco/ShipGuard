@@ -75,8 +75,9 @@ export function readSource(root, path) {
     const bytes = buffer.subarray(0, size);
     const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     if (content.includes('\0')) throw new Error('binary-source');
+    const resolvedNormalized = current.replace(/\\/g, '/');
     return { path, status: 'read', sha256: hash(bytes), bytes: size, lines: textLines(content).length,
-      protected: protectedSurface(path), visibility: 'source-only; runtime loading not observed', content };
+      protected: protectedSurface(path) || protectedSurface(resolvedNormalized), visibility: 'source-only; runtime loading not observed', content };
   } finally { closeSync(fd); }
 }
 

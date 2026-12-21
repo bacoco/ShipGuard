@@ -65,14 +65,21 @@ try {
     const flag = { ...f, action: "flag" }; delete flag.replacement;
     const r = review(proposal(input, flag));
     assert.equal(r.status, "reviewed-no-patch"); assert.equal(r.proposed_diff, "");
-    // Verifier and audit-rule surfaces must also remain flag-only.
+    // Verifier and audit-rule surfaces must remain flag-only even when root is set to sg-improve/.
     mkdirSync(join(root, "sg-improve", "scripts"), { recursive: true });
     writeFileSync(join(root, "sg-improve", "scripts", "prompt-audit-review.mjs"), "export const v = 1;\n");
+    writeFileSync(join(root, "sg-improve", "ev.md"), "Canonical name: new-name.\n");
     const selfReq = { ...request, files: ["sg-improve/scripts/prompt-audit-review.mjs", "evidence.md"] };
     const selfInv = inventory(selfReq).receipt;
     assert.equal(selfInv.files.find(x => x.path === "sg-improve/scripts/prompt-audit-review.mjs")?.protected, true);
     const selfEdit = { ...finding, path: "sg-improve/scripts/prompt-audit-review.mjs", start: 1, end: 1, excerpt: "export const v = 1;" };
     assert.equal(review(proposal(selfReq, selfEdit)).status, "partial");
+    const subRootReq = { ...request, root: join(root, "sg-improve"), files: ["scripts/prompt-audit-review.mjs", "ev.md"] };
+    const subRootInv = inventory(subRootReq).receipt;
+    assert.equal(subRootInv.files.find(x => x.path === "scripts/prompt-audit-review.mjs")?.protected, true);
+    const subRootEdit = { ...finding, path: "scripts/prompt-audit-review.mjs", start: 1, end: 1, excerpt: "export const v = 1;",
+      evidence: [{ path: "ev.md", start: 1, end: 1, excerpt: "Canonical name: new-name." }] };
+    assert.equal(review(proposal(subRootReq, subRootEdit)).status, "partial");
     rmSync(join(root, "sg-improve"), { recursive: true, force: true });
   });
   check("sensitive and missing sources remain unavailable", () => {

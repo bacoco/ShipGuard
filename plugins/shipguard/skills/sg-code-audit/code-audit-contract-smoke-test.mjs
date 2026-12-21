@@ -228,7 +228,7 @@ function assertInstructionContract() {
     '--fix requires a clean working tree',
     'sh, bash, zsh',
     'js, jsx, mjs, cjs',
-    '--include="*.mjs" --include="*.cjs"',
+    '"--include=*.mjs", "--include=*.cjs"',
     "-name '*.mjs' -o -name '*.cjs'",
     'trust="untrusted"',
     'paused_quota',
@@ -552,27 +552,29 @@ function wrapUntrustedRepoInstructions(raw) {
 function assertImporterLookupFixture() {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-importer-grep-'));
   try {
-    mkdirSync(join(root, 'lib'), { recursive: true });
-    writeFileSync(join(root, 'lib', 'actions-to-yaml.mjs'), 'export const x = 1;\n');
-    writeFileSync(join(root, 'entry.mjs'), "import { x } from './lib/actions-to-yaml.mjs';\n");
-    writeFileSync(join(root, 'lib', 'sibling.mjs'), "import { x } from './actions-to-yaml.mjs';\n");
-    writeFileSync(join(root, 'lib', 'reexport.mjs'), "export { x } from './actions-to-yaml.mjs';\n");
-    writeFileSync(join(root, 'lib', 'dynamic.mjs'), "const m = await import('./actions-to-yaml.mjs');\n");
-    writeFileSync(join(root, 'lib', 'unrelated.mjs'), "import { y } from './other.mjs';\n");
+    const skillDir = join(root, 'plugins', 'shipguard', 'skills', 'sg-record');
+    mkdirSync(join(skillDir, 'lib'), { recursive: true });
+    mkdirSync(join(root, 'other', 'lib'), { recursive: true });
+    const targetRel = join('plugins', 'shipguard', 'skills', 'sg-record', 'lib', 'actions-to-yaml.mjs');
+    writeFileSync(join(root, targetRel), 'export const x = 1;\n');
+    writeFileSync(join(root, 'other', 'lib', 'actions-to-yaml.mjs'), 'export const decoy = 1;\n');
+    writeFileSync(join(skillDir, 'sg-record.mjs'), "import { x } from './lib/actions-to-yaml.mjs';\n");
+    writeFileSync(join(skillDir, 'lib', 'sibling.mjs'), "import { x } from './actions-to-yaml.mjs';\n");
+    writeFileSync(join(skillDir, 'lib', 'reexport.mjs'), "export { x } from './actions-to-yaml.mjs';\n");
+    writeFileSync(join(skillDir, 'lib', 'dynamic.mjs'), "const m = await import('./actions-to-yaml.mjs');\n");
+    writeFileSync(join(root, 'other', 'decoy-caller.mjs'), "import { decoy } from './lib/actions-to-yaml.mjs';\n");
 
-    const runGrep = (pattern, cwdDir) => {
-      const r = spawnSync('grep', [
-        '-rlE', pattern,
-        '--include=*.mjs', '--include=*.cjs', '--include=*.js', '--include=*.ts',
-        '--exclude-dir=node_modules', '--exclude-dir=.git', cwdDir,
-      ], { encoding: 'utf8' });
-      assert.ok(r.status === 0 || r.status === 1, r.stderr);
-      return r.stdout.split('\n').map(s => s.trim()).filter(Boolean);
-    };
-    const relHits = runGrep("(from|export[^'\"]*from|import\\(|require\\().*['\"][^'\"]*lib/actions-to-yaml(\\.[a-zA-Z0-9]+)?['\"]", root);
-    const sibHits = runGrep("(from|export[^'\"]*from|import\\(|require\\().*['\"]\\./actions-to-yaml(\\.[a-zA-Z0-9]+)?['\"]", join(root, 'lib'));
-    const all = [...new Set([...relHits, ...sibHits])].map(p => p.slice(root.length + 1)).sort();
-    assert.deepEqual(all, ['entry.mjs', 'lib/dynamic.mjs', 'lib/reexport.mjs', 'lib/sibling.mjs']);
+    const scriptMatch = files.skill.match(/node -e '([\s\S]*?)' "\{changed_file\}"/);
+    assert.ok(scriptMatch, 'SKILL.md importer resolver snippet missing');
+    const r = spawnSync(process.execPath, ['-e', scriptMatch[1], targetRel], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const hits = r.stdout.split('\n').map(s => s.trim().replace(/^\.\//, '')).filter(Boolean).sort();
+    assert.deepEqual(hits, [
+      'plugins/shipguard/skills/sg-record/lib/dynamic.mjs',
+      'plugins/shipguard/skills/sg-record/lib/reexport.mjs',
+      'plugins/shipguard/skills/sg-record/lib/sibling.mjs',
+      'plugins/shipguard/skills/sg-record/sg-record.mjs',
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

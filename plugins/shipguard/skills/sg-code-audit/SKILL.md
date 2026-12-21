@@ -164,14 +164,30 @@ Parse the user's input into working values: **mode**, **focus**, **fix_mode**, *
    a. Get changed files: `git diff --name-only {scope_ref}...HEAD` → store as `diff_files[]`. This three-dot diff covers committed changes only; if `git status --porcelain` shows uncommitted or staged work, warn the user to commit or stash it first — it is invisible to the diff.
    b. If `focus_path` is set, filter `diff_files[]` to that subtree before import expansion.
    c. Filter out binary files (images, fonts, compiled assets). Keep only AUDITABLE extensions (shared list above) plus infra files (`*.yaml`, `*.yml`, `Dockerfile*`).
-   d. For each changed source file, find direct importers (1 level):
+   d. For each changed source file, find direct importers (1 level) by matching candidate specs containing `{basename_without_ext}` and **resolving each relative specifier from the importing file's own directory** (covers `./sibling.mjs`, `./lib/module.mjs`, `../shared/module.mjs`, `export ... from`, `import(...)`, and `require(...)` without matching unrelated files sharing a stem):
       ```bash
-      # Repository-wide path-qualified imports (from, export ... from, dynamic import(), require())
-      grep -rlE "(from|export[^'\"]*from|import\(|require\().*['\"][^'\"]*{relative_path_without_ext}(\.[a-zA-Z0-9]+)?['\"]" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --include="*.mjs" --include="*.cjs" --include="*.py" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=venv --exclude-dir=.venv --exclude-dir=dist --exclude-dir=build .
-      # Sibling relative imports inside the changed file's own directory (e.g. ./actions-to-yaml.mjs)
-      grep -rlE "(from|export[^'\"]*from|import\(|require\().*['\"]\./{basename_without_ext}(\.[a-zA-Z0-9]+)?['\"]" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=venv --exclude-dir=.venv --exclude-dir=dist --exclude-dir=build "{parent_dir}"
+      node -e '
+      const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
+      const target = path.resolve(process.argv[1]);
+      const targetNoExt = target.replace(/\.[^/.]+$/, "");
+      const stem = path.basename(targetNoExt);
+      const specRe = /(?:from|export[^"\x27]*from|import\(|require\()\s*["\x27]([^"\x27]+)["\x27]/g;
+      let files = [];
+      try { files = execFileSync("grep", ["-rlF", stem, "--include=*.ts", "--include=*.tsx", "--include=*.js", "--include=*.jsx", "--include=*.mjs", "--include=*.cjs", "--include=*.py", "--exclude-dir=node_modules", "--exclude-dir=.git", "--exclude-dir=venv", "--exclude-dir=.venv", "--exclude-dir=dist", "--exclude-dir=build", "."], { encoding: "utf8" }).split("\n").filter(Boolean); }
+      catch (e) { if (e.status !== 1) throw e; }
+      for (const f of files) {
+        if (path.resolve(f) === target) continue;
+        const txt = fs.readFileSync(f, "utf8");
+        for (const m of txt.matchAll(specRe)) {
+          const spec = m[1];
+          if (!spec.startsWith(".")) continue;
+          const res = path.resolve(path.dirname(f), spec);
+          if (res === target || res === targetNoExt || res.replace(/\.[^/.]+$/, "") === targetNoExt) { console.log(f); break; }
+        }
+      }
+      ' "{changed_file}"
       ```
-      Use `{relative_path_without_ext}` (e.g. `lib/actions-to-yaml` or `hooks/use-dossier`) for the repo-wide pass **and** `./{basename_without_ext}` inside `{parent_dir}` for sibling imports. Deduplicate results.
+      Deduplicate results across changed files.
    e. Combine: `scope_files = diff_files + importer_files` (deduplicated).
    f. If `importer_files` count > 3x `diff_files` count, warn: `{N} files modified. Import expansion found {M} importers (noisy). Run on modified files only, or include importers?` If the user picks "modified only" → `scope_files = diff_files`.
    g. Print: `{diff_count} files modified + {importer_count} importers = {total} files to audit`
