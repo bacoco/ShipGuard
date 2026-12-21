@@ -658,7 +658,7 @@ const DEFAULT_REPORT_AUDIENCES = {
     label: 'Engineering',
     badge: 'Implementation view',
     focus: 'Check files, tests, technical risks, and implementation boundaries.',
-    sections: ['decision', 'tests', 'files', 'risk'],
+    sections: ['rationale', 'tradeoff', 'reading_order', 'decision', 'evidence', 'tests', 'files', 'risk'],
   },
 };
 
@@ -747,6 +747,16 @@ function normalizeChangeReport(id, raw) {
     generatedAt: raw.generated_at || raw.generatedAt || new Date().toISOString(),
     status: raw.status || 'draft',
     links: Array.isArray(raw.links) ? raw.links : [],
+    revisions: raw.revisions && typeof raw.revisions === 'object'
+      ? { base: raw.revisions.base || '', head: raw.revisions.head || '' }
+      : null,
+    readingOrder: asArray(raw.reading_order || raw.readingOrder).map(item =>
+      typeof item === 'string'
+        ? { label: item, target: '', reason: '', href: '' }
+        : (item && typeof item === 'object'
+          ? { label: item.label || item.target || '', target: item.target || '', reason: item.reason || '', href: item.href || '' }
+          : null)
+    ).filter(item => item && item.label),
     client: {
       name: client.name || validation.client_name || validation.clientName || raw.client_name || raw.clientName || 'Client',
       contact: client.contact || client.email || validation.client_contact || validation.clientContact || '',
@@ -766,6 +776,34 @@ function normalizeChangeReport(id, raw) {
       summary: change.summary || '',
       problem: change.problem || '',
       decision: change.decision || change.solution || '',
+      rationale: change.rationale || '',
+      tradeoff: change.tradeoff || '',
+      readingOrder: asArray(change.reading_order || change.readingOrder).map(item =>
+        typeof item === 'string'
+          ? { label: item, target: '', reason: '', href: '' }
+          : (item && typeof item === 'object'
+            ? { label: item.label || item.target || '', target: item.target || '', reason: item.reason || '', href: item.href || '' }
+            : null)
+      ).filter(item => item && item.label),
+      evidence: asArray(change.evidence).filter(item => item && typeof item === 'object' && item.claim).map(item => {
+        const kind = String(item.kind || 'unknown').trim().toLowerCase();
+        const verifyingKinds = new Set(['code', 'test_run', 'deployment']);
+        const rawStatus = String(item.status || '').trim().toLowerCase();
+        const ref = item.ref ? String(item.ref).trim() : '';
+        const href = item.href ? String(item.href).trim() : '';
+        const hasProof = Boolean(ref) || (href && isSafeEvidenceHref(href));
+        const status = verifyingKinds.has(kind) && rawStatus === 'verified' && hasProof ? 'verified' : 'unknown';
+        return {
+          claim: String(item.claim),
+          kind,
+          status,
+          revision: item.revision ? String(item.revision) : '',
+          environment: item.environment ? String(item.environment) : '',
+          ref,
+          href,
+          detail: item.detail ? String(item.detail) : '',
+        };
+      }),
       impact: change.impact || '',
       choices: asArray(change.choices),
       priority: change.priority || change.severity || '',
@@ -845,11 +883,41 @@ function renderShot(report, label, shot) {
     </a>`;
 }
 
+function renderReadingOrder(items, title = 'Reading order') {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  const lis = items.map(item => {
+    const label = escapeHtml(item.label);
+    const link = item.href && isSafeEvidenceHref(item.href)
+      ? `<a href="${escapeHtml(item.href)}">${label}</a>`
+      : label;
+    const meta = [item.target, item.reason].filter(Boolean).map(escapeHtml).join(' — ');
+    return `<li>${link}${meta ? ` <span>(${meta})</span>` : ''}</li>`;
+  }).join('');
+  return `<div class="fact"><strong>${escapeHtml(title)}</strong><ol>${lis}</ol></div>`;
+}
+
+function renderEvidenceClaims(items) {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  const lis = items.map(item => {
+    const safeHref = item.href && isSafeEvidenceHref(item.href);
+    const label = item.ref ? escapeHtml(item.ref) : (safeHref ? escapeHtml(item.href) : '');
+    const refHtml = safeHref ? `<a href="${escapeHtml(item.href)}">${label}</a>` : label;
+    const meta = [item.kind, item.revision, item.environment].filter(Boolean).map(escapeHtml).join(' · ');
+    return `<li><strong>[${escapeHtml(item.status)}]</strong> ${escapeHtml(item.claim)}${meta ? ` <span>(${meta})</span>` : ''}${refHtml ? ` — ${refHtml}` : ''}${item.detail ? ` — ${escapeHtml(item.detail)}` : ''}</li>`;
+  }).join('');
+  return `<div class="fact"><strong>Evidence</strong><ul>${lis}</ul></div>`;
+}
+
 function audienceFacts(change, audience) {
   const sections = new Set(audience.sections || []);
+  const isEngineering = audience.id === 'engineering';
   const facts = [];
   if (sections.has('problem')) facts.push(renderMaybe('Problem', change.problem));
+  if (isEngineering && sections.has('rationale')) facts.push(renderMaybe('Rationale', change.rationale));
+  if (isEngineering && sections.has('tradeoff')) facts.push(renderMaybe('Trade-off', change.tradeoff));
+  if (isEngineering && sections.has('reading_order')) facts.push(renderReadingOrder(change.readingOrder));
   if (sections.has('decision')) facts.push(renderMaybe('Decision', change.decision));
+  if (isEngineering && sections.has('evidence')) facts.push(renderEvidenceClaims(change.evidence));
   if (sections.has('impact')) facts.push(renderMaybe('Expected impact', change.impact));
   if (sections.has('choices')) facts.push(renderMaybe('Choices to validate', change.choices));
   if (sections.has('priority')) facts.push(renderMaybe('Priority', change.priority));
@@ -886,6 +954,11 @@ function renderAudienceReport(report, audience) {
       </div>
     </article>`).join('');
 
+  const isEngineering = audience.id === 'engineering';
+  const revisionLine = isEngineering && report.revisions && (report.revisions.base || report.revisions.head)
+    ? `<p><strong>Revisions:</strong> ${escapeHtml(report.revisions.base || 'unknown')} &rarr; ${escapeHtml(report.revisions.head || 'unknown')}</p>`
+    : '';
+  const reportReadingOrder = isEngineering ? renderReadingOrder(report.readingOrder, 'Suggested reading order') : '';
   const links = report.links.map(link => {
     if (!link || !isSafeEvidenceHref(link.href)) return '';
     return `<a class="button" href="${escapeHtml(link.href)}">${escapeHtml(link.label || link.href)}</a>`;
@@ -917,6 +990,8 @@ function renderAudienceReport(report, audience) {
   <section class="note">
     <h2>Report context</h2>
     <p>${escapeHtml(report.summary || report.subtitle || 'No summary provided.')}</p>
+    ${revisionLine}
+    ${reportReadingOrder}
     <div class="toolbar">
       <a class="button" href="index.html">All audiences</a>
       <a class="button" href="client-invite-email.md">Email to send</a>
