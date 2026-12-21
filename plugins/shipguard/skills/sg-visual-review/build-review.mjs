@@ -1262,6 +1262,11 @@ function readJsonSafe(path) {
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 
 function buildFindings({ audit, logicResults, boundaryResults, processResults, visual, crawlResults, runData, fixManifest }) {
+  const publicOrigin = (origin) => (origin && typeof origin === 'object' ? {
+    run_id: origin.run_id ?? null,
+    base_sha: origin.base_sha ?? null,
+    timestamp: origin.timestamp ?? null,
+  } : null);
   const findings = [];
   for (const bug of (audit && Array.isArray(audit.bugs) ? audit.bugs : [])) {
     if (!bug || typeof bug !== 'object') continue;
@@ -1277,7 +1282,11 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
       origin: { lane: 'audit', id: bug.id || null },
       verification_score: bug.verification_score ?? null,
       verified: bug.verified ?? null,
-      // Preserve review scope, but keep private verifier responses out of the projection.
+      // Preserve review scope and lifecycle tracking without overwriting finding.origin or leaking private verifier responses.
+      lifecycle: bug.lifecycle ?? null,
+      worsened: bug.worsened === true,
+      worsening_reason: bug.worsening_reason ?? null,
+      first_seen: publicOrigin(bug.origin),
       verification_protocol: bug.verification_protocol && typeof bug.verification_protocol === 'object' ? {
         status: bug.verification_protocol.status ?? null,
         reason: bug.verification_protocol.reason ?? null,
@@ -1446,11 +1455,42 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
   findings.sort((a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9));
   findings.forEach((f, i) => { f.id = 'SG-' + String(i + 1).padStart(3, '0'); });
   const tally = (key) => findings.reduce((m, f) => { m[f[key]] = (m[f[key]] || 0) + 1; return m; }, {});
+  const publicProofRef = (ref) => {
+    if (typeof ref === 'string') return ref;
+    if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return null;
+    const out = {};
+    for (const k of ['run_id', 'fix_commit', 'commit', 'ref', 'url']) {
+      if (typeof ref[k] === 'string' && ref[k]) out[k] = ref[k];
+    }
+    return Object.keys(out).length ? out : null;
+  };
+  const publicLifecycleItem = (item) => {
+    if (!item || typeof item !== 'object') return null;
+    const out = {};
+    for (const k of ['id', 'file', 'line', 'title', 'severity', 'category', 'subcategory', 'cause_id', 'symbol', 'fingerprint', 'lifecycle', 'worsening_reason']) {
+      if (item[k] !== undefined) out[k] = item[k];
+    }
+    if (item.ambiguous_match === true) out.ambiguous_match = true;
+    if (item.worsened === true) out.worsened = true;
+    if (item.origin !== undefined) out.origin = publicOrigin(item.origin);
+    if (item.proof_ref !== undefined) {
+      const pr = publicProofRef(item.proof_ref);
+      if (pr !== null) out.proof_ref = pr;
+    }
+    return out;
+  };
   return {
     schema_version: '1.0',
     generated: new Date().toISOString(),
     findings,
     boundary_loaded: boundaryLoaded && !historicalBoundary,
+    audit_lifecycle: audit && typeof audit === 'object' && (audit.summary?.lifecycle || Array.isArray(audit.fixed_since_last_run) || Array.isArray(audit.not_rechecked_items))
+      ? {
+          summary: audit.summary?.lifecycle || null,
+          fixed_since_last_run: Array.isArray(audit.fixed_since_last_run) ? audit.fixed_since_last_run.map(publicLifecycleItem).filter(Boolean) : [],
+          not_rechecked_items: Array.isArray(audit.not_rechecked_items) ? audit.not_rechecked_items.map(publicLifecycleItem).filter(Boolean) : [],
+        }
+      : null,
     summary: { total: findings.length, by_severity: tally('severity'), by_evidence: tally('evidence'), by_source: tally('source') },
   };
 }

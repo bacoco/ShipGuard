@@ -412,6 +412,10 @@ function createFixture() {
       verification_score: 90, verified: true,
       verification_protocol: { status: 'parsed', reason: null, semantic_verification: 'not_verified',
         raw_reply: 'PRIVATE VERIFIER RESPONSE', raw_reply_bytes: 25, raw_reply_sha256: 'private-digest' } }],
+    fixed_since_last_run: [{ file: 'old.py', title: 'Old leak', severity: 'low',
+      verification_protocol: { status: 'parsed', raw_reply: 'PRIVATE FIXED VERIFIER RESPONSE', raw_reply_sha256: 'private-fixed-digest' } }],
+    not_rechecked_items: [{ file: 'other.py', title: 'Unchecked item', severity: 'medium',
+      verification_protocol: { status: 'parsed', raw_reply: 'PRIVATE NR VERIFIER RESPONSE', raw_reply_sha256: 'private-nr-digest' } }],
     impacted_ui_routes: [{ route: '/', severity: 'low', reason: 'Smoke route', bug_count: 0 }],
     agents: [{ id: 'z1', label: 'Zone 1', status: 'completed', files_audited: 1, bugs_found: 0, duration_ms: 10, paths: ['pages/root-index.yaml'] }],
   });
@@ -1282,8 +1286,10 @@ async function main() {
       'findings: audit review score and assessment were dropped');
     assert(eq(auditFinding.verification_protocol, { status: 'parsed', reason: null, semantic_verification: 'not_verified' }),
       'findings: verification scope was dropped or private response metadata leaked');
-    assert(!JSON.stringify(findings).includes('PRIVATE VERIFIER RESPONSE') && !JSON.stringify(findings).includes('private-digest'),
-      'findings: private verifier response was projected into the public report');
+    for (const secret of ['PRIVATE VERIFIER RESPONSE', 'private-digest', 'PRIVATE FIXED VERIFIER RESPONSE', 'private-fixed-digest', 'PRIVATE NR VERIFIER RESPONSE', 'private-nr-digest']) {
+      assert(!JSON.stringify(findings).includes(secret) && !firstHtml.includes(secret),
+        `findings: private verifier response (${secret}) was projected into the public report`);
+    }
     assert(readFileSync(join(root, '_results', 'audit-results.json'), 'utf8') === auditBefore,
       'dashboard changed the canonical audit producer document');
     assert(f.some(x => x.source === 'process' && x.evidence === 'measured'), 'findings: process w/ measured action -> measured');

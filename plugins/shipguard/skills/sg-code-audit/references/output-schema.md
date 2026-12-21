@@ -232,11 +232,11 @@ Compare this run's findings against the previous audit so the report distinguish
    - Current bug whose key is absent from the previous run → `"lifecycle": "new"`
    - Previous bug that is comparable but absent from the current run → record `{file, title, severity}` in the `fixed_since_last_run` array. Do NOT inject it into the current `bugs` array — this run did not find it.
    - Previous bug that is NOT comparable (file out of scope this run) → count it in `not_rechecked` and preserve it in `not_rechecked_items[]` (never claim it fixed).
-5. **Store:** `lifecycle_summary = {"new": N, "persistent": P, "fixed": F, "not_rechecked": K, "compared_to": "<previous_run.timestamp>"}` (stored as `summary.lifecycle`).
+5. **Store:** `lifecycle_summary = {"new": N, "persistent": P, "fixed": F, "worsened": W, "not_rechecked": K, "compared_to": "<previous_run.timestamp>", "baseline_status": "compared|missing|foreign_history|partial|partial_current|git_unavailable"}` (stored as `summary.lifecycle`).
 
-For deterministic comparisons across successive scoped runs (A → B → C → A), same-title collisions with distinct `cause_id`/`symbol`/`subcategory`, worsening (higher severity or added `sensitive_fields`), and missing/foreign/partial baselines, use `lifecycle.mjs` (`computeLifecycle`). It keeps `not_rechecked` as an integer count for backward compatibility while optionally carrying `not_rechecked_items[]` with original provenance (`run_id`, `base_sha`, `timestamp`).
+For deterministic comparisons across successive scoped runs (A → B → C → A), same-title collisions with distinct `cause_id`/`symbol`/`subcategory`/`fingerprint` (or `ambiguous_match: true` when no discriminant exists), worsening (higher severity or added `sensitive_fields` when `previous.sensitive_fields` is already an array), partial current runs (`scope.incomplete: true`), and Git ancestry checks (`--repo-root`), run the read-only CLI `node lifecycle.mjs --current FILE [--previous FILE] [--scope FILE] [--repo-root DIR]`. It keeps `not_rechecked` as an integer count for backward compatibility while carrying `not_rechecked_items[]` with original provenance (`run_id`, `base_sha`, `timestamp`) and optional `proof_ref` on `fixed_since_last_run[]`.
 
-Print: `Lifecycle vs {previous timestamp}: {N} new, {P} persistent, {F} fixed since last run, {K} not re-checked (out of scope)`
+Print: `Lifecycle vs {previous timestamp}: {N} new, {P} persistent, {F} fixed since last run, {K} not re-checked (out of scope){IF W > 0}, {W} worsened{END IF} (baseline: {baseline_status})`
 
 ## Accepted risks (procedure and file format — Phase 6 Step 1.7)
 
