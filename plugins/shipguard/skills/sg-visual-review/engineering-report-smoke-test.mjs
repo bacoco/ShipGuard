@@ -50,6 +50,8 @@ try {
       evidence: [
         { claim: 'Blank target returns declaration error', kind: 'test_run', status: 'verified', revision: 'b'.repeat(40), ref: 'cli-smoke-test.mjs:600', href: 'https://example.test/run/1', detail: 'ALL PASS' },
         { claim: 'Link-only proof stays clickable', kind: 'test_run', status: 'verified', href: 'https://example.test/link-only' },
+        { claim: 'Unsubstantiated test run', kind: 'test_run', status: 'verified' },
+        { claim: 'Deployment with filtered link only', kind: 'deployment', status: 'verified', href: 'file:///invalid' },
         { claim: 'Author says deployed', kind: 'statement ', status: 'verified', detail: 'No deployment log' },
         { claim: 'Missing kind claim', status: 'verified' },
         { claim: 'Flag defined', kind: 'flag', status: 'verified', ref: 'Flag ref', href: '//evil.test/x' },
@@ -82,6 +84,8 @@ try {
   assert.match(engHtml, /\[verified\]<\/strong> Blank target returns declaration error/);
   assert.match(engHtml, /https:\/\/example\.test\/run\/1/);
   assert.match(engHtml, /<a href="https:\/\/example\.test\/link-only">https:\/\/example\.test\/link-only<\/a>/);
+  assert.match(engHtml, /\[unknown\]<\/strong> Unsubstantiated test run/);
+  assert.match(engHtml, /\[unknown\]<\/strong> Deployment with filtered link only/);
   assert.match(engHtml, /\[unknown\]<\/strong> Author says deployed/);
   assert.match(engHtml, /\[unknown\]<\/strong> Missing kind claim/);
   assert.match(engHtml, /\[unknown\]<\/strong> Flag defined/);

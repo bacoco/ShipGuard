@@ -789,15 +789,18 @@ function normalizeChangeReport(id, raw) {
         const kind = String(item.kind || 'unknown').trim().toLowerCase();
         const verifyingKinds = new Set(['code', 'test_run', 'deployment']);
         const rawStatus = String(item.status || '').trim().toLowerCase();
-        const status = verifyingKinds.has(kind) && rawStatus === 'verified' ? 'verified' : 'unknown';
+        const ref = item.ref ? String(item.ref).trim() : '';
+        const href = item.href ? String(item.href).trim() : '';
+        const hasProof = Boolean(ref) || (href && isSafeEvidenceHref(href));
+        const status = verifyingKinds.has(kind) && rawStatus === 'verified' && hasProof ? 'verified' : 'unknown';
         return {
           claim: String(item.claim),
           kind,
           status,
           revision: item.revision ? String(item.revision) : '',
           environment: item.environment ? String(item.environment) : '',
-          ref: item.ref ? String(item.ref) : '',
-          href: item.href ? String(item.href) : '',
+          ref,
+          href,
           detail: item.detail ? String(item.detail) : '',
         };
       }),
