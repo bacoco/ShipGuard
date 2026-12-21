@@ -90,6 +90,8 @@ Use this minimum shape:
 
 Add `client` and `validation` fields when the report will be sent outside the team. See `$SHIPGUARD_PLUGIN_ROOT/skills/sg-visual-review/examples/change-report.json` for a full example.
 
+For the `engineering` view, optional additive fields are also supported without changing existing reports or client views: report-level `revisions` (`{base, head}`) and `reading_order`, plus per-change `rationale`, `tradeoff`, `reading_order`, and `evidence[]` (`{claim, kind, status, revision, environment, ref, href, detail}`). Links are filtered by `isSafeEvidenceHref()`. Claims of kind `statement`, `definition`, or `flag` (or missing `status`) always render as `unknown`, never `verified`.
+
 > SHIPGUARD_PLUGIN_ROOT = the plugin root directory, resolved as two levels up from this skill's SKILL.md (or `$CLAUDE_PLUGIN_ROOT` when the harness sets it).
 
 ## Workflow
