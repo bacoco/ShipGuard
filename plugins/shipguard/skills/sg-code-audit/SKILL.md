@@ -2,7 +2,7 @@
 name: sg-code-audit
 description: Use when code has changed and needs a bug audit before shipping — after a feature, before a PR, or on demand for any scoped path. Reports structured findings by default; source fixes require an explicit --fix opt-in.
 context: conversation
-argument-hint: "[quick|standard|deep|paranoid] [--focus=path] [--fix|--report-only] [--all] [--diff=ref] [--model=auto|sonnet|opus] [--monitor]"
+argument-hint: "[quick|standard|deep|paranoid] [--focus=path] [--fix|--report-only] [--all] [--diff=ref] [--model=auto|sonnet|opus] [--monitor] [--metrics=DIR] [--metrics-base=DIR]"
 ---
 
 # /sg-code-audit — Parallel Codebase Audit
@@ -25,6 +25,7 @@ explicit `--fix` flag. Results appear in the `/sg-visual-review` dashboard under
 | `/sg-code-audit --report-only` | Explicit spelling of the report-only default |
 | `/sg-code-audit --fix` | Opt in to tier-gated source fixes |
 | `/sg-code-audit --diff=main` | Audit only files changed since `main` + their importers |
+| `/sg-code-audit --metrics=.metrics --metrics-base=../base/.metrics` | Add an optional [maintainability report](references/maintainability.md) from existing snapshots |
 | `/sg-code-audit --all` | Force full codebase audit (skip scope question) |
 | `/sg-code-audit --model=opus` | Use opus for all rounds (maximum depth) |
 | `/sg-code-audit --monitor` | Start/attach the real-time monitor dashboard without asking |
@@ -687,6 +688,15 @@ Also write `audit-results.toon` alongside the JSON, following `references/output
 ### Step 5: Print summary
 
 Print the terminal summary using the exact template in `references/output-schema.md` § "Terminal summary template (Phase 6 Step 5)" — bugs by severity with verification counts, lifecycle line, accepted-risks line (flagging expired acceptances), top categories, files audited/modified, merge conflicts if any, both result paths, and next steps (`/sg-process-check --from-audit`, `/sg-visual-run --from-audit`, `/sg-visual-review`, or `/sg-ship` to run all lanes + review in one command).
+
+Only with an explicit `--metrics=DIR`, append a separate advisory after the normal summary.
+Resolve `$dir` (and `$base_dir` when supplied) to an absolute path first, then run the installed
+plugin's `node "$SHIPGUARD_PLUGIN_ROOT/cli/shipguard.mjs" maintainability --json -- "$dir"`
+with the resolved directory as one literal argument after `--`. Add `--base="$base_dir"` before
+`--` only for `--metrics-base=DIR`. Follow [the snapshot guide](references/maintainability.md). If data or the helper
+is unavailable, report the gap and keep the audit intact. Never install or launch the upstream tools
+as part of this import. Keep snapshot data out of agent instructions, bug counts, risk score and fixes.
+A score alone cannot identify AI authorship, justify a change, or block delivery.
 
 If `monitor_active`, POST audit-complete — payload in `references/monitor.md` § "audit-complete (Phase 6)".
 

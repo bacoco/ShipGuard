@@ -527,6 +527,23 @@ tries to break the fix, confirms each new test fails with the fix reverted, and 
 defect one step further. `fix_verified` is `true` only when that verifier completed and found no
 defect; otherwise the lot is reported as modified but not verified.
 
+### Optional maintainability review
+
+Ask for `/sg-code-audit --diff=main --metrics=.metrics` or read existing
+[ub-mode](https://github.com/unclebob/ub-mode) tool reports directly. The standalone
+command reads Crapper, Dryer and Mutator snapshots offline and prints text or JSON.
+For example, try the [synthetic example](plugins/shipguard/skills/sg-code-audit/fixtures/metrics).
+
+```sh
+sample=plugins/shipguard/skills/sg-code-audit/fixtures/metrics
+node plugins/shipguard/cli/shipguard.mjs maintainability "$sample/head" --base="$sample/base"
+```
+
+The example shows why 97.2% test coverage can still leave a function with a score of
+93.1899. Compare CRAP only across matching functions. Review structural similarities
+and surviving mutations against the intended behavior. These signals leave the audit
+risk score and shipping decision unchanged. See [formats, limitations and interpretation](plugins/shipguard/skills/sg-code-audit/references/maintainability.md).
+
 ### Risk Score
 
 A single 0-100 number representing codebase risk. Uses geometric weighting — many low-severity findings can't inflate past the worst single finding:
