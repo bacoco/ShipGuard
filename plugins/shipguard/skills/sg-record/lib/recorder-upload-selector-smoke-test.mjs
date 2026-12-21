@@ -34,21 +34,24 @@ function makeDom(buildFn) {
   const refs = buildFn({ body, track, el: (t, a, p, tp) => track(makeEl(t, a, p, tp)) });
 
   function matchSimple(el, part) {
-    if (part.startsWith('#')) {
-      const m = /^#([\w-]+)(?::nth-of-type\((\d+)\))?$/.exec(part);
-      if (!m || el.id !== m[1]) return false;
-      if (m[2]) {
+    const idWithTag = /^([a-z]+)?#((?:\\.|[\w-])+)(?::nth-of-type\((\d+)\))?$/.exec(part);
+    if (idWithTag) {
+      if (idWithTag[1] && el.tagName.toLowerCase() !== idWithTag[1]) return false;
+      const unescapedId = idWithTag[2].replace(/\\(.)/g, '$1');
+      if (el.id !== unescapedId) return false;
+      if (idWithTag[3]) {
         const sibs = el.parentElement.children.filter(c => c.tagName === el.tagName);
-        if (sibs.indexOf(el) + 1 !== Number(m[2])) return false;
+        if (sibs.indexOf(el) + 1 !== Number(idWithTag[3])) return false;
       }
       return true;
     }
-    const attrM = /^\[(data-testid|name)="([^"]+)"\](?::nth-of-type\((\d+)\))?$/.exec(part);
+    const attrM = /^([a-z]+)?\[(data-testid|name)="([^"]+)"\](?::nth-of-type\((\d+)\))?$/.exec(part);
     if (attrM) {
-      if (el.getAttribute(attrM[1]) !== attrM[2]) return false;
-      if (attrM[3]) {
+      if (attrM[1] && el.tagName.toLowerCase() !== attrM[1]) return false;
+      if (el.getAttribute(attrM[2]) !== attrM[3]) return false;
+      if (attrM[4]) {
         const sibs = el.parentElement.children.filter(c => c.tagName === el.tagName);
-        if (sibs.indexOf(el) + 1 !== Number(attrM[3])) return false;
+        if (sibs.indexOf(el) + 1 !== Number(attrM[4])) return false;
       }
       return true;
     }
@@ -65,6 +68,10 @@ function makeDom(buildFn) {
   }
 
   function querySelectorAll(selector) {
+    // Reject unescaped ':' in an id selector to emulate Chromium SyntaxError.
+    if (/#[\w-]*[^\\]:(?!nth-of-type)/.test(selector)) {
+      throw new SyntaxError(`Invalid selector: ${selector}`);
+    }
     const parts = selector.split(/\s*>\s*/);
     return nodes.filter(node => {
       let cur = node;
@@ -76,7 +83,10 @@ function makeDom(buildFn) {
     });
   }
 
-  const ctx = vm.createContext({ document: { querySelectorAll } });
+  const ctx = vm.createContext({
+    document: { querySelectorAll },
+    CSS: { escape: s => String(s).replace(/([^\w-])/g, '\\$1') },
+  });
   const cssSelector = vm.runInContext(`${cssSelectorSrc}\ncssSelector;`, ctx);
   return { cssSelector, querySelectorAll, ...refs };
 }
@@ -166,6 +176,36 @@ function makeDom(buildFn) {
   const sel = cssSelector(sole);
   assert.equal(sel, 'input');
   assert.deepEqual(querySelectorAll(sel), [sole]);
+}
+
+// Case 6: sibling <div> and <section> sharing data-testid="box".
+{
+  const { cssSelector, querySelectorAll, fileDiv, fileSec } = makeDom(({ body, el }) => {
+    const d = el('div', { 'data-testid': 'box' }, body);
+    const fileDiv = el('input', { type: 'file' }, d);
+    const s = el('section', { 'data-testid': 'box' }, body);
+    const fileSec = el('input', { type: 'file' }, s);
+    return { fileDiv, fileSec };
+  });
+  const selDiv = cssSelector(fileDiv);
+  const selSec = cssSelector(fileSec);
+  assert.notEqual(selDiv, selSec);
+  assert.deepEqual(querySelectorAll(selDiv), [fileDiv]);
+  assert.deepEqual(querySelectorAll(selSec), [fileSec]);
+}
+
+// Case 7: ancestor id containing colon ("section:2") must be CSS-escaped.
+{
+  const { cssSelector, querySelectorAll, fileA, fileB } = makeDom(({ body, el }) => {
+    const a = el('div', { id: 'section:1' }, body);
+    const fileA = el('input', { type: 'file' }, a);
+    const b = el('div', { id: 'section:2' }, body);
+    const fileB = el('input', { type: 'file' }, b);
+    return { fileA, fileB };
+  });
+  const selB = cssSelector(fileB);
+  assert.match(selB, /#section\\:2/);
+  assert.deepEqual(querySelectorAll(selB), [fileB]);
 }
 
 // Ensure empty/cancelled upload emits a visible comment instead of silently disappearing.

@@ -372,6 +372,11 @@
       return String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     }
 
+    function escId(v) {
+      if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(String(v));
+      return String(v).replace(/([^\w-])/g, '\\$1');
+    }
+
     function matchesOnlyEl(sel) {
       try {
         if (typeof document.querySelectorAll !== 'function') return false;
@@ -389,7 +394,7 @@
 
     // Prefer id, data-testid, or name only when it uniquely resolves to el
     if (el.id) {
-      var idSel = '#' + el.id;
+      var idSel = '#' + escId(el.id);
       if (matchesOnlyEl(idSel)) return idSel;
     }
 
@@ -410,7 +415,7 @@
       var base;
       var dupCheck = null;
       if (node.id) {
-        base = '#' + node.id;
+        base = '#' + escId(node.id);
         dupCheck = function (c) { return c.id === node.id; };
       } else {
         var tid = node.getAttribute('data-testid');
@@ -434,11 +439,32 @@
       });
       if (dupCheck) {
         var sameKey = Array.from(node.parentElement.children).filter(dupCheck);
-        if (sameKey.length > 1) return base + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+        if (sameKey.length > 1) return tag + base + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
         return base;
       }
       if (sibs.length === 1) return base;
       return base + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+    }
+
+    function structuralPath(target) {
+      var segs = [];
+      var node = target;
+      while (node && node.tagName && node.tagName.toLowerCase() !== 'html') {
+        var t = node.tagName.toLowerCase();
+        if (t === 'body' || !node.parentElement) {
+          segs.unshift(t);
+          break;
+        }
+        var ta = typeAttr(node);
+        var sibs = Array.from(node.parentElement.children).filter(function (c) {
+          return c.tagName === node.tagName;
+        });
+        var seg = ta ? t + '[type="' + escAttr(ta) + '"]' : t;
+        if (sibs.length > 1) seg += ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+        segs.unshift(seg);
+        node = node.parentElement;
+      }
+      return segs.join(' > ');
     }
 
     // Fallback: tagname (plus actual type attribute for inputs), walking ancestors until unique
@@ -459,6 +485,8 @@
       if (cur.tagName.toLowerCase() === 'body') break;
       cur = cur.parentElement;
     }
+    var fallback = structuralPath(el);
+    if (matchesOnlyEl(fallback)) return fallback;
     return parts.join(' > ');
   }
 
