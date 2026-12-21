@@ -231,7 +231,7 @@ Compare this run's findings against the previous audit so the report distinguish
    - Current bug whose key exists in the previous run → `"lifecycle": "persistent"`
    - Current bug whose key is absent from the previous run → `"lifecycle": "new"`
    - Previous bug that is comparable but absent from the current run → record `{file, title, severity}` in the `fixed_since_last_run` array. Do NOT inject it into the current `bugs` array — this run did not find it.
-   - Previous bug that is NOT comparable (file out of scope this run) → count it in `not_rechecked` only. Never claim it fixed.
+   - Previous bug that is NOT comparable (file out of scope this run) → count it in `not_rechecked` and preserve it in `not_rechecked_items[]` (never claim it fixed).
 5. **Store:** `lifecycle_summary = {"new": N, "persistent": P, "fixed": F, "not_rechecked": K, "compared_to": "<previous_run.timestamp>"}` (stored as `summary.lifecycle`).
 
 For deterministic comparisons across successive scoped runs (A → B → C → A), same-title collisions with distinct `cause_id`/`symbol`/`subcategory`, worsening (higher severity or added `sensitive_fields`), and missing/foreign/partial baselines, use `lifecycle.mjs` (`computeLifecycle`). It keeps `not_rechecked` as an integer count for backward compatibility while optionally carrying `not_rechecked_items[]` with original provenance (`run_id`, `base_sha`, `timestamp`).

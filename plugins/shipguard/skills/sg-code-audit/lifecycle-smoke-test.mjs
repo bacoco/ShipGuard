@@ -166,4 +166,25 @@ const rTwoFp = computeLifecycle({
 });
 assert.equal(rTwoFp.summary.not_rechecked, 2);
 
+// Adding symbol to a finding with stable cause_id keeps it persistent and worsened.
+const rAddSymbol = computeLifecycle({
+  currentBugs: [{ file: 'log.js', title: 'Leak', cause_id: 'A', symbol: 'log', severity: 'high' }],
+  previousRun: { bugs: [{ file: 'log.js', title: 'Leak', cause_id: 'A', severity: 'medium' }] },
+  scope: { mode: 'full' },
+});
+assert.equal(rAddSymbol.summary.new, 0);
+assert.equal(rAddSymbol.summary.fixed, 0);
+assert.equal(rAddSymbol.summary.persistent, 1);
+assert.equal(rAddSymbol.summary.worsened, 1);
+
+// Different field names with the same value do not collide.
+const rFieldTag = computeLifecycle({
+  currentBugs: [{ file: 'log.js', title: 'Leak', cause_id: 'log', severity: 'medium' }],
+  previousRun: { bugs: [{ file: 'log.js', title: 'Leak', symbol: 'log', severity: 'medium' }] },
+  scope: { mode: 'full' },
+});
+assert.equal(rFieldTag.summary.new, 1);
+assert.equal(rFieldTag.summary.fixed, 1);
+assert.equal(rFieldTag.summary.persistent, 0);
+
 console.log('lifecycle smoke: ok');

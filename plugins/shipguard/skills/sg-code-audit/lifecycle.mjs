@@ -13,13 +13,19 @@ export function findingBaseKey(bug) {
   return `${normalizePath(bug?.file)}::${normalizeTitle(bug?.title)}`;
 }
 
-// Include all explicit discriminants present on a finding so distinct causes
-// (even 1-vs-1 replacements or same symbol with different fingerprint) never collide.
+// Prefer a stable cause_id when present; otherwise tag each fallback field with its name
+// so adding a symbol to an existing cause_id never splits it, and cause_id="log" != symbol="log".
 export function findingKey(bug) {
   const base = findingBaseKey(bug);
-  const parts = [bug?.cause_id, bug?.symbol, bug?.subcategory, bug?.fingerprint]
-    .filter(v => v != null && String(v).trim() !== '')
-    .map(v => String(v).toLowerCase().trim());
+  if (bug?.cause_id != null && String(bug.cause_id).trim() !== '') {
+    return `${base}::cause_id=${String(bug.cause_id).toLowerCase().trim()}`;
+  }
+  const parts = [];
+  for (const field of ['symbol', 'subcategory', 'fingerprint']) {
+    if (bug?.[field] != null && String(bug[field]).trim() !== '') {
+      parts.push(`${field}=${String(bug[field]).toLowerCase().trim()}`);
+    }
+  }
   return parts.length ? `${base}::${parts.join('|')}` : base;
 }
 
