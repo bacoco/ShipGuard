@@ -49,6 +49,10 @@ try {
       reading_order: ['shipguard.mjs', 'cli-smoke-test.mjs'],
       evidence: [
         { claim: 'Blank target returns declaration error', kind: 'test_run', status: 'verified', revision: 'b'.repeat(40), ref: 'cli-smoke-test.mjs:600', href: 'https://example.test/run/1', detail: 'ALL PASS' },
+        { claim: 'Code change with revision', kind: 'code', status: 'verified', revision: 'b'.repeat(40), ref: 'shipguard.mjs:1221' },
+        { claim: 'Code change without revision', kind: 'code', status: 'verified', ref: 'shipguard.mjs:1221' },
+        { claim: 'Deployment with environment', kind: 'deployment', status: 'verified', environment: 'staging', ref: 'deploy-42' },
+        { claim: 'Deployment without environment', kind: 'deployment', status: 'verified', ref: 'deploy-43' },
         { claim: 'Link-only proof stays clickable', kind: 'test_run', status: 'verified', href: 'https://example.test/link-only' },
         { claim: 'Unsubstantiated test run', kind: 'test_run', status: 'verified' },
         { claim: 'Deployment with filtered link only', kind: 'deployment', status: 'verified', href: 'file:///invalid' },
@@ -58,6 +62,8 @@ try {
         { claim: 'Test exists only', kind: 'definition', status: 'verified', ref: 'Def ref', href: 'file:///etc/passwd' },
       ],
       files: ['plugins/shipguard/cli/shipguard.mjs'],
+      before: { src: 'before.png', caption: 'Before fix' },
+      after: { src: 'after.png', caption: 'After fix' },
     }],
   };
   const engRaw = JSON.stringify(engSource, null, 2);
@@ -82,6 +88,12 @@ try {
   assert.match(engHtml, /Empty strings match the first unrelated button\./);
   assert.match(engHtml, /Strict validation rejects malformed legacy steps\./);
   assert.match(engHtml, /\[verified\]<\/strong> Blank target returns declaration error/);
+  assert.match(engHtml, /\[verified\]<\/strong> Code change with revision/);
+  assert.match(engHtml, /\[unknown\]<\/strong> Code change without revision/);
+  assert.match(engHtml, /\[verified\]<\/strong> Deployment with environment/);
+  assert.match(engHtml, /\[unknown\]<\/strong> Deployment without environment/);
+  assert.match(engHtml, /before\.png/);
+  assert.match(engHtml, /after\.png/);
   assert.match(engHtml, /https:\/\/example\.test\/run\/1/);
   assert.match(engHtml, /<a href="https:\/\/example\.test\/link-only">https:\/\/example\.test\/link-only<\/a>/);
   assert.match(engHtml, /\[unknown\]<\/strong> Unsubstantiated test run/);

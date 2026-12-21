@@ -793,13 +793,18 @@ function normalizeChangeReport(id, raw) {
         const ref = item.ref ? String(item.ref).trim() : '';
         const href = item.href ? String(item.href).trim() : '';
         const hasProof = Boolean(ref) || (href && isSafeEvidenceHref(href));
-        const status = verifyingKinds.has(kind) && rawStatus === 'verified' && hasProof ? 'verified' : 'unknown';
+        const revision = item.revision ? String(item.revision).trim() : '';
+        const environment = item.environment ? String(item.environment).trim() : '';
+        const kindComplete = kind === 'code' ? Boolean(revision)
+          : kind === 'deployment' ? Boolean(environment)
+            : true;
+        const status = verifyingKinds.has(kind) && rawStatus === 'verified' && hasProof && kindComplete ? 'verified' : 'unknown';
         return {
           claim: String(item.claim),
           kind,
           status,
-          revision: item.revision ? String(item.revision) : '',
-          environment: item.environment ? String(item.environment) : '',
+          revision,
+          environment,
           ref,
           href,
           detail: item.detail ? String(item.detail) : '',
@@ -1267,19 +1272,40 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     base_sha: origin.base_sha ?? null,
     timestamp: origin.timestamp ?? null,
   } : null);
+  const runSha = runData?.scope?.head_sha || null;
+  const laneLoaded = {
+    audit: !!(audit && Array.isArray(audit.bugs)),
+    boundary: !!(boundaryResults && Array.isArray(boundaryResults.findings)),
+    logic: !!(logicResults && (Array.isArray(logicResults.candidates) || Array.isArray(logicResults.contract_conflicts))),
+    process: !!(processResults && Array.isArray(processResults.units)),
+    visual: !!(visual && Array.isArray(visual.tests)),
+    crawl: !!(crawlResults && Array.isArray(crawlResults.broken)),
+  };
+  const isHistoricalLane = (lane, artifactSha, requireShaWhenRunHasSha = false) => {
+    if (!runData) return false;
+    if (runData.lanes?.[lane]?.status !== 'ran') return true;
+    if (runSha && requireShaWhenRunHasSha && !artifactSha) return true;
+    if (runSha && artifactSha && artifactSha !== runSha) return true;
+    return false;
+  };
+  const auditSha = audit?.base_sha || audit?.scope?.head_sha || null;
+  const historicalAudit = isHistoricalLane('audit', auditSha, false);
   const findings = [];
-  for (const bug of (audit && Array.isArray(audit.bugs) ? audit.bugs : [])) {
+  for (const bug of (laneLoaded.audit ? audit.bugs : [])) {
     if (!bug || typeof bug !== 'object') continue;
+    const baseTitle = bug.title || 'Audit finding';
     findings.push({
-      title: bug.title || 'Audit finding',
+      title: historicalAudit
+        ? `Historical audit (${auditSha || 'stale lane'}): ${baseTitle}`
+        : baseTitle,
       severity: SEV_RANK[bug.severity] !== undefined ? bug.severity : 'medium',
       evidence: 'reasoned', // static analysis (even verified) predicts; it does not observe
-      source: 'audit',
+      source: historicalAudit ? 'audit-historical' : 'audit',
       route: null,
       file: bug.file || null,
       line: Number.isFinite(bug.line) ? bug.line : null,
       detail: bug.description || '',
-      origin: { lane: 'audit', id: bug.id || null },
+      origin: { lane: 'audit', id: bug.id || null, head_sha: auditSha, historical: historicalAudit },
       verification_score: bug.verification_score ?? null,
       verified: bug.verified ?? null,
       // Preserve review scope and lifecycle tracking without overwriting finding.origin or leaking private verifier responses.
@@ -1294,13 +1320,9 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
       } : null,
     });
   }
-  const boundaryLoaded = !!(boundaryResults && Array.isArray(boundaryResults.findings));
+  const boundaryLoaded = laneLoaded.boundary;
   const boundarySha = boundaryResults?.scope?.head_sha || null;
-  const runSha = runData?.scope?.head_sha || null;
-  const historicalBoundary = !!runData && (
-    runData.lanes?.boundary?.status !== 'ran'
-    || (!!boundarySha && !!runSha && boundarySha !== runSha)
-  );
+  const historicalBoundary = isHistoricalLane('boundary', boundarySha, true);
   for (const finding of (boundaryLoaded ? boundaryResults.findings : [])) {
     if (!finding || typeof finding !== 'object') continue;
     const baseTitle = finding.title || 'Boundary finding';
@@ -1322,6 +1344,8 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
       origin: { lane: 'boundary', id: finding.id || null, head_sha: boundarySha, historical: historicalBoundary },
     });
   }
+  const logicSha = logicResults?.scope?.head_sha || logicResults?.head_sha || null;
+  const historicalLogic = isHistoricalLane('logic', logicSha, false);
   for (const candidate of (logicResults && Array.isArray(logicResults.candidates) ? logicResults.candidates : [])) {
     if (!candidate || typeof candidate !== 'object') continue;
     const obligations = new Map(
@@ -1336,16 +1360,17 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
         obligation && obligation.statement ? `Obligation: ${obligation.statement}` : null,
         finding.counterexample ? `Counterexample: ${finding.counterexample}` : null,
       ].filter(Boolean).join(' — ');
+      const baseTitle = `${candidate.name || candidate.id || 'Logic candidate'}: ${finding.kind || 'logic finding'}`;
       findings.push({
-        title: `${candidate.name || candidate.id || 'Logic candidate'}: ${finding.kind || 'logic finding'}`,
+        title: historicalLogic ? `Historical logic (${logicSha || 'stale lane'}): ${baseTitle}` : baseTitle,
         severity: SEV_RANK[finding.severity] !== undefined ? finding.severity : 'medium',
         evidence: finding.evidence === 'measured' ? 'measured' : 'reasoned',
-        source: 'logic',
+        source: historicalLogic ? 'logic-historical' : 'logic',
         route: null,
         file: finding.file || (Array.isArray(candidate.files) ? candidate.files[0] : null) || null,
         line: Number.isFinite(finding.line) ? finding.line : null,
         detail,
-        origin: { lane: 'logic', id: finding.id || null },
+        origin: { lane: 'logic', id: finding.id || null, head_sha: logicSha, historical: historicalLogic },
       });
     }
   }
@@ -1354,18 +1379,22 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     const refs = [conflict.source, ...(Array.isArray(conflict.sources) ? conflict.sources : [])].filter(Boolean);
     const refText = ref => typeof ref === 'string' ? ref : JSON.stringify(ref);
     const firstFile = refs.find(ref => ref && typeof ref === 'object' && typeof ref.file === 'string');
-    findings.push({ title: 'Contract conflict: ' + (conflict.description || 'Unresolved sources'),
-      severity: 'medium', evidence: 'reasoned', source: 'logic', kind: 'contract-conflict',
+    const baseTitle = 'Contract conflict: ' + (conflict.description || 'Unresolved sources');
+    findings.push({ title: historicalLogic ? `Historical logic (${logicSha || 'stale lane'}): ${baseTitle}` : baseTitle,
+      severity: 'medium', evidence: 'reasoned', source: historicalLogic ? 'logic-historical' : 'logic', kind: 'contract-conflict',
       status: 'unresolved', route: null, file: conflict.file || (firstFile && firstFile.file) || null, line: null,
-      detail: refs.map(refText).join(' — '), origin: { lane: 'logic', id: conflict.candidate_id || null } });
+      detail: refs.map(refText).join(' — '), origin: { lane: 'logic', id: conflict.candidate_id || null, head_sha: logicSha, historical: historicalLogic } });
   }
+  const processSha = processResults?.scope?.head_sha || processResults?.head_sha || null;
+  const historicalProcess = isHistoricalLane('process', processSha, false);
   for (const unit of (processResults && Array.isArray(processResults.units) ? processResults.units : [])) {
     if (!unit || typeof unit !== 'object' || unit.verdict === 'unchanged') continue;
     const actions = Array.isArray(unit.actions) ? unit.actions : [];
     const measured = actions.length > 0 && actions.every((a) => a && a.evidence === 'measured');
     const surprise = actions.some((a) => a && a.surprise);
+    const baseTitle = `${unit.kind || 'unit'} ${unit.ref || unit.id || ''}: ${unit.verdict || 'changed'}`.trim();
     findings.push({
-      title: `${unit.kind || 'unit'} ${unit.ref || unit.id || ''}: ${unit.verdict || 'changed'}`.trim(),
+      title: historicalProcess ? `Historical process (${processSha || 'stale lane'}): ${baseTitle}` : baseTitle,
       // The producer already grades these. Deriving severity from the verdict
       // instead discarded that: on a real run, 30 units declared
       // ('behavior-changed', 'high') were emitted as 'medium' and buried in the
@@ -1374,14 +1403,16 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
         ? unit.impacted_backend.severity
         : (unit.verdict === 'new-error' || surprise ? 'high' : 'medium'),
       evidence: measured ? 'measured' : 'reasoned',
-      source: 'process',
+      source: historicalProcess ? 'process-historical' : 'process',
       route: null,
       file: unit.file || null,
       line: null,
       detail: actions.map((a) => a && a.delta).filter(Boolean).join('; ') || (unit.verdict || ''),
-      origin: { lane: 'process', id: unit.id || null },
+      origin: { lane: 'process', id: unit.id || null, head_sha: processSha, historical: historicalProcess },
     });
   }
+  const visualSha = visual?.scope?.head_sha || visual?.head_sha || null;
+  const historicalVisual = isHistoricalLane('visual', visualSha, false);
   for (const t of (visual && Array.isArray(visual.tests) ? visual.tests : [])) {
     if (!t || typeof t !== 'object') continue;
     // Bootstrap contracts also contain STALE inventory placeholders. A real
@@ -1391,32 +1422,34 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
       || (typeof t.failure_reason === 'string' && t.failure_reason.trim().length > 0));
     if (t.status === 'FAIL' || t.status === 'ERROR' || observedStale) {
       const declarationError = t.status === 'ERROR' && !!t.manifest_error;
+      const baseTitle = `${t.name || t.id || 'visual test'}: ${t.status}`;
+      const baseSource = t.status === 'ERROR' ? (declarationError ? 'declaration' : 'tooling') : 'browser';
       findings.push({
-        title: `${t.name || t.id || 'visual test'}: ${t.status}`,
+        title: historicalVisual ? `Historical visual (${visualSha || 'stale lane'}): ${baseTitle}` : baseTitle,
         severity: t.status === 'FAIL' ? 'high' : 'medium',
         // Manifest validation is static; an ERROR without it records a tool
         // failure. Neither is a measured observation about the product page.
         evidence: declarationError ? 'reasoned' : 'measured',
-        source: t.status === 'ERROR' ? (declarationError ? 'declaration' : 'tooling') : 'browser',
+        source: historicalVisual ? `${baseSource}-historical` : baseSource,
         route: t.url || null,
         file: null,
         line: null,
         detail: declarationError ? t.manifest_error : (t.failure_reason || ''),
-        origin: { lane: 'visual', id: t.id || null },
+        origin: { lane: 'visual', id: t.id || null, head_sha: visualSha, historical: historicalVisual },
       });
     }
     for (const err of (Array.isArray(t.browser_errors) ? t.browser_errors : [])) {
       if (!err || err.level !== 'error') continue;
       findings.push({
-        title: 'Browser console error',
+        title: historicalVisual ? `Historical visual (${visualSha || 'stale lane'}): Browser console error` : 'Browser console error',
         severity: 'medium',
         evidence: 'measured',
-        source: 'browser',
+        source: historicalVisual ? 'browser-historical' : 'browser',
         route: t.url || null,
         file: null,
         line: null,
         detail: err.text || '',
-        origin: { lane: 'visual', id: t.id || null },
+        origin: { lane: 'visual', id: t.id || null, head_sha: visualSha, historical: historicalVisual },
       });
     }
   }
@@ -1484,6 +1517,14 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     generated: new Date().toISOString(),
     findings,
     boundary_loaded: boundaryLoaded && !historicalBoundary,
+    lane_loaded: {
+      audit: laneLoaded.audit && !historicalAudit,
+      boundary: boundaryLoaded && !historicalBoundary,
+      logic: laneLoaded.logic && !historicalLogic,
+      process: laneLoaded.process && !historicalProcess,
+      visual: laneLoaded.visual && !historicalVisual,
+      crawl: laneLoaded.crawl && !historicalCrawl,
+    },
     audit_lifecycle: audit && typeof audit === 'object' && (audit.summary?.lifecycle || Array.isArray(audit.fixed_since_last_run) || Array.isArray(audit.not_rechecked_items))
       ? {
           summary: audit.summary?.lifecycle || null,
