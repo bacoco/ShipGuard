@@ -540,7 +540,12 @@ wf(auditBin, '#!/usr/bin/env node\n' + `
 const fs = require('fs');
 const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(auditLog)}, JSON.stringify({args:a, session:process.env.AGENT_BROWSER_SESSION})+'\\n');
-if (a[0] === 'get' && a[1] === 'url') console.log('http://example.test/login?next=/dashboard');
+if (a[0] === 'get' && a[1] === 'url') {
+  if (process.env.SG_AUDIT_URL_OUT !== undefined) console.log(process.env.SG_AUDIT_URL_OUT);
+  else console.log('http://example.test/login?next=/dashboard');
+}
+if (a[0] === 'press' && process.env.SG_AUDIT_PRESS_STDOUT_FAIL) { console.log('press stdout detail'); process.exit(7); }
+if (a[0] === 'focus' && process.env.SG_AUDIT_FOCUS_STDOUT_FAIL) { console.log('focus stdout detail'); process.exit(7); }
 if (a[0] === 'snapshot') console.log(a.includes('-i') ? '- button "Unrelated" [ref=e3]' : '- region "Main" [ref=e1]\\n  - text: empty\\n- region "Other" [ref=e2]\\n  - text: Success');
 if (a[0] === 'get' && a[1] === 'text') console.log(['@e1', '#empty'].includes(a[2]) ? 'empty' : 'Success');
 if (a[0] === 'upload' && !fs.existsSync(require('path').resolve(${JSON.stringify(auditDir)}, a[2]))) process.exit(7);
@@ -587,6 +592,62 @@ try {
   } finally { delete process.env.SG_AUDIT_HISTORY_FAIL; }
   const query = await auditExec('pages/query', [{ action: 'assert_url', expected: '/dashboard' }]);
   assert(query.status === 'FAIL', 'r1-z01-004: a query redirect target cannot satisfy the current pathname');
+  // Missing/blank interpolated targets and required arguments must fail as declaration errors
+  // without picking the first unrelated button or passing an empty URL.
+  wf(auditLog, '');
+  const missingTarget = await auditExec('pages/missing-target', [{ action: 'click', target: '{data.absent}' }]);
+  const missingTargetRaw = rf(auditLog, 'utf8').trim();
+  const missingTargetCalls = missingTargetRaw ? missingTargetRaw.split('\n').map(JSON.parse).map(c => c.args) : [];
+  assert(missingTarget.status === 'ERROR' && !!missingTarget.manifest_error
+    && !missingTargetCalls.some(c => c[0] === 'click' || c[0] === 'snapshot'),
+    'issue-265: unresolved target interpolation cannot click an unrelated button or pass');
+  const noTarget = await auditExec('pages/no-target', [{ action: 'click' }]);
+  assert(noTarget.status === 'ERROR' && !!noTarget.manifest_error,
+    'issue-265: click without selector or target is a declaration error');
+  const emptyOpen = await auditExec('pages/empty-open', [{ action: 'open' }]);
+  assert(emptyOpen.status === 'ERROR' && !!emptyOpen.manifest_error,
+    'issue-265: open without url is a declaration error');
+  const emptyUpload = await auditExec('pages/empty-upload', [{ action: 'upload', selector: '#file', file: '{data.absent}' }]);
+  assert(emptyUpload.status === 'ERROR' && !!emptyUpload.manifest_error,
+    'issue-265: upload with empty interpolated file is a declaration error');
+  const emptyPress = await auditExec('pages/empty-press', [{ action: 'press', key: '{data.absent}' }]);
+  assert(emptyPress.status === 'ERROR' && !!emptyPress.manifest_error,
+    'issue-265: press without key is a declaration error');
+  wf(auditLog, '');
+  const selectOk = await auditExec('pages/select-ok', [{ action: 'select', selector: '#role', option: 'admin' }]);
+  const selectCalls = rf(auditLog, 'utf8').trim().split('\n').map(JSON.parse).map(c => c.args);
+  assert(selectOk.status === 'PASS' && selectCalls.some(c => deepEq(c, ['select', '#role', 'admin'])),
+    'issue-265: select dispatches selector and option');
+  const selectEmpty = await auditExec('pages/select-empty', [{ action: 'select', selector: '#role' }]);
+  assert(selectEmpty.status === 'ERROR' && !!selectEmpty.manifest_error,
+    'issue-265: select without option or value is a declaration error');
+  const badExpectedUrl = await auditExec('pages/bad-expected-url', [{ action: 'assert_url', expected: 'http://[' }]);
+  assert(badExpectedUrl.status === 'ERROR' && !!badExpectedUrl.manifest_error,
+    'issue-265: invalid expected URL is a declaration error');
+  process.env.SG_AUDIT_URL_OUT = '';
+  try {
+    const emptyActualUrl = await auditExec('pages/empty-actual-url', [{ action: 'assert_url', expected: '/' }]);
+    assert(emptyActualUrl.status === 'ERROR' && !emptyActualUrl.manifest_error && /empty URL/.test(emptyActualUrl.failure_reason || ''),
+      'issue-265: empty browser URL output is a tool error, never PASS for /');
+  } finally { delete process.env.SG_AUDIT_URL_OUT; }
+  process.env.SG_AUDIT_URL_OUT = 'http://[';
+  try {
+    const badActualUrl = await auditExec('pages/bad-actual-url', [{ action: 'assert_url', expected: '/ok' }]);
+    assert(badActualUrl.status === 'ERROR' && !badActualUrl.manifest_error && /get url returned an invalid URL/.test(badActualUrl.failure_reason || ''),
+      'issue-265: invalid browser URL output is a tool error, not blamed on expected');
+  } finally { delete process.env.SG_AUDIT_URL_OUT; }
+  process.env.SG_AUDIT_FOCUS_STDOUT_FAIL = '1';
+  try {
+    const focusFail = await auditExec('pages/focus-stdout-fail', [{ action: 'press', selector: '#input', key: 'Enter' }]);
+    assert(focusFail.status === 'ERROR' && focusFail.failure_reason.includes('focus stdout detail'),
+      'issue-265: focus failure on stdout keeps diagnostic');
+  } finally { delete process.env.SG_AUDIT_FOCUS_STDOUT_FAIL; }
+  process.env.SG_AUDIT_PRESS_STDOUT_FAIL = '1';
+  try {
+    const pressFail = await auditExec('pages/press-stdout-fail', [{ action: 'press', key: 'Enter' }]);
+    assert(pressFail.status === 'ERROR' && pressFail.failure_reason.includes('press stdout detail'),
+      'issue-265: press failure on stdout keeps diagnostic');
+  } finally { delete process.env.SG_AUDIT_PRESS_STDOUT_FAIL; }
   const region = await auditExec('pages/region', [{ action: 'assert_text', target: 'Main', expected: 'Success' }]);
   assert(region.status === 'FAIL', 'r1-z01-005: text outside the named region cannot satisfy its assertion');
   const regionOk = await auditExec('pages/region-ok', [{ action: 'assert_text', target: 'Main', expected: 'empty' }]);
