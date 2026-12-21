@@ -1277,7 +1277,11 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
       origin: { lane: 'audit', id: bug.id || null },
       verification_score: bug.verification_score ?? null,
       verified: bug.verified ?? null,
-      // Preserve review scope, but keep private verifier responses out of the projection.
+      // Preserve review scope and lifecycle tracking without overwriting finding.origin or leaking private verifier responses.
+      lifecycle: bug.lifecycle ?? null,
+      worsened: bug.worsened === true,
+      worsening_reason: bug.worsening_reason ?? null,
+      first_seen: bug.origin ?? null,
       verification_protocol: bug.verification_protocol && typeof bug.verification_protocol === 'object' ? {
         status: bug.verification_protocol.status ?? null,
         reason: bug.verification_protocol.reason ?? null,
@@ -1451,6 +1455,13 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     generated: new Date().toISOString(),
     findings,
     boundary_loaded: boundaryLoaded && !historicalBoundary,
+    audit_lifecycle: audit && typeof audit === 'object' && (audit.summary?.lifecycle || Array.isArray(audit.fixed_since_last_run) || Array.isArray(audit.not_rechecked_items))
+      ? {
+          summary: audit.summary?.lifecycle || null,
+          fixed_since_last_run: Array.isArray(audit.fixed_since_last_run) ? audit.fixed_since_last_run : [],
+          not_rechecked_items: Array.isArray(audit.not_rechecked_items) ? audit.not_rechecked_items : [],
+        }
+      : null,
     summary: { total: findings.length, by_severity: tally('severity'), by_evidence: tally('evidence'), by_source: tally('source') },
   };
 }
