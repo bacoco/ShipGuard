@@ -28,7 +28,8 @@ function functionRow({ namespace, name, complexity, coverage, crap }) {
 }
 
 function functions({ entries }) {
-  requireData(Array.isArray(entries) && entries.length, 'Expected one or more Crapper entries');
+  // Crapper writes {:entries []} when the scanned files contain no functions.
+  requireData(Array.isArray(entries), 'Expected Crapper entries');
   return entries.map(functionRow);
 }
 

@@ -77,6 +77,18 @@ try {
   assert.equal(json(head, '--base=missing').crapper.comparison, null);
   assert.match(run([base]), /CRAP 5.0031/);
 
+  writeFileSync(file, '{:entries []}\n'); // Crapper output when no function was found.
+  assert.match(run(['.']), /CRAP \| 0\/0 scored \| mean - \| median -/);
+  const none = json('.', '--base=' + base);
+  assert.equal(none.gaps.some(g => g.file === 'crap.edn'), false);
+  assert.deepEqual(none.crapper.summary, { functions: 0, scored: 0, unknown: 0, mean: null, median: null, below10: 0, atLeast30: 0 });
+  assert.deepEqual(none.crapper.comparison, { functions: 2, baseOnly: 2 });
+  assert.equal(json(base, '--base=.').crapper.rows[0].comparison, 'unmatched');
+  for (const bad of ['{}', '{:entries nil}', '{:entries {}}']) {
+    writeFileSync(file, bad);
+    assert.equal(JSON.parse(run(['.', '--json'], 3)).crapper, null);
+  }
+
   for (const bad of [snapshot(entry('x', 3).replace(':crap 3', ':crap 30')),
     snapshot(entry('x', 3).replace('100', '101')), '{:entries [#=(exec)]}', '{:entries []} extra']) {
     writeFileSync(file, bad);
