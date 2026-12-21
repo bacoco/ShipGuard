@@ -88,6 +88,14 @@ try {
     const base = { ...finding, pattern: "instruction-conflict", action: "flag" }; delete base.replacement;
     const bad = { ...base, conflict_context: { consumer: "claude", scope_pattern: "src/**", loading_a: "not-observed", loading_b: "observed-loaded", status: "active-confirmed" } };
     assert.equal(review(proposal(request, bad)).status, "partial");
+    const badDisk = { ...base, conflict_context: { consumer: "claude", scope_pattern: "src/**", loading_a: "observed-loaded", loading_b: "observed-loaded", status: "disk-only" } };
+    const rBadDisk = review(proposal(request, badDisk));
+    assert.equal(rBadDisk.status, "partial");
+    assert.match(rBadDisk.errors[0], /disk-only/);
+    const okDisk = { ...base, conflict_context: { consumer: "claude", scope_pattern: "src/**", loading_a: "observed-loaded", loading_b: "not-loaded", status: "disk-only" } };
+    const rOkDisk = review(proposal(request, okDisk));
+    assert.equal(rOkDisk.status, "reviewed-no-patch");
+    assert.match(rOkDisk.report_markdown, /Conflict status: disk-only/);
     const disjoint = { ...base, conflict_context: { consumer: "claude", scope_pattern: "articles/** vs code/**", loading_a: "not-observed", loading_b: "not-observed", status: "disjoint-scope" } };
     const rDisjoint = review(proposal(request, disjoint));
     assert.equal(rDisjoint.status, "reviewed-no-patch");

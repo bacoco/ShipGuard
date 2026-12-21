@@ -22,6 +22,10 @@ function checkConflictContext(context) {
     && (context.loading_a !== 'observed-loaded' || context.loading_b !== 'observed-loaded')) {
     throw new Error('conflict_context: active-confirmed requires both instructions observed-loaded');
   }
+  if (context.status === 'disk-only'
+    && context.loading_a === 'observed-loaded' && context.loading_b === 'observed-loaded') {
+    throw new Error('conflict_context: disk-only contradicts both instructions observed-loaded');
+  }
 }
 const isEdit = finding => ['rewrite', 'remove'].includes(finding.action);
 const meta = file => Object.fromEntries(Object.entries(file).filter(([key]) => key !== 'content'));
