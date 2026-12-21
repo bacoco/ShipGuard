@@ -1921,7 +1921,8 @@ function renderFindingsTab() {
     if (table) table.style.display = 'none';
     if (empty) {
       empty.style.display = 'block';
-      var evaluatedLanes = ['audit', 'logic', 'boundary', 'process', 'visual', 'crawl'];
+      // Exclude "boundary" until build-review.mjs projects boundary-results.json into findings.
+      var evaluatedLanes = ['audit', 'logic', 'process', 'visual', 'crawl'];
       var anyRan = !!(__RUN_DATA__ && __RUN_DATA__.lanes && evaluatedLanes.some(function (k) {
         return __RUN_DATA__.lanes[k] && __RUN_DATA__.lanes[k].status === 'ran';
       }));

@@ -33,14 +33,15 @@ function runEmptyState(runData, findings = []) {
   };
 }
 
-// review:ran alone must never claim that findings were checked and none were found.
+// review:ran or unprojected boundary:ran alone must never claim no findings were found.
 assert.equal(runEmptyState({ lanes: { review: { status: 'ran' } } }).title, 'No findings data.');
+assert.equal(runEmptyState({ lanes: { boundary: { status: 'ran' } } }).title, 'No findings data.');
 assert.equal(runEmptyState({ lanes: { review: { status: 'ran' }, audit: { status: 'skipped', reason: 'not run' } } }).title, 'No findings data.');
 assert.equal(runEmptyState({ lanes: { review: { status: 'ran' }, audit: null } }).title, 'No findings data.');
 assert.equal(runEmptyState(null).title, 'No findings data.');
 
-// An evaluated lane marked ran legitimately reports no findings in the supplied results.
-for (const lane of ['audit', 'logic', 'boundary', 'process', 'visual', 'crawl']) {
+// A projected evaluated lane marked ran legitimately reports no findings in the supplied results.
+for (const lane of ['audit', 'logic', 'process', 'visual', 'crawl']) {
   assert.equal(runEmptyState({ lanes: { [lane]: { status: 'ran' } } }).title, 'No findings in the supplied results.');
 }
 
