@@ -94,12 +94,11 @@ function fixedEntry(prev, extra = {}) {
     title: prev.title,
     severity: prev.severity,
     origin: prev.origin || null,
-    ...extra,
   };
   for (const field of ['cause_id', 'symbol', 'subcategory', 'fingerprint', 'proof_ref']) {
     if (prev[field] != null && prev[field] !== '') entry[field] = prev[field];
   }
-  return entry;
+  return { ...entry, ...extra };
 }
 
 /**
@@ -111,18 +110,30 @@ export function computeLifecycle({ currentBugs, previousRun = null, scope = { mo
     throw new TypeError('currentBugs must be an array');
   }
   const safeCurrent = currentBugs;
+  const currentIncomplete = scope?.incomplete === true ? { incomplete: true } : {};
   if (!previousRun || typeof previousRun !== 'object' || !Array.isArray(previousRun.bugs)) {
     return {
+      ...currentIncomplete,
       bugs: safeCurrent.map(b => ({ ...b, lifecycle: 'new', worsened: false })),
       fixed_since_last_run: [],
       not_rechecked_items: [],
       summary: { new: safeCurrent.length, persistent: 0, fixed: 0, worsened: 0, not_rechecked: 0, compared_to: null, baseline_status: 'missing' },
     };
   }
+  if (scope?.ancestor_ok === 'unavailable') {
+    return {
+      ...currentIncomplete,
+      bugs: safeCurrent.map(b => ({ ...b, lifecycle: 'new', worsened: false })),
+      fixed_since_last_run: [],
+      not_rechecked_items: [],
+      summary: { new: safeCurrent.length, persistent: 0, fixed: 0, worsened: 0, not_rechecked: 0, compared_to: null, baseline_status: 'git_unavailable' },
+    };
+  }
   const prevRepo = previousRun.repo_id ?? previousRun.repo ?? null;
   const currRepo = scope?.repo_id ?? scope?.repo ?? null;
   if ((prevRepo && currRepo && prevRepo !== currRepo) || scope?.ancestor_ok === false) {
     return {
+      ...currentIncomplete,
       bugs: safeCurrent.map(b => ({ ...b, lifecycle: 'new', worsened: false })),
       fixed_since_last_run: [],
       not_rechecked_items: [],
@@ -131,6 +142,7 @@ export function computeLifecycle({ currentBugs, previousRun = null, scope = { mo
   }
   if (previousRun.incomplete === true) {
     return {
+      ...currentIncomplete,
       bugs: safeCurrent.map(b => ({ ...b, lifecycle: 'new', worsened: false })),
       fixed_since_last_run: [],
       not_rechecked_items: [],
@@ -272,9 +284,9 @@ function main(argv) {
   const currentBugs = Array.isArray(currentDoc) ? currentDoc : currentDoc?.bugs;
   const previousRun = values.previous ? readJsonArg(values.previous, 'previous') : null;
   const scope = values.scope ? readJsonArg(values.scope, 'scope') : { mode: 'full' };
-  if (values['repo-root'] && previousRun?.base_sha && scope.ancestor_ok === undefined) {
+  if (values['repo-root'] && previousRun?.base_sha) {
     const ancestorOk = checkAncestor(values['repo-root'], previousRun.base_sha);
-    if (ancestorOk !== undefined) scope.ancestor_ok = ancestorOk;
+    scope.ancestor_ok = ancestorOk === undefined ? 'unavailable' : ancestorOk;
   }
   const result = computeLifecycle({ currentBugs, previousRun, scope });
   console.log(JSON.stringify(result, null, 2));

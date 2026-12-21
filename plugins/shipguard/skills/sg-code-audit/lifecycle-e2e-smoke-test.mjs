@@ -125,7 +125,33 @@ try {
   assert.equal(outForeign.summary.baseline_status, 'foreign_history');
   assert.equal(outForeign.bugs[0].lifecycle, 'new');
 
-  // Case 6: Partial current run preserves prior items without claiming fixes; full run attaches proof_ref.
+  // Case 5b: explicit --repo-root overrides spoofed scope.ancestor_ok=true.
+  const outSpoof = runCli([
+    '--current', writeJson(join(root, 'cSpoof.json'), { bugs: [] }),
+    '--previous', writeJson(join(root, 'pSpoof.json'), { run_id: 'rf', base_sha: shaForeign, bugs: [{ file: 'x.js', title: 'Bug', severity: 'low' }] }),
+    '--scope', writeJson(join(root, 'sSpoof.json'), { mode: 'full', ancestor_ok: true }),
+    '--repo-root', repo,
+  ]);
+  assert.equal(outSpoof.summary.baseline_status, 'foreign_history');
+  assert.equal(outSpoof.summary.fixed, 0);
+
+  // Case 5c: nonexistent --repo-root reports git_unavailable instead of claiming fixed.
+  const outNoRepo = runCli([
+    '--current', writeJson(join(root, 'cNoRepo.json'), { bugs: [] }),
+    '--previous', writeJson(join(root, 'pNoRepo.json'), { run_id: 'rf', base_sha: shaForeign, bugs: [{ file: 'x.js', title: 'Bug', severity: 'low' }] }),
+    '--repo-root', join(root, 'does-not-exist'),
+  ]);
+  assert.equal(outNoRepo.summary.baseline_status, 'git_unavailable');
+  assert.equal(outNoRepo.summary.fixed, 0);
+
+  // Case 6: Partial current run preserves prior items without claiming fixes; full run attaches proof_ref (overriding stale prev.proof_ref).
+  const outPartialNoBase = runCli([
+    '--current', curr1,
+    '--scope', writeJson(join(root, 'sPartNoBase.json'), { mode: 'diff', files: ['log.js'], incomplete: true }),
+  ]);
+  assert.equal(outPartialNoBase.incomplete, true);
+  assert.equal(outPartialNoBase.summary.baseline_status, 'missing');
+
   const outPartialCurr = runCli([
     '--current', curr1,
     '--previous', prev1,
@@ -136,16 +162,20 @@ try {
   assert.equal(outPartialCurr.summary.fixed, 0);
   assert.equal(outPartialCurr.not_rechecked_items.length, 1);
 
+  const prevWithOldProof = writeJson(join(root, 'prevOldProof.json'), {
+    run_id: 'r0', base_sha: shaA, timestamp: '2026-12-01T00:00:00Z',
+    bugs: [{ file: 'log.js', line: 10, title: 'PII logged', severity: 'medium', sensitive_fields: ['email'], proof_ref: { run_id: 'old', fix_commit: shaA } }],
+  });
   const outFullFixed = runCli([
     '--current', writeJson(join(root, 'cEmpty.json'), { bugs: [] }),
-    '--previous', prev1,
+    '--previous', prevWithOldProof,
     '--scope', writeJson(join(root, 'sFull.json'), { mode: 'full', proof_ref: { run_id: 'r-fix', fix_commit: shaC } }),
     '--repo-root', repo,
   ]);
   assert.equal(outFullFixed.summary.fixed, 1);
   assert.deepEqual(outFullFixed.fixed_since_last_run[0].proof_ref, { run_id: 'r-fix', fix_commit: shaC });
 
-  // End-to-end projection into build-review.mjs preserves finding.origin alongside first_seen and audit_lifecycle.
+  // End-to-end projection into build-review.mjs preserves finding.origin alongside first_seen and strips private verifier fields.
   const viewWork = join(root, 'review');
   mkdirSync(join(viewWork, '_results'), { recursive: true });
   copyFileSync(join(reviewDir, 'build-review.mjs'), join(viewWork, 'build-review.mjs'));
@@ -153,13 +183,15 @@ try {
   writeFileSync(join(viewWork, '_config.yaml'), 'version: 1\napp:\n  base_url: http://127.0.0.1:3000\n');
   writeJson(join(viewWork, '_results/audit-results.json'), {
     bugs: out1.bugs,
-    fixed_since_last_run: outFullFixed.fixed_since_last_run,
-    not_rechecked_items: outB.not_rechecked_items,
+    fixed_since_last_run: [{ ...outFullFixed.fixed_since_last_run[0], verification_protocol: { raw_reply: 'PRIVATE_FIXED_REPLY', raw_reply_sha256: 'fixed-digest' } }],
+    not_rechecked_items: [{ ...outB.not_rechecked_items[0], verification_protocol: { raw_reply: 'PRIVATE_NR_REPLY', raw_reply_sha256: 'nr-digest' } }],
     summary: { lifecycle: out1.summary },
   });
   const rev = spawnSync(process.execPath, [join(viewWork, 'build-review.mjs')], { cwd: viewWork, encoding: 'utf8' });
   assert.equal(rev.status, 0, rev.stderr + rev.stdout);
-  const findings = JSON.parse(readFileSync(join(viewWork, '_results/findings.json'), 'utf8'));
+  const findingsRaw = readFileSync(join(viewWork, '_results/findings.json'), 'utf8');
+  const htmlRaw = readFileSync(join(viewWork, '_results/review.html'), 'utf8');
+  const findings = JSON.parse(findingsRaw);
   assert.equal(findings.findings[0].origin.lane, 'audit');
   assert.equal(findings.findings[0].lifecycle, 'persistent');
   assert.equal(findings.findings[0].worsened, true);
@@ -167,6 +199,10 @@ try {
   assert.equal(findings.audit_lifecycle.summary.worsened, 1);
   assert.equal(findings.audit_lifecycle.not_rechecked_items.length, 1);
   assert.equal(findings.audit_lifecycle.fixed_since_last_run[0].proof_ref.fix_commit, shaC);
+  for (const secret of ['PRIVATE_FIXED_REPLY', 'fixed-digest', 'PRIVATE_NR_REPLY', 'nr-digest']) {
+    assert.ok(!findingsRaw.includes(secret), `findings.json leaked ${secret}`);
+    assert.ok(!htmlRaw.includes(secret), `review.html leaked ${secret}`);
+  }
 
   // Invalid CLI JSON exits 2.
   const badPath = join(root, 'bad.json');
