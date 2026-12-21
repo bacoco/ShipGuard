@@ -149,8 +149,9 @@ Merge all zone results into a single aggregated file:
     "files_modified": <count of unique files with fix_applied: true>,
     "duration_ms": <total wall-clock time from Phase 1 start to Phase 6>,
     "risk_score": <0-100 diminishing-returns score>,
-    "lifecycle": {"new": <count>, "persistent": <count>, "fixed": <count>, "not_rechecked": <count>, "compared_to": "<previous run timestamp, or null on first run>"}
+    "lifecycle": {"new": <count>, "persistent": <count>, "fixed": <count>, "worsened": <count>, "not_rechecked": <count>, "compared_to": "<previous run timestamp, or null on first run>", "baseline_status": "compared|missing|foreign_history|partial|partial_current|git_unavailable"}
   },
+  "not_rechecked_items": [],
   "impacted_ui_routes": [
     {"route": "<url path>", "reason": "<bug title + file>", "severity": "<highest severity bug for this route>", "bug_count": <exact number of active bugs mapped to this route>}
   ],
@@ -335,7 +336,7 @@ Bugs found: {total} ({verified_count} verified, {uncertain_count} uncertain, {re
   Fix tiers: {mechanical} mechanical | {test_first} test-first | {human_only} human-only
 
 {IF lifecycle_summary.compared_to is not null}
-Lifecycle vs last audit ({compared_to}): {new} new | {persistent} persistent | {fixed} fixed | {not_rechecked} not re-checked
+Lifecycle vs last audit ({compared_to}): {new} new | {persistent} persistent | {fixed} fixed | {not_rechecked} not re-checked{IF worsened > 0} | {worsened} worsened{END IF} (baseline: {baseline_status})
 {END IF}
 {IF accepted_bugs not empty OR expired acceptances exist}
 Accepted risks: {A} excluded from counts{IF E > 0} — ⚠ {E} acceptance(s) EXPIRED, resurfaced in results{END IF}

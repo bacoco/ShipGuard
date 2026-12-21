@@ -43,9 +43,11 @@ assert.equal(runEmptyState({ lanes: { review: { status: 'ran' }, audit: { status
 assert.equal(runEmptyState({ lanes: { review: { status: 'ran' }, audit: null } }).title, 'No findings data.');
 assert.equal(runEmptyState(null).title, 'No findings data.');
 
-// Every projected evaluated lane marked ran legitimately reports no findings when empty.
+// Every projected evaluated lane marked ran legitimately reports no findings when empty (legacy JSON without lane_loaded).
 for (const lane of ['audit', 'logic', 'process', 'visual', 'crawl']) {
   assert.equal(runEmptyState({ lanes: { [lane]: { status: 'ran' } } }).title, 'No findings in the supplied results.');
+  assert.equal(runEmptyState({ lanes: { [lane]: { status: 'ran' } } }, [], { lane_loaded: { [lane]: false } }).title, 'No findings data.');
+  assert.equal(runEmptyState({ lanes: { [lane]: { status: 'ran' } } }, [], { lane_loaded: { [lane]: true } }).title, 'No findings in the supplied results.');
 }
 
 // build-review.mjs must project boundary-results.json findings into findings.json.
@@ -125,6 +127,150 @@ try {
   const staleEmpty = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
   assert.equal(staleEmpty.boundary_loaded, false);
   assert.equal(runEmptyState({ lanes: { boundary: { status: 'ran' } } }, [], staleEmpty).title, 'No findings data.');
+
+  // Missing boundary.scope.head_sha when run.json specifies head_sha must also be historical.
+  writeFileSync(join(work, '_results/boundary-results.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { mode: 'diff' },
+    findings: [],
+  }));
+  const missingShaRes = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(missingShaRes.status, 0, missingShaRes.stderr + missingShaRes.stdout);
+  const missingSha = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  assert.equal(missingSha.boundary_loaded, false);
+  assert.equal(missingSha.lane_loaded.boundary, false);
+
+  // Skipped audit lane with mismatched base_sha must be marked audit-historical.
+  writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { type: 'diff', value: 'main', head_sha: shaB },
+    lanes: { audit: { status: 'skipped', reason: 'not run' }, logic: { status: 'ran' } },
+  }));
+  writeFileSync(join(work, '_results/audit-results.json'), JSON.stringify({
+    base_sha: shaA,
+    bugs: [{ id: 'A-1', title: 'Old bug', severity: 'high', file: 'a.js', line: 1, lifecycle: 'persistent', worsened: true, worsening_reason: 'severity increased' }],
+    summary: { lifecycle: { new: 0, persistent: 1, fixed: 0, worsened: 1, not_rechecked: 0, baseline_status: 'compared' } },
+  }));
+  writeFileSync(join(work, '_results/logic-results.json'), JSON.stringify({
+    scope: { head_sha: shaA },
+    candidates: [{ id: 'C-1', name: 'Cand', findings: [{ id: 'L-1', kind: 'invariant', severity: 'medium', evidence: 'reasoned' }] }],
+  }));
+  const histMultiRes = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(histMultiRes.status, 0, histMultiRes.stderr + histMultiRes.stdout);
+  const histMulti = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  const auditF = histMulti.findings.find(x => x.origin.lane === 'audit');
+  const logicF = histMulti.findings.find(x => x.origin.lane === 'logic');
+  assert.equal(auditF.source, 'audit-historical');
+  assert.equal(auditF.origin.historical, true);
+  assert.equal(logicF.source, 'logic-historical');
+  assert.equal(logicF.origin.historical, true);
+  assert.equal(histMulti.lane_loaded.audit, false);
+  assert.equal(histMulti.lane_loaded.logic, false);
+  assert.equal(histMulti.audit_lifecycle.historical, true);
+  assert.equal(histMulti.audit_lifecycle.head_sha, shaA);
+
+  // visual:error during the current run (declares results, same SHA) must NOT be mislabeled as historical.
+  writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { type: 'diff', value: 'main', head_sha: shaB },
+    lanes: { visual: { status: 'error', reason: 'tooling failure', results: '_results/visual-results.json' } },
+  }));
+  writeFileSync(join(work, '_results/visual-results.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { head_sha: shaB },
+    tests: [
+      { id: 't1', name: 'Login', url: '/login', status: 'FAIL', duration_ms: 50, failure_reason: 'mismatch' },
+      { id: 't2', name: 'Upload', url: '/upload', status: 'ERROR', duration_ms: 20, failure_reason: 'crash' },
+    ],
+  }));
+  const errVisRes = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(errVisRes.status, 0, errVisRes.stderr + errVisRes.stdout);
+  const errVis = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  assert.equal(errVis.findings.find(x => x.origin.id === 't1').source, 'browser');
+  assert.equal(errVis.findings.find(x => x.origin.id === 't1').origin.historical, false);
+  assert.equal(errVis.findings.find(x => x.origin.id === 't2').source, 'tooling');
+  assert.equal(errVis.findings.find(x => x.origin.id === 't2').origin.historical, false);
+
+  // Early visual:error BEFORE any execution (no results field) with an old visual-results.json must stay historical.
+  writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { type: 'diff', value: 'main', head_sha: shaB },
+    lanes: { visual: { status: 'error', reason: 'agent-browser missing' } },
+  }));
+  writeFileSync(join(work, '_results/visual-results.json'), JSON.stringify({
+    schema_version: '1.0',
+    tests: [{ id: 'old1', name: 'Previous Login', url: '/login', status: 'FAIL', duration_ms: 50, failure_reason: 'old' }],
+  }));
+  const earlyVisRes = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(earlyVisRes.status, 0, earlyVisRes.stderr + earlyVisRes.stdout);
+  const earlyVis = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  assert.equal(earlyVis.findings.find(x => x.origin.id === 'old1').source, 'browser-historical');
+  assert.equal(earlyVis.findings.find(x => x.origin.id === 'old1').origin.historical, true);
+  assert.equal(earlyVis.lane_loaded.visual, false);
+
+  // Lifecycle HTML banner + row badge rendered cleanly via renderFindingsTab() (both current and historical).
+  const created = [];
+  const rowNodes = [];
+  const fakeParent = {
+    insertBefore(el) { created.push(el); },
+    removeChild() {},
+  };
+  const tbody = {
+    textContent: '',
+    appendChild(tr) { rowNodes.push(tr); },
+  };
+  const tableNode = { style: {}, parentNode: fakeParent };
+  const makeNode = (tag) => {
+    const kids = [];
+    return { tag, className: '', textContent: '', title: '', id: '', style: {}, appendChild(c) { kids.push(c); }, kids };
+  };
+  const htmlNodes = {
+    'findings-tab-badge': makeNode('span'),
+    'findings-table': tableNode,
+    'findings-tbody': tbody,
+    'findings-empty': makeNode('div'),
+    'findings-empty-title': makeNode('div'),
+    'findings-empty-detail': makeNode('div'),
+  };
+  const lcCtx = vm.createContext({
+    __RUN_DATA__: { lanes: { audit: { status: 'ran' } } },
+    __FINDINGS_DATA__: {
+      findings: [{ id: 'SG-001', severity: 'high', evidence: 'reasoned', source: 'audit', title: 'PII', file: 'a.js', line: 2, lifecycle: 'persistent', worsened: true, worsening_reason: 'added token', first_seen: { run_id: 'r0' } }],
+      audit_lifecycle: { summary: { baseline_status: 'compared', new: 0, persistent: 1, worsened: 1, fixed: 0, not_rechecked: 2 } },
+    },
+    auditVerificationInfo: () => ({ label: 'unverified', detail: 'not checked' }),
+    document: { getElementById: id => htmlNodes[id] || null, createElement: makeNode },
+  });
+  vm.runInContext(`${fnSource}\nrenderFindingsTab();`, lcCtx);
+  assert.equal(created.length, 1);
+  assert.match(created[0].textContent, /baseline: compared/);
+  assert.match(created[0].textContent, /1 worsened/);
+  assert.match(created[0].textContent, /2 not re-checked/);
+  assert.match(rowNodes[0].kids[2].kids[0].textContent, /persistent \(worsened\)/);
+  assert.match(rowNodes[0].kids[2].title, /added token/);
+  const histCreated = [];
+  const histParent = { insertBefore(el) { histCreated.push(el); }, removeChild() {} };
+  const histTable = { style: {}, parentNode: histParent };
+  const histNodes = {
+    'findings-tab-badge': makeNode('span'),
+    'findings-table': histTable,
+    'findings-tbody': { textContent: '', appendChild() {} },
+    'findings-empty': makeNode('div'),
+    'findings-empty-title': makeNode('div'),
+    'findings-empty-detail': makeNode('div'),
+  };
+  const histCtx = vm.createContext({
+    __RUN_DATA__: { lanes: { audit: { status: 'skipped' } } },
+    __FINDINGS_DATA__: {
+      findings: [],
+      lane_loaded: { audit: false },
+      audit_lifecycle: { historical: true, head_sha: shaA, summary: { baseline_status: 'compared', fixed: 3 } },
+    },
+    document: { getElementById: id => histNodes[id] || null, createElement: makeNode },
+  });
+  vm.runInContext(`${fnSource}\nrenderFindingsTab();`, histCtx);
+  assert.match(histCreated[0].textContent, new RegExp(`Historical audit lifecycle \\(${shaA}\\)`));
+  assert.equal(histNodes['findings-empty-title'].textContent, 'No findings data.');
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

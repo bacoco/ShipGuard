@@ -1917,6 +1917,27 @@ function renderFindingsTab() {
   var empty = document.getElementById('findings-empty');
   var f = (__FINDINGS_DATA__ && Array.isArray(__FINDINGS_DATA__.findings)) ? __FINDINGS_DATA__.findings : [];
   if (badge) badge.textContent = f.length ? String(f.length) : '';
+  var lc = (__FINDINGS_DATA__ && __FINDINGS_DATA__.audit_lifecycle) ? __FINDINGS_DATA__.audit_lifecycle : null;
+  if (table && table.parentNode && typeof document.createElement === 'function') {
+    var existingLc = document.getElementById('findings-lifecycle-summary');
+    if (existingLc && existingLc.parentNode) existingLc.parentNode.removeChild(existingLc);
+    if (lc && (lc.summary || (lc.fixed_since_last_run && lc.fixed_since_last_run.length) || (lc.not_rechecked_items && lc.not_rechecked_items.length))) {
+      var banner = document.createElement('div');
+      banner.id = 'findings-lifecycle-summary';
+      banner.className = 'lifecycle-summary';
+      var s = lc.summary || {};
+      var parts = [];
+      if (s.baseline_status) parts.push('baseline: ' + s.baseline_status);
+      if (s.new != null) parts.push(s.new + ' new');
+      if (s.persistent != null) parts.push(s.persistent + ' persistent');
+      if (s.worsened) parts.push(s.worsened + ' worsened');
+      if (s.fixed != null) parts.push(s.fixed + ' fixed');
+      if (s.not_rechecked != null) parts.push(s.not_rechecked + ' not re-checked');
+      banner.textContent = (lc.historical ? 'Historical audit lifecycle (' + (lc.head_sha || 'unknown SHA') + ')' : 'Audit lifecycle')
+        + (parts.length ? ' — ' + parts.join(' | ') : '');
+      table.parentNode.insertBefore(banner, table);
+    }
+  }
   if (!f.length) {
     if (table) table.style.display = 'none';
     if (empty) {
@@ -1924,6 +1945,9 @@ function renderFindingsTab() {
       var evaluatedLanes = ['audit', 'logic', 'boundary', 'process', 'visual', 'crawl'];
       var anyRan = !!(__RUN_DATA__ && __RUN_DATA__.lanes && evaluatedLanes.some(function (k) {
         if (!__RUN_DATA__.lanes[k] || __RUN_DATA__.lanes[k].status !== 'ran') return false;
+        if (__FINDINGS_DATA__ && __FINDINGS_DATA__.lane_loaded && typeof __FINDINGS_DATA__.lane_loaded === 'object') {
+          return __FINDINGS_DATA__.lane_loaded[k] === true;
+        }
         if (k === 'boundary') return !!(__FINDINGS_DATA__ && __FINDINGS_DATA__.boundary_loaded === true);
         return true;
       }));
@@ -1948,7 +1972,13 @@ function renderFindingsTab() {
           if (fd.source === 'audit') {
             var review = auditVerificationInfo(fd);
             b.textContent += ' · ' + review.label;
-            td.title = review.detail;
+            var tipParts = [review.detail];
+            if (fd.lifecycle) {
+              b.textContent += ' · ' + fd.lifecycle + (fd.worsened ? ' (worsened)' : '');
+              if (fd.worsening_reason) tipParts.push(fd.worsening_reason);
+              if (fd.first_seen && fd.first_seen.run_id) tipParts.push('first seen: ' + fd.first_seen.run_id);
+            }
+            td.title = tipParts.filter(Boolean).join(' | ');
           }
           td.appendChild(b);
         } else td.textContent = cell == null ? '' : String(cell);
