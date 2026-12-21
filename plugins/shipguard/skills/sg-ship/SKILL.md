@@ -303,8 +303,9 @@ When the visual lane was skipped (user exclusion, headless project, or no browse
 dashboard still shows **Code Audit**, **Logic** when applicable, and **Process** — every lane writes
 its results to `visual-tests/_results/`, so the review works without a browser run.
 
-The boundary lane appears only as a lane chip; its findings are not in the Findings tab, so link
-`boundary-report.md` in the summary.
+The boundary lane appears as a lane chip and its `boundary-results.json` findings are projected
+into the Findings tab (marked historical when the boundary lane did not run or read another
+`head_sha`); link `boundary-report.md` in the summary for full egress and coverage details.
 
 ---
 

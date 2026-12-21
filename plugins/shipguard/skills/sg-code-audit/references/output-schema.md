@@ -222,7 +222,7 @@ Notes:
 Compare this run's findings against the previous audit so the report distinguishes what is genuinely new from what was already known, and shows what got fixed.
 
 1. **Load previous run:** If `{results_dir}/audit-results.json` exists (the file this run is about to replace), read it now and store as `previous_run`. If it does not exist or fails to parse, set every current bug to `"lifecycle": "new"`, set `lifecycle_summary = {"new": <total>, "persistent": 0, "fixed": 0, "not_rechecked": 0, "compared_to": null}`, print `Lifecycle: no previous audit found — tracking starts with this run.`, and skip to Step 1.7.
-2. **Build match keys:** Key each bug by `{file}::{title_normalized}` — the same normalization as the Step 1.5 dedup (title lowercased, whitespace collapsed). Line numbers are deliberately excluded (they shift between runs). Compare against the previous run's `bugs` array (plus `not_rechecked_items[]` when present from `lifecycle.mjs`, never `unverified_bugs`).
+2. **Build match keys:** Key each bug with `findingKey()` from `lifecycle.mjs` (`{file}::{title_normalized}`, plus `cause_id=<v>` when present or tagged fallback `symbol=`/`subcategory=`/`fingerprint=` — the same key as Step 1.5 dedup, line numbers deliberately excluded). Compare against the previous run's `bugs` array (plus `not_rechecked_items[]` when present from `lifecycle.mjs`, never `unverified_bugs`).
 3. **Comparability rule (scope guard):** A previous bug is *comparable* only if its file was audited this run:
    - Current `scope_mode == "full"` and no `focus_path` → all previous bugs are comparable
    - Current `scope_mode == "diff"` → comparable only if the previous bug's file is in `scope_files`
@@ -255,7 +255,7 @@ If `{repo_root}/.shipguard/accepted-risks.json` exists, read it. If it does not 
 }
 ```
 
-- `finding_key` format: `{file}::{title_normalized}` — exactly the lifecycle match key from Step 1.6 (title lowercased, whitespace collapsed). Users copy `file` and `title` from `audit-results.json`.
+- `finding_key` format: `{file}::{title_normalized}` for unambiguous findings, or the full `findingKey()` form (`{file}::{title_normalized}::cause_id=<v>` or tagged fallback `symbol=`/`subcategory=`/`fingerprint=`) when accepting one cause among same-title siblings in the same file. Users copy `file`, `title`, and (when present) the discriminant from `audit-results.json`.
 - For each current bug whose key matches an entry:
   - **Not expired** (`expires` is today or later, or no `expires` field): move the bug out of `bugs` into the `accepted_bugs` array. It keeps all its fields plus `"accepted_reason"` and `"accepted_expires"`. Accepted bugs are excluded from `summary` counts and from the risk score.
   - **Expired** (`expires` is in the past): keep the bug in `bugs`, add `"acceptance_expired": true`, and flag it in the terminal summary — the acceptance must be renewed or the bug fixed.

@@ -1285,22 +1285,32 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
       } : null,
     });
   }
-  for (const finding of (boundaryResults && Array.isArray(boundaryResults.findings) ? boundaryResults.findings : [])) {
+  const boundaryLoaded = !!(boundaryResults && Array.isArray(boundaryResults.findings));
+  const boundarySha = boundaryResults?.scope?.head_sha || null;
+  const runSha = runData?.scope?.head_sha || null;
+  const historicalBoundary = !!runData && (
+    runData.lanes?.boundary?.status !== 'ran'
+    || (!!boundarySha && !!runSha && boundarySha !== runSha)
+  );
+  for (const finding of (boundaryLoaded ? boundaryResults.findings : [])) {
     if (!finding || typeof finding !== 'object') continue;
+    const baseTitle = finding.title || 'Boundary finding';
     const detail = [
       finding.boundary ? `Boundary: ${finding.boundary}` : null,
       finding.trace || null,
     ].filter(Boolean).join(' — ');
     findings.push({
-      title: finding.title || 'Boundary finding',
+      title: historicalBoundary
+        ? `Historical boundary (${boundarySha || 'unknown SHA'}): ${baseTitle}`
+        : baseTitle,
       severity: SEV_RANK[finding.severity] !== undefined ? finding.severity : 'medium',
       evidence: finding.evidence === 'measured' ? 'measured' : 'reasoned',
-      source: 'boundary',
+      source: historicalBoundary ? 'boundary-historical' : 'boundary',
       route: null,
       file: finding.file || null,
       line: Number.isFinite(finding.line) ? finding.line : null,
       detail,
-      origin: { lane: 'boundary', id: finding.id || null },
+      origin: { lane: 'boundary', id: finding.id || null, head_sha: boundarySha, historical: historicalBoundary },
     });
   }
   for (const candidate of (logicResults && Array.isArray(logicResults.candidates) ? logicResults.candidates : [])) {
@@ -1440,6 +1450,7 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     schema_version: '1.0',
     generated: new Date().toISOString(),
     findings,
+    boundary_loaded: boundaryLoaded,
     summary: { total: findings.length, by_severity: tally('severity'), by_evidence: tally('evidence'), by_source: tally('source') },
   };
 }
