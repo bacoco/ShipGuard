@@ -39,7 +39,8 @@ function excluded(path) {
 
 export function protectedSurface(path) {
   return /^(?:AGENTS|CLAUDE)(?:\.local)?\.md$/i.test(basename(path))
-    || /(?:^|\/)(?:hooks|sg-mission-lock|grill-goal)(?:\/|$)/i.test(path);
+    || /(?:^|\/)(?:hooks|sg-mission-lock|grill-goal|sg-logic-audit|sg-boundary-audit)(?:\/|$)/i.test(path)
+    || /(?:^|\/)sg-improve\/(?:prompt-audit\.mjs|scripts\/prompt-audit-[^/]+|references\/prompt-audit\.md)$/i.test(path);
 }
 
 export function readSource(root, path) {
@@ -74,8 +75,9 @@ export function readSource(root, path) {
     const bytes = buffer.subarray(0, size);
     const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     if (content.includes('\0')) throw new Error('binary-source');
+    const resolvedNormalized = current.replace(/\\/g, '/');
     return { path, status: 'read', sha256: hash(bytes), bytes: size, lines: textLines(content).length,
-      protected: protectedSurface(path), visibility: 'source-only; runtime loading not observed', content };
+      protected: protectedSurface(path) || protectedSurface(resolvedNormalized), visibility: 'source-only; runtime loading not observed', content };
   } finally { closeSync(fd); }
 }
 

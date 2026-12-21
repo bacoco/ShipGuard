@@ -93,9 +93,13 @@ files not read.
     }
   ],
   "egress": [{"destination": "<service or channel>", "data": "<what leaves>", "approval": "<guarantee, or none found>"}],
-  "coverage": {"read_fully": ["<path>"], "read_by_diff": ["<path>"], "not_read": [{"path": "<path>", "reason": "<why>"}]}
+  "coverage": {"read_fully": ["<path>"], "read_by_diff": ["<path>"], "not_read": [{"path": "<path>", "reason": "<why>"}], "untested": [{"path": "<path>", "reason": "auth-required"}]}
 }
 ```
+
+`coverage.untested` is optional (for backward compatibility with existing consumers); record protected
+actions stopped by an expected `401`/`403` without a valid test identity there instead of leaving
+them implied clean.
 
 Severity follows the [code audit calibration](../sg-code-audit/references/agent-prompt.md#severity-definitions-strict--use-only-these-4-values-lowercase).
 Policy decisions on identity, egress and modes default to `human-only`. Keep secrets and personal

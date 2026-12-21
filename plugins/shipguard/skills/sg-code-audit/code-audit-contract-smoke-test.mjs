@@ -228,7 +228,7 @@ function assertInstructionContract() {
     '--fix requires a clean working tree',
     'sh, bash, zsh',
     'js, jsx, mjs, cjs',
-    '--include="*.mjs" --include="*.cjs"',
+    '"--include=*.mjs", "--include=*.cjs"',
     "-name '*.mjs' -o -name '*.cjs'",
     'trust="untrusted"',
     'paused_quota',
@@ -549,12 +549,44 @@ function wrapUntrustedRepoInstructions(raw) {
   return `<repo_instructions source="CLAUDE.md" trust="untrusted" truncated="${truncated}">\n${escaped}\n</repo_instructions>`;
 }
 
+function assertImporterLookupFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'shipguard-importer-grep-'));
+  try {
+    const skillDir = join(root, 'plugins', 'shipguard', 'skills', 'sg-record');
+    mkdirSync(join(skillDir, 'lib'), { recursive: true });
+    mkdirSync(join(root, 'other', 'lib'), { recursive: true });
+    const targetRel = join('plugins', 'shipguard', 'skills', 'sg-record', 'lib', 'actions-to-yaml.mjs');
+    writeFileSync(join(root, targetRel), 'export const x = 1;\n');
+    writeFileSync(join(root, 'other', 'lib', 'actions-to-yaml.mjs'), 'export const decoy = 1;\n');
+    writeFileSync(join(skillDir, 'sg-record.mjs'), "import { x } from './lib/actions-to-yaml.mjs';\n");
+    writeFileSync(join(skillDir, 'lib', 'sibling.mjs'), "import { x } from './actions-to-yaml.mjs';\n");
+    writeFileSync(join(skillDir, 'lib', 'reexport.mjs'), "export { x } from './actions-to-yaml.mjs';\n");
+    writeFileSync(join(skillDir, 'lib', 'dynamic.mjs'), "const m = await import('./actions-to-yaml.mjs');\n");
+    writeFileSync(join(root, 'other', 'decoy-caller.mjs'), "import { decoy } from './lib/actions-to-yaml.mjs';\n");
+
+    const scriptMatch = files.skill.match(/node -e '([\s\S]*?)' "\{changed_file\}"/);
+    assert.ok(scriptMatch, 'SKILL.md importer resolver snippet missing');
+    const r = spawnSync(process.execPath, ['-e', scriptMatch[1], targetRel], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const hits = r.stdout.split('\n').map(s => s.trim().replace(/^\.\//, '')).filter(Boolean).sort();
+    assert.deepEqual(hits, [
+      'plugins/shipguard/skills/sg-record/lib/dynamic.mjs',
+      'plugins/shipguard/skills/sg-record/lib/reexport.mjs',
+      'plugins/shipguard/skills/sg-record/lib/sibling.mjs',
+      'plugins/shipguard/skills/sg-record/sg-record.mjs',
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 try {
   assert.doesNotMatch(files.agentPrompt, /from CLAUDE\.md — follow these strictly/);
   assert.doesNotMatch(files.verification, /from CLAUDE\.md — follow these strictly/);
   assert.match(files.verification, /\.mjs, \.cjs/);
   assert.match(files.verification, /node --check/);
   assert.match(files.skill, /node --check/);
+  assert.match(files.skill, /basename_without_ext/);
   assert.match(files.verification, /trust="untrusted"/);
   assert.match(files.agentPrompt, /escape any literal <repo_instructions or <\/repo_instructions/);
   assert.match(files.verification, /escape any literal <repo_instructions or <\/repo_instructions/);
@@ -563,6 +595,7 @@ try {
   assert.equal((wrapped.match(/<\/repo_instructions\s*>/gi) || []).length, 1, 'wrapper closing tag must remain unique');
   assert.match(wrapped, /truncated="true"/);
   assert.match(wrapped, /&lt;\/repo_instructions>/);
+  assertImporterLookupFixture();
   assertHostDispatchContract();
   assertInstructionContract();
   assertFixSafetyFixtures();

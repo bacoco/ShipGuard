@@ -22,8 +22,10 @@ assert.deepEqual(
   "every boundary lens needs a finding label",
 );
 assert.ok("approval" in result.egress[0], "egress entries must state their approval");
-assert.deepEqual(Object.keys(result.coverage), ["read_fully", "read_by_diff", "not_read"]);
+assert.deepEqual(Object.keys(result.coverage), ["read_fully", "read_by_diff", "not_read", "untested"]);
 assert.ok("reason" in result.coverage.not_read[0], "an unread file needs a reason");
+assert.equal(result.coverage.untested[0].reason, "auth-required", "untested auth-gated entry must state auth-required");
+assert.match(skill, /401.*403.*untested/s);
 
 assert.match(skill, /everything not yet in production/);
 assert.match(skill, /Name the diff base explicitly/);
