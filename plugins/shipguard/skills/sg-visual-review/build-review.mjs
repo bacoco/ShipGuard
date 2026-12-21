@@ -1262,6 +1262,11 @@ function readJsonSafe(path) {
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 
 function buildFindings({ audit, logicResults, boundaryResults, processResults, visual, crawlResults, runData, fixManifest }) {
+  const publicOrigin = (origin) => (origin && typeof origin === 'object' ? {
+    run_id: origin.run_id ?? null,
+    base_sha: origin.base_sha ?? null,
+    timestamp: origin.timestamp ?? null,
+  } : null);
   const findings = [];
   for (const bug of (audit && Array.isArray(audit.bugs) ? audit.bugs : [])) {
     if (!bug || typeof bug !== 'object') continue;
@@ -1281,7 +1286,7 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
       lifecycle: bug.lifecycle ?? null,
       worsened: bug.worsened === true,
       worsening_reason: bug.worsening_reason ?? null,
-      first_seen: bug.origin ?? null,
+      first_seen: publicOrigin(bug.origin),
       verification_protocol: bug.verification_protocol && typeof bug.verification_protocol === 'object' ? {
         status: bug.verification_protocol.status ?? null,
         reason: bug.verification_protocol.reason ?? null,
@@ -1450,11 +1455,6 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
   findings.sort((a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9));
   findings.forEach((f, i) => { f.id = 'SG-' + String(i + 1).padStart(3, '0'); });
   const tally = (key) => findings.reduce((m, f) => { m[f[key]] = (m[f[key]] || 0) + 1; return m; }, {});
-  const publicOrigin = (origin) => (origin && typeof origin === 'object' ? {
-    run_id: origin.run_id ?? null,
-    base_sha: origin.base_sha ?? null,
-    timestamp: origin.timestamp ?? null,
-  } : null);
   const publicProofRef = (ref) => {
     if (typeof ref === 'string') return ref;
     if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return null;

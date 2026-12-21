@@ -284,8 +284,10 @@ function main(argv) {
   const currentBugs = Array.isArray(currentDoc) ? currentDoc : currentDoc?.bugs;
   const previousRun = values.previous ? readJsonArg(values.previous, 'previous') : null;
   const scope = values.scope ? readJsonArg(values.scope, 'scope') : { mode: 'full' };
-  if (values['repo-root'] && previousRun?.base_sha) {
-    const ancestorOk = checkAncestor(values['repo-root'], previousRun.base_sha);
+  if (values['repo-root'] && previousRun && typeof previousRun === 'object') {
+    const ancestorOk = previousRun.base_sha
+      ? checkAncestor(values['repo-root'], previousRun.base_sha)
+      : undefined;
     scope.ancestor_ok = ancestorOk === undefined ? 'unavailable' : ancestorOk;
   }
   const result = computeLifecycle({ currentBugs, previousRun, scope });

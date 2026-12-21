@@ -135,7 +135,7 @@ try {
   assert.equal(outSpoof.summary.baseline_status, 'foreign_history');
   assert.equal(outSpoof.summary.fixed, 0);
 
-  // Case 5c: nonexistent --repo-root reports git_unavailable instead of claiming fixed.
+  // Case 5c: nonexistent --repo-root or missing previous.base_sha reports git_unavailable instead of claiming fixed.
   const outNoRepo = runCli([
     '--current', writeJson(join(root, 'cNoRepo.json'), { bugs: [] }),
     '--previous', writeJson(join(root, 'pNoRepo.json'), { run_id: 'rf', base_sha: shaForeign, bugs: [{ file: 'x.js', title: 'Bug', severity: 'low' }] }),
@@ -143,6 +143,14 @@ try {
   ]);
   assert.equal(outNoRepo.summary.baseline_status, 'git_unavailable');
   assert.equal(outNoRepo.summary.fixed, 0);
+
+  const outNoSha = runCli([
+    '--current', writeJson(join(root, 'cNoSha.json'), { bugs: [] }),
+    '--previous', writeJson(join(root, 'pNoSha.json'), { run_id: 'rf', bugs: [{ file: 'x.js', title: 'Bug', severity: 'low' }] }),
+    '--repo-root', repo,
+  ]);
+  assert.equal(outNoSha.summary.baseline_status, 'git_unavailable');
+  assert.equal(outNoSha.summary.fixed, 0);
 
   // Case 6: Partial current run preserves prior items without claiming fixes; full run attaches proof_ref (overriding stale prev.proof_ref).
   const outPartialNoBase = runCli([
@@ -182,7 +190,7 @@ try {
   copyFileSync(join(reviewDir, '_review-template.html'), join(viewWork, '_review-template.html'));
   writeFileSync(join(viewWork, '_config.yaml'), 'version: 1\napp:\n  base_url: http://127.0.0.1:3000\n');
   writeJson(join(viewWork, '_results/audit-results.json'), {
-    bugs: out1.bugs,
+    bugs: [{ ...out1.bugs[0], origin: { ...out1.bugs[0].origin, verification_protocol: { raw_reply: 'PRIVATE_ORIGIN_REPLY', raw_reply_sha256: 'origin-digest' } } }],
     fixed_since_last_run: [{ ...outFullFixed.fixed_since_last_run[0], verification_protocol: { raw_reply: 'PRIVATE_FIXED_REPLY', raw_reply_sha256: 'fixed-digest' } }],
     not_rechecked_items: [{ ...outB.not_rechecked_items[0], verification_protocol: { raw_reply: 'PRIVATE_NR_REPLY', raw_reply_sha256: 'nr-digest' } }],
     summary: { lifecycle: out1.summary },
@@ -199,7 +207,7 @@ try {
   assert.equal(findings.audit_lifecycle.summary.worsened, 1);
   assert.equal(findings.audit_lifecycle.not_rechecked_items.length, 1);
   assert.equal(findings.audit_lifecycle.fixed_since_last_run[0].proof_ref.fix_commit, shaC);
-  for (const secret of ['PRIVATE_FIXED_REPLY', 'fixed-digest', 'PRIVATE_NR_REPLY', 'nr-digest']) {
+  for (const secret of ['PRIVATE_ORIGIN_REPLY', 'origin-digest', 'PRIVATE_FIXED_REPLY', 'fixed-digest', 'PRIVATE_NR_REPLY', 'nr-digest']) {
     assert.ok(!findingsRaw.includes(secret), `findings.json leaked ${secret}`);
     assert.ok(!htmlRaw.includes(secret), `review.html leaked ${secret}`);
   }
