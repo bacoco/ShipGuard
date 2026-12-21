@@ -189,6 +189,7 @@ These checks go beyond per-file patterns — they look at whether features actua
 - OAuth / JWT / session: signature, issuer, audience, expiry, algorithm allowlist, and CSRF/state validation verified on the real entry point
 - SSRF: outbound fetches from user-supplied URLs validate scheme/host/redirects and avoid unintended loopback/internal targets
 - An expected `401`/`403` can validate access control while still leaving the protected action untested; without a valid test identity exercising that action, record it as `untested` / `auth-required` rather than `clean` or `fixed`
+- Check that explicit mission/config authorization (e.g. authorized active testing) is not silently contradicted by hardcoded read-only wording in downstream prompts
 - Do not reuse negative findings from another target, environment, or older revision as proof that the current scope is clean
 
 ## Agentic Configuration Checklist (manual reference; does not widen default config scans)

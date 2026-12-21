@@ -78,5 +78,31 @@ try {
     assert.equal(readFileSync(join(root, "guide.md"), "utf8"), guide);
     assert.deepEqual(readdirSync(root), beforeFiles);
   });
+  check("stale-command is accepted with repository evidence and blocked without", () => {
+    const ok = { ...finding, pattern: "stale-command", action: "flag" }; delete ok.replacement;
+    assert.equal(review(proposal(request, ok)).status, "reviewed-no-patch");
+    const noEv = { ...finding, pattern: "stale-command", evidence: [] };
+    assert.equal(review(proposal(request, noEv)).status, "partial");
+  });
+  check("instruction-conflict rejects active-confirmed without observed loading", () => {
+    const base = { ...finding, pattern: "instruction-conflict", action: "flag" }; delete base.replacement;
+    const bad = { ...base, conflict_context: { consumer: "claude", scope_pattern: "src/**", loading_a: "not-observed", loading_b: "observed-loaded", status: "active-confirmed" } };
+    assert.equal(review(proposal(request, bad)).status, "partial");
+    const badDisk = { ...base, conflict_context: { consumer: "claude", scope_pattern: "src/**", loading_a: "observed-loaded", loading_b: "observed-loaded", status: "disk-only" } };
+    const rBadDisk = review(proposal(request, badDisk));
+    assert.equal(rBadDisk.status, "partial");
+    assert.match(rBadDisk.errors[0], /disk-only/);
+    const okDisk = { ...base, conflict_context: { consumer: "claude", scope_pattern: "src/**", loading_a: "observed-loaded", loading_b: "not-loaded", status: "disk-only" } };
+    const rOkDisk = review(proposal(request, okDisk));
+    assert.equal(rOkDisk.status, "reviewed-no-patch");
+    assert.match(rOkDisk.report_markdown, /Conflict status: disk-only/);
+    const disjoint = { ...base, conflict_context: { consumer: "claude", scope_pattern: "articles/** vs code/**", loading_a: "not-observed", loading_b: "not-observed", status: "disjoint-scope" } };
+    const rDisjoint = review(proposal(request, disjoint));
+    assert.equal(rDisjoint.status, "reviewed-no-patch");
+    assert.match(rDisjoint.report_markdown, /Conflict status: disjoint-scope/);
+    const legacy = review(proposal(request, base));
+    assert.equal(legacy.status, "reviewed-no-patch");
+    assert.match(legacy.report_markdown, /runtime loading not observed/);
+  });
 } finally { rmSync(root, { recursive: true, force: true }); }
 console.log("PASS " + count + " prompt-audit checks");
