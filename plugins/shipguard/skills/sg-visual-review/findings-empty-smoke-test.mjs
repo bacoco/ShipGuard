@@ -107,6 +107,24 @@ try {
   assert.equal(hist.findings[0].origin.historical, true);
   assert.equal(hist.findings[0].origin.head_sha, shaA);
   assert.match(hist.findings[0].title, new RegExp(`Historical boundary \\(${shaA}\\): Old upload`));
+  assert.equal(hist.boundary_loaded, false);
+
+  // Even with boundary:ran and empty findings:[], a mismatched head_sha must keep boundary_loaded false.
+  writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { type: 'diff', value: 'main', head_sha: shaB },
+    lanes: { boundary: { status: 'ran' } },
+  }));
+  writeFileSync(join(work, '_results/boundary-results.json'), JSON.stringify({
+    schema_version: '1.0',
+    scope: { mode: 'diff', head_sha: shaA },
+    findings: [],
+  }));
+  const staleEmptyRes = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+  assert.equal(staleEmptyRes.status, 0, staleEmptyRes.stderr + staleEmptyRes.stdout);
+  const staleEmpty = JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  assert.equal(staleEmpty.boundary_loaded, false);
+  assert.equal(runEmptyState({ lanes: { boundary: { status: 'ran' } } }, [], staleEmpty).title, 'No findings data.');
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

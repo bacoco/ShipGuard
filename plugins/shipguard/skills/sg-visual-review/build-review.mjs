@@ -1450,7 +1450,7 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     schema_version: '1.0',
     generated: new Date().toISOString(),
     findings,
-    boundary_loaded: boundaryLoaded,
+    boundary_loaded: boundaryLoaded && !historicalBoundary,
     summary: { total: findings.length, by_severity: tally('severity'), by_evidence: tally('evidence'), by_source: tally('source') },
   };
 }
