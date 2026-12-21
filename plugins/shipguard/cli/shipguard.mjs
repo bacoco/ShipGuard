@@ -1211,7 +1211,10 @@ function screenshotReference(file, ctx) {
 }
 
 function resolveStepTarget(step, ctx, runBrowser, interactive = true) {
-  if (typeof step.selector === 'string' && step.selector.trim()) {
+  if (step.selector != null) {
+    if (typeof step.selector !== 'string' || !step.selector.trim()) {
+      return { ok: false, kind: 'declaration', reason: 'selector must resolve to a non-empty value' };
+    }
     const ref = interpolate(step.selector, ctx);
     if (!ref.trim()) return { ok: false, kind: 'declaration', reason: 'selector must resolve to a non-empty value' };
     return { ok: true, ref };
@@ -1222,7 +1225,7 @@ function resolveStepTarget(step, ctx, runBrowser, interactive = true) {
   const snap = runBrowser(['snapshot', ...(interactive ? ['-i'] : [])]);
   if (!snap.ok) return { ok: false, kind: 'tool', reason: `snapshot failed: ${snap.stderr || snap.stdout}`.trim() };
   const ref = matchSnapshotRef(snap.stdout, targetText);
-  return ref ? { ok: true, ref } : { ok: false, kind: 'stale', reason: `target not found in accessibility tree: "${targetText}"` };
+  return ref ? { ok: true, ref } : { ok: false, kind: 'stale', reason: `target not found in accessibility tree: "${step.target}"` };
 }
 
 // A failed step reports WHY it failed, not only that it failed. Every
@@ -1259,8 +1262,6 @@ async function runStep(step, ctx) {
     case 'fill':
     case 'select':
     case 'upload': {
-      const target = resolveStepTarget(step, ctx, runBrowser);
-      if (!target.ok) return target;
       let extra = [];
       if (action === 'fill') extra = [interpolate(step.value ?? step.text ?? '', ctx)];
       else if (action === 'select') {
@@ -1272,6 +1273,8 @@ async function runStep(step, ctx) {
         if (!file.trim()) return { ok: false, kind: 'declaration', reason: 'upload requires a non-empty file path' };
         extra = [file];
       }
+      const target = resolveStepTarget(step, ctx, runBrowser);
+      if (!target.ok) return target;
       const r = runBrowser([action, target.ref, ...extra]);
       return r.ok ? { ok: true } : { ok: false, kind: 'tool', reason: `${action} failed: ${r.stderr || r.stdout}`.trim() };
     }
@@ -1279,7 +1282,7 @@ async function runStep(step, ctx) {
       // Older manifests use target as the key when key is absent.
       const key = step.key != null ? interpolate(step.key, ctx) : interpolate(step.target ?? '', ctx);
       if (!key.trim()) return { ok: false, kind: 'declaration', reason: 'press requires a non-empty key' };
-      if (step.selector || (step.key && step.target)) {
+      if (step.selector != null || (step.key != null && step.target != null)) {
         const target = resolveStepTarget(step, ctx, runBrowser);
         if (!target.ok) return target;
         const focus = runBrowser(['focus', target.ref]);
@@ -1311,7 +1314,7 @@ async function runStep(step, ctx) {
       const actual = r.stdout.trim();
       if (!actual) return { ok: false, kind: 'tool', reason: 'get url returned an empty URL' };
       let actualPath;
-      try { actualPath = new URL(actual, ctx.baseUrl).pathname; }
+      try { actualPath = new URL(actual).pathname; }
       catch { return { ok: false, kind: 'tool', reason: `get url returned an invalid URL: "${actual}"` }; }
       const normalize = path => path === '/' ? path : path.replace(/\/$/, '');
       return normalize(actualPath) === normalize(expectedPath)
@@ -1321,7 +1324,7 @@ async function runStep(step, ctx) {
       const expected = interpolate(step.expected ?? step.text ?? step.value ?? '', ctx);
       if (!expected.trim()) return { ok: false, kind: 'declaration', reason: 'expected must resolve to non-empty text' };
       let snap;
-      if (step.target || step.selector) {
+      if (step.target != null || step.selector != null) {
         const target = resolveStepTarget(step, ctx, runBrowser, false);
         if (!target.ok) return target;
         snap = runBrowser(['get', 'text', target.ref]);
@@ -1464,7 +1467,8 @@ export async function executeManifest(entry, ctx) {
     if (!errs.ok || !cons.ok) {
       // The bridge collected nothing: "no errors" was never observed, so it
       // must not be concluded. Additive field, so an existing verdict stands.
-      result.console_capture_error = `browser error capture failed: ${((errs.ok ? cons : errs).stderr || '').trim()}`;
+      const failedCheck = errs.ok ? cons : errs;
+      result.console_capture_error = `browser error capture failed: ${(failedCheck.stderr || failedCheck.stdout || '').trim()}`;
       if (result.status === 'PASS') { result.status = 'ERROR'; result.failure_reason = result.console_capture_error; }
     } else if (result.status === 'PASS' && result.browser_errors.some((e) => e.level === 'error')) {
       result.status = 'FAIL';

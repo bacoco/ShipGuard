@@ -546,6 +546,7 @@ if (a[0] === 'get' && a[1] === 'url') {
 }
 if (a[0] === 'press' && process.env.SG_AUDIT_PRESS_STDOUT_FAIL) { console.log('press stdout detail'); process.exit(7); }
 if (a[0] === 'focus' && process.env.SG_AUDIT_FOCUS_STDOUT_FAIL) { console.log('focus stdout detail'); process.exit(7); }
+if (a[0] === 'errors' && process.env.SG_AUDIT_ERRORS_STDOUT_FAIL) { console.log('errors stdout detail'); process.exit(7); }
 if (a[0] === 'snapshot') console.log(a.includes('-i') ? '- button "Unrelated" [ref=e3]' : '- region "Main" [ref=e1]\\n  - text: empty\\n- region "Other" [ref=e2]\\n  - text: Success');
 if (a[0] === 'get' && a[1] === 'text') console.log(['@e1', '#empty'].includes(a[2]) ? 'empty' : 'Success');
 if (a[0] === 'upload' && !fs.existsSync(require('path').resolve(${JSON.stringify(auditDir)}, a[2]))) process.exit(7);
@@ -648,6 +649,41 @@ try {
     assert(pressFail.status === 'ERROR' && pressFail.failure_reason.includes('press stdout detail'),
       'issue-265: press failure on stdout keeps diagnostic');
   } finally { delete process.env.SG_AUDIT_PRESS_STDOUT_FAIL; }
+  // Astra #273 follow-ups: no credential leak in failure_reason, browser errors stdout fallback,
+  // explicit blank selector/target rejected, validation before target resolution, absolute browser URL.
+  const credLeak = await executeManifest(
+    { id: 'pages/cred-stale', url: '', manifest: { steps: [{ action: 'click', target: '{credentials.username}' }] } },
+    { baseUrl: 'http://example.test', config: { credentials: { username: 'FAKE_USERNAME_123' } }, checks: [], screenshotsDir: auditShotDir, projectRoot: auditDir });
+  assert(credLeak.status === 'STALE' && !JSON.stringify(credLeak).includes('FAKE_USERNAME_123')
+    && (credLeak.failure_reason || '').includes('{credentials.username}'),
+    'issue-265: unresolved credential target keeps placeholder instead of leaking value');
+  process.env.SG_AUDIT_ERRORS_STDOUT_FAIL = '1';
+  try {
+    const errCap = await auditExec('pages/err-stdout-fail', [{ action: 'open', url: '/' }], {}, ['browser-errors']);
+    assert(errCap.status === 'ERROR' && (errCap.console_capture_error || '').includes('errors stdout detail'),
+      'issue-265: console/errors capture failure on stdout keeps diagnostic');
+  } finally { delete process.env.SG_AUDIT_ERRORS_STDOUT_FAIL; }
+  const blankSelector = await auditExec('pages/blank-selector', [{ action: 'click', selector: '   ', target: 'Unrelated' }]);
+  assert(blankSelector.status === 'ERROR' && !!blankSelector.manifest_error,
+    'issue-265: blank explicit selector is rejected instead of falling back to target');
+  const blankPressTarget = await auditExec('pages/blank-press-target', [{ action: 'press', key: 'Enter', target: '' }]);
+  assert(blankPressTarget.status === 'ERROR' && !!blankPressTarget.manifest_error,
+    'issue-265: press with explicit empty target is rejected');
+  const blankAssertSelector = await auditExec('pages/blank-assert-selector', [{ action: 'assert_text', selector: '', expected: 'Success' }]);
+  assert(blankAssertSelector.status === 'ERROR' && !!blankAssertSelector.manifest_error,
+    'issue-265: assert_text with explicit empty selector is rejected instead of scanning full page');
+  wf(auditLog, '');
+  const selectMissingOpt = await auditExec('pages/select-missing-opt', [{ action: 'select', target: 'Region' }]);
+  const selectMissingCalls = rf(auditLog, 'utf8').trim();
+  assert(selectMissingOpt.status === 'ERROR' && !!selectMissingOpt.manifest_error
+    && !selectMissingCalls.includes('"snapshot"'),
+    'issue-265: select validates required option before resolving target');
+  process.env.SG_AUDIT_URL_OUT = 'ok';
+  try {
+    const relActualUrl = await auditExec('pages/rel-actual-url', [{ action: 'assert_url', expected: '/ok' }]);
+    assert(relActualUrl.status === 'ERROR' && !relActualUrl.manifest_error && /get url returned an invalid URL/.test(relActualUrl.failure_reason || ''),
+      'issue-265: non-absolute browser URL output is a tool error, never coerced to /ok PASS');
+  } finally { delete process.env.SG_AUDIT_URL_OUT; }
   const region = await auditExec('pages/region', [{ action: 'assert_text', target: 'Main', expected: 'Success' }]);
   assert(region.status === 'FAIL', 'r1-z01-005: text outside the named region cannot satisfy its assertion');
   const regionOk = await auditExec('pages/region-ok', [{ action: 'assert_text', target: 'Main', expected: 'empty' }]);
