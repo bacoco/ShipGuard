@@ -54,10 +54,11 @@ ordinary-language authorization into the internal audit fix control.
    recently committed local branches and worktrees (`git for-each-ref --sort=-committerdate
    refs/heads`, `git worktree list`). If HEAD is far behind an actively moving branch, or the only
    change in scope is old uncommitted work, say so and settle the target before any lane runs.
-   Record `head_sha`, and record it again when audit fixes move HEAD. Before the summary, compare it
-   with HEAD, with any head a lane result records and with the tip of the shipping branch; report
-   any drift, and rerun or name as a gap a lane that read another revision. Results describe
-   `head_sha` only.
+   Record the full `head_sha` (`git rev-parse HEAD`), and record it again when audit fixes move HEAD.
+   Before the summary, compare it by SHA with HEAD, with any head a lane result records and with
+   the tip of the shipping branch; report any drift even when `git diff` is empty, and rerun or
+   name as a gap a lane that read another revision. Results describe `head_sha` only and remain
+   pinned to the revision they actually read.
 1. **Resolve the diff once.** Default scope = committed changes vs the merge-base of the upstream branch:
    - `base = git merge-base HEAD @{upstream}` (fall back to the repo's default branch if no upstream is set); `--diff=<ref>` overrides the base; `--all` means full-repo scope.
    - Scope = `git diff {base}...HEAD` (three-dot). **The diff scope covers committed changes only.**
@@ -103,7 +104,7 @@ ordinary-language authorization into the internal audit fix control.
   "schema_version": "1.0",
   "run_id": "run-<timestamp>",
   "timestamp": "<iso>",
-  "scope": {"type": "diff", "value": "<ref>"},
+  "scope": {"type": "diff", "value": "<ref>", "head_sha": "<full-sha>"},
   "lanes": {
     "audit":   {"status": "pending", "reason": "awaiting Phase 1"},
     "logic":   {"status": "pending", "reason": "awaiting Phase 1.5"},
@@ -120,8 +121,12 @@ Lane statuses: `pending` | `running` | `ran` | `skipped` | `not-applicable` | `e
 `pending`, switch it to `running` immediately before invoking the lane, and use `ran` only after its
 declared result exists and can be read. A lane that fails becomes `error`; never leave a completed
 run with `pending` or `running`. Write each transition atomically so an interruption cannot turn
-planned work into a false execution receipt. The dashboard renders every state as a lane chip and
-shows the declared reason in place of generic empty states.
+planned work into a false execution receipt. Record the full commit SHA from `git rev-parse HEAD`
+in `scope.head_sha` at initialization (matching `sg-boundary-audit`), and update it when authorized
+fixes advance `HEAD`. Before the summary, compare `scope.head_sha` against `HEAD`, each lane
+result's recorded revision, and the shipping branch tip by SHA, even when `git diff` is empty; keep
+any existing lane result pinned to the revision it actually read. The dashboard renders every state
+as a lane chip and shows the declared reason in place of generic empty states.
 For a change affecting user actions or adding or changing tests of those actions, add
 `user_rules` as `pending` with reason `awaiting Phase 1 user-rule review`. Record any explicit
 user exclusion as `skipped` with the reason.
