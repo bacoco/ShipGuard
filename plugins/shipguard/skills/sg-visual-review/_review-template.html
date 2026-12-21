@@ -1921,7 +1921,10 @@ function renderFindingsTab() {
     if (table) table.style.display = 'none';
     if (empty) {
       empty.style.display = 'block';
-      var anyRan = !!(__RUN_DATA__ && __RUN_DATA__.lanes && Object.keys(__RUN_DATA__.lanes).some(function (k) { return __RUN_DATA__.lanes[k].status === 'ran'; }));
+      var evaluatedLanes = ['audit', 'logic', 'boundary', 'process', 'visual', 'crawl'];
+      var anyRan = !!(__RUN_DATA__ && __RUN_DATA__.lanes && evaluatedLanes.some(function (k) {
+        return __RUN_DATA__.lanes[k] && __RUN_DATA__.lanes[k].status === 'ran';
+      }));
       document.getElementById('findings-empty-title').textContent = anyRan ? 'No findings in the supplied results.' : 'No findings data.';
       document.getElementById('findings-empty-detail').textContent = anyRan ? '' : 'Run "shipguard run" or /sg-ship to populate this view.';
     }
