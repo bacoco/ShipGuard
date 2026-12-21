@@ -31,7 +31,10 @@ try {
     id: 'eng',
     title: 'Engineering Report',
     summary: 'Extended engineering evidence report.',
-    audiences: ['client', 'engineering'],
+    audiences: [
+      { id: 'client', sections: ['decision', 'rationale', 'tradeoff', 'reading_order', 'evidence'] },
+      'engineering',
+    ],
     revisions: { base: 'a'.repeat(40), head: 'b'.repeat(40) },
     reading_order: [
       { label: 'Start here', target: 'c1', reason: 'Core logic change', href: 'https://example.test/commit/b' },
@@ -46,9 +49,11 @@ try {
       reading_order: ['shipguard.mjs', 'cli-smoke-test.mjs'],
       evidence: [
         { claim: 'Blank target returns declaration error', kind: 'test_run', status: 'verified', revision: 'b'.repeat(40), ref: 'cli-smoke-test.mjs:600', href: 'https://example.test/run/1', detail: 'ALL PASS' },
-        { claim: 'Author says deployed', kind: 'statement', status: 'verified', detail: 'No deployment log' },
-        { claim: 'Flag defined', kind: 'flag', status: 'verified', href: '//evil.test/x' },
-        { claim: 'Test exists only', kind: 'definition', status: 'verified', href: 'file:///etc/passwd' },
+        { claim: 'Link-only proof stays clickable', kind: 'test_run', status: 'verified', href: 'https://example.test/link-only' },
+        { claim: 'Author says deployed', kind: 'statement ', status: 'verified', detail: 'No deployment log' },
+        { claim: 'Missing kind claim', status: 'verified' },
+        { claim: 'Flag defined', kind: 'flag', status: 'verified', ref: 'Flag ref', href: '//evil.test/x' },
+        { claim: 'Test exists only', kind: 'definition', status: 'verified', ref: 'Def ref', href: 'file:///etc/passwd' },
       ],
       files: ['plugins/shipguard/cli/shipguard.mjs'],
     }],
@@ -76,16 +81,20 @@ try {
   assert.match(engHtml, /Strict validation rejects malformed legacy steps\./);
   assert.match(engHtml, /\[verified\]<\/strong> Blank target returns declaration error/);
   assert.match(engHtml, /https:\/\/example\.test\/run\/1/);
+  assert.match(engHtml, /<a href="https:\/\/example\.test\/link-only">https:\/\/example\.test\/link-only<\/a>/);
   assert.match(engHtml, /\[unknown\]<\/strong> Author says deployed/);
+  assert.match(engHtml, /\[unknown\]<\/strong> Missing kind claim/);
   assert.match(engHtml, /\[unknown\]<\/strong> Flag defined/);
   assert.match(engHtml, /\[unknown\]<\/strong> Test exists only/);
   assert.doesNotMatch(engHtml, /javascript:alert/);
   assert.doesNotMatch(engHtml, /evil\.test/);
   assert.doesNotMatch(engHtml, /file:\/\/\/etc\/passwd/);
 
-  // Client audience stays clean and source report.json is never mutated.
+  // Even a custom client audience requesting engineering section names stays clean.
   const clientHtml = readFileSync(join(work, '_results/persona-reports/eng/client.html'), 'utf8');
   assert.doesNotMatch(clientHtml, /<strong>Rationale<\/strong>/);
+  assert.doesNotMatch(clientHtml, /<strong>Trade-off<\/strong>/);
+  assert.doesNotMatch(clientHtml, /<strong>Reading order<\/strong>/);
   assert.doesNotMatch(clientHtml, /<strong>Evidence<\/strong>/);
   assert.doesNotMatch(clientHtml, /Revisions:<\/strong>/);
   assert.equal(readFileSync(join(engDir, 'report.json'), 'utf8'), engRaw);

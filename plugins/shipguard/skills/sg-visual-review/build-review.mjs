@@ -786,9 +786,10 @@ function normalizeChangeReport(id, raw) {
             : null)
       ).filter(item => item && item.label),
       evidence: asArray(change.evidence).filter(item => item && typeof item === 'object' && item.claim).map(item => {
-        const kind = String(item.kind || 'unknown').toLowerCase();
-        const nonVerifyingKind = ['statement', 'definition', 'flag'].includes(kind);
-        const status = !nonVerifyingKind && item.status === 'verified' ? 'verified' : 'unknown';
+        const kind = String(item.kind || 'unknown').trim().toLowerCase();
+        const verifyingKinds = new Set(['code', 'test_run', 'deployment']);
+        const rawStatus = String(item.status || '').trim().toLowerCase();
+        const status = verifyingKinds.has(kind) && rawStatus === 'verified' ? 'verified' : 'unknown';
         return {
           claim: String(item.claim),
           kind,
@@ -895,10 +896,9 @@ function renderReadingOrder(items, title = 'Reading order') {
 function renderEvidenceClaims(items) {
   if (!Array.isArray(items) || items.length === 0) return '';
   const lis = items.map(item => {
-    const refText = item.ref ? escapeHtml(item.ref) : '';
-    const refHtml = refText && item.href && isSafeEvidenceHref(item.href)
-      ? `<a href="${escapeHtml(item.href)}">${refText}</a>`
-      : refText;
+    const safeHref = item.href && isSafeEvidenceHref(item.href);
+    const label = item.ref ? escapeHtml(item.ref) : (safeHref ? escapeHtml(item.href) : '');
+    const refHtml = safeHref ? `<a href="${escapeHtml(item.href)}">${label}</a>` : label;
     const meta = [item.kind, item.revision, item.environment].filter(Boolean).map(escapeHtml).join(' · ');
     return `<li><strong>[${escapeHtml(item.status)}]</strong> ${escapeHtml(item.claim)}${meta ? ` <span>(${meta})</span>` : ''}${refHtml ? ` — ${refHtml}` : ''}${item.detail ? ` — ${escapeHtml(item.detail)}` : ''}</li>`;
   }).join('');
@@ -907,13 +907,14 @@ function renderEvidenceClaims(items) {
 
 function audienceFacts(change, audience) {
   const sections = new Set(audience.sections || []);
+  const isEngineering = audience.id === 'engineering';
   const facts = [];
   if (sections.has('problem')) facts.push(renderMaybe('Problem', change.problem));
-  if (sections.has('rationale')) facts.push(renderMaybe('Rationale', change.rationale));
-  if (sections.has('tradeoff')) facts.push(renderMaybe('Trade-off', change.tradeoff));
-  if (sections.has('reading_order')) facts.push(renderReadingOrder(change.readingOrder));
+  if (isEngineering && sections.has('rationale')) facts.push(renderMaybe('Rationale', change.rationale));
+  if (isEngineering && sections.has('tradeoff')) facts.push(renderMaybe('Trade-off', change.tradeoff));
+  if (isEngineering && sections.has('reading_order')) facts.push(renderReadingOrder(change.readingOrder));
   if (sections.has('decision')) facts.push(renderMaybe('Decision', change.decision));
-  if (sections.has('evidence')) facts.push(renderEvidenceClaims(change.evidence));
+  if (isEngineering && sections.has('evidence')) facts.push(renderEvidenceClaims(change.evidence));
   if (sections.has('impact')) facts.push(renderMaybe('Expected impact', change.impact));
   if (sections.has('choices')) facts.push(renderMaybe('Choices to validate', change.choices));
   if (sections.has('priority')) facts.push(renderMaybe('Priority', change.priority));
