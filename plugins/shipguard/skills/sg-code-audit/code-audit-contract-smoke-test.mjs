@@ -227,6 +227,10 @@ function assertInstructionContract() {
     'Cannot use --fix and --report-only together.',
     '--fix requires a clean working tree',
     'sh, bash, zsh',
+    'js, jsx, mjs, cjs',
+    '--include="*.mjs" --include="*.cjs"',
+    "-name '*.mjs' -o -name '*.cjs'",
+    'trust="untrusted"',
     'paused_quota',
     'SHIPGUARD_CAPACITY_OK',
     'incomplete_artifact_transport',
@@ -240,6 +244,7 @@ function assertInstructionContract() {
   requireText('agent-prompt.md', files.agentPrompt, [
     'Negative Claims Require Positive Proof Of The Search',
     'mechanical|test-first|human-only',
+    'trust="untrusted"',
     'human-only`: never edit',
     'set -euo pipefail',
     'test_path',
@@ -539,6 +544,10 @@ function assertWorktreeArtifactTransport() {
 }
 
 try {
+  assert.doesNotMatch(files.agentPrompt, /from CLAUDE\.md — follow these strictly/);
+  assert.doesNotMatch(files.verification, /from CLAUDE\.md — follow these strictly/);
+  assert.match(files.verification, /\.mjs, \.cjs/);
+  assert.match(files.verification, /trust="untrusted"/);
   assertHostDispatchContract();
   assertInstructionContract();
   assertFixSafetyFixtures();
