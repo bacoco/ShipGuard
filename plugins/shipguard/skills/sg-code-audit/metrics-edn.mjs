@@ -41,29 +41,30 @@ export function parseMetrics(text) {
     return name.slice(1);
   }
 
-  function collection(depth) {
+  function collection(depth, mapKey = null) {
     const vector = text[pos++] === '[';
+    const allowOutcomeStatus = !vector && depth === 1 && mapKey === 'outcomes';
     const result = vector ? [] : Object.create(null);
     while (peek() !== (vector ? ']' : '}')) {
       if (vector) result.push(value(depth + 1));
       else {
         const name = key();
         if (Object.hasOwn(result, name)) invalid();
-        result[name] = value(depth + 1);
+        result[name] = value(depth + 1, name, allowOutcomeStatus);
       }
     }
     pos++;
     return result;
   }
 
-  function value(depth) {
+  function value(depth, mapKey = null, allowOutcomeStatus = false) {
     if (depth > 16 || --remaining < 0) invalid();
     const ch = peek();
-    if (ch === '[' || ch === '{') return collection(depth);
+    if (ch === '[' || ch === '{') return collection(depth, mapKey);
     if (ch === '"') return quoted();
     const item = token();
     if (item === 'nil') return null;
-    if (/^:(killed|survived|uncovered)$/.test(item)) return item.slice(1);
+    if (allowOutcomeStatus && /^:(killed|survived|uncovered)$/.test(item)) return item.slice(1);
     if (!/^-?\d+(\.\d+)?$/.test(item) || Math.abs(Number(item)) > Number.MAX_SAFE_INTEGER) invalid();
     return Number(item);
   }

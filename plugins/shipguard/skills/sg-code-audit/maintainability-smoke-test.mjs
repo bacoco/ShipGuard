@@ -126,6 +126,33 @@ try {
   writeFileSync(join(empty, 'dry.edn'), '{:candidates [{:score 1.5}]}');
   run([empty], 3);
   run([head, '--base='], 3);
+
+  // Keyword statuses in Mutator outcomes must never masquerade as Crapper function names.
+  const kwBase = join(temp, 'kw-base');
+  const kwHead = join(temp, 'kw-head');
+  mkdirSync(kwBase);
+  mkdirSync(kwHead);
+  writeFileSync(join(kwBase, 'crap.edn'), snapshot(entry('killed', 1)));
+  writeFileSync(join(kwHead, 'crap.edn'), '{:entries [{:namespace "demo" :name :killed :complexity 2 :coverage 100 :crap 2}]}');
+  writeFileSync(join(kwHead, 'dry.edn'), '{:candidates []}');
+  const kwReport = json(kwHead, '--base=' + kwBase);
+  assert.equal(kwReport.crapper, null);
+  assert.deepEqual(kwReport.dryer, []);
+  assert.ok(kwReport.gaps.some(g => g.role === 'current' && g.file === 'crap.edn'));
+  writeFileSync(join(kwHead, 'crap.edn'), snapshot(entry('killed', 2)));
+  const strReport = json(kwHead, '--base=' + kwBase);
+  assert.equal(strReport.crapper.rows[0].name, 'killed');
+  assert.equal(strReport.crapper.rows[0].delta, 1);
+
+  // Directories starting with "--" passed after "--" must be treated as data paths, not CLI options.
+  for (const dashName of ['--plugin-root=missing', '--help']) {
+    const dashDir = join(temp, dashName);
+    mkdirSync(dashDir);
+    writeFileSync(join(dashDir, 'crap.edn'), snapshot(entry('ok', 2)));
+    const dashReport = JSON.parse(run(['--json', '--', dashName]));
+    assert.equal(dashReport.crapper.rows[0].name, 'ok');
+    assert.equal(dashReport.crapper.rows[0].score, 2);
+  }
   console.log('Maintainability CLI passed: real entry point, deltas, uncertain coverage, duplicates, mutations and incomplete inputs.');
 } finally {
   rmSync(temp, { recursive: true, force: true });

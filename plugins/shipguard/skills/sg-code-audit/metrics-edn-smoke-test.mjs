@@ -17,5 +17,7 @@ for (const invalid of [
   '{:x "unterminated}', '{:x "\\q"}', '{:x #inst "2026"}', '{:x (eval)}',
   '{:x NaN}', '{:x 1.0.0}', '{:x ' + '['.repeat(32) + ']'.repeat(32) + '}',
   '{:x "' + 'é'.repeat(MAX_METRICS_BYTES / 2) + '"}',
+  '{:entries [{:namespace "demo" :name :killed :complexity 1 :coverage 100 :crap 1}]}',
+  '{:name :survived}', '{:nested {:outcomes {"a" :killed}}}',
 ]) assert.throws(() => parseMetrics(invalid), SyntaxError);
 console.log('Metrics EDN reader passed');

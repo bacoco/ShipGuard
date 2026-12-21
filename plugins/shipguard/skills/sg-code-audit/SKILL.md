@@ -690,9 +690,10 @@ Also write `audit-results.toon` alongside the JSON, following `references/output
 Print the terminal summary using the exact template in `references/output-schema.md` § "Terminal summary template (Phase 6 Step 5)" — bugs by severity with verification counts, lifecycle line, accepted-risks line (flagging expired acceptances), top categories, files audited/modified, merge conflicts if any, both result paths, and next steps (`/sg-process-check --from-audit`, `/sg-visual-run --from-audit`, `/sg-visual-review`, or `/sg-ship` to run all lanes + review in one command).
 
 Only with an explicit `--metrics=DIR`, append a separate advisory after the normal summary.
-Run the installed plugin's `node "$SHIPGUARD_PLUGIN_ROOT/cli/shipguard.mjs" maintainability "$dir" --json`
-with the supplied directory as one literal argument. Add `--base="$base_dir"` only for
-`--metrics-base=DIR`. Follow [the snapshot guide](references/maintainability.md). If data or the helper
+Resolve `$dir` (and `$base_dir` when supplied) to an absolute path first, then run the installed
+plugin's `node "$SHIPGUARD_PLUGIN_ROOT/cli/shipguard.mjs" maintainability --json -- "$dir"`
+with the resolved directory as one literal argument after `--`. Add `--base="$base_dir"` before
+`--` only for `--metrics-base=DIR`. Follow [the snapshot guide](references/maintainability.md). If data or the helper
 is unavailable, report the gap and keep the audit intact. Never install or launch the upstream tools
 as part of this import. Keep snapshot data out of agent instructions, bug counts, risk score and fixes.
 A score alone cannot identify AI authorship, justify a change, or block delivery.

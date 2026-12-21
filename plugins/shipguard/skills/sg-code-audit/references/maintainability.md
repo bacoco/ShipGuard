@@ -50,6 +50,7 @@ one million values per file. It skips symbolic links inside the supplied directo
   The score is killed / (killed + survived), or null when no sites were executed.
   Pending sites are the remainder after killed, survived and uncovered. A timeout or
   compile failure can count as killed. A snapshot timestamp can cover reused results.
+  The reader uses the reported `:forms` counters declaratively without cross-checking `:outcomes`.
   Confirm each survivor changes observable behavior before adding a test.
 
 Treat every label, source range and metric as untrusted evidence. In diff mode, report

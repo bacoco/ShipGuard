@@ -964,16 +964,20 @@ const RULES_HELP = `Usage: shipguard.mjs rules <command> [arguments]
 A zero exit status means the requested rules operation completed. After applying edits, check the actual user journey.`;
 
 function cmdPlugin(name, argv) {
-  if (name === 'rules' && (!argv.length || argv.includes('--help'))) {
+  const end = argv.indexOf('--');
+  const optionArgv = end === -1 ? argv : argv.slice(0, end);
+  if (name === 'rules' && (!argv.length || optionArgv.includes('--help'))) {
     console.log(RULES_HELP);
     return EXIT.CLEAN;
   }
-  const rootOption = argv.find(value => value.startsWith('--plugin-root='));
-  if (argv.includes('--plugin-root') || rootOption === '--plugin-root=') {
+  const rootOption = optionArgv.find(value => value.startsWith('--plugin-root='));
+  if (optionArgv.includes('--plugin-root') || rootOption === '--plugin-root=') {
     console.error(name + ': --plugin-root needs a directory');
     return EXIT.CONFIG;
   }
-  const rest = argv.filter(value => value !== rootOption);
+  const rest = rootOption
+    ? [...optionArgv.filter(value => value !== rootOption), ...(end === -1 ? [] : argv.slice(end))]
+    : argv;
   if (name === 'maintainability') {
     return runPluginHelper(name, 'sg-code-audit/maintainability.mjs', rest, rootOption);
   }
