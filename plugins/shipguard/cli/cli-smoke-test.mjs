@@ -336,6 +336,80 @@ for (const [label, bytes] of Object.entries(invalidJpegs)) {
   assert(!result.ok && result.size === bytes.length && result.reason === 'invalid JPEG',
     `screenshot: ${label} rejected`);
 }
+// Additional validJpeg marker/table/restart-interval coverage (#265).
+const jpegHead = jpeg.subarray(0, scanStart);
+const jpegTail = jpeg.subarray(-2);
+const makeJpeg = scan => Buffer.concat([jpegHead, scan, jpegTail]);
+const findMarker = (buf, marker) => {
+  let off = 2;
+  while (off + 4 <= buf.length) {
+    if (buf[off] !== 0xff) return -1;
+    const m = buf[off + 1];
+    if (m === 0xda) return -1;
+    const len = buf.readUInt16BE(off + 2);
+    if (m === marker) return off;
+    off += 2 + len;
+  }
+  return -1;
+};
+const removeSegment = (buf, marker, pred = () => true) => {
+  let off = 2;
+  while (off + 4 <= buf.length) {
+    if (buf[off] !== 0xff) break;
+    const m = buf[off + 1];
+    if (m === 0xda) break;
+    const len = buf.readUInt16BE(off + 2);
+    if (m === marker && pred(buf.subarray(off + 4, off + 2 + len))) {
+      return Buffer.concat([buf.subarray(0, off), buf.subarray(off + 2 + len)]);
+    }
+    off += 2 + len;
+  }
+  throw new Error('segment not found');
+};
+const validExtraJpegs = {
+  'JPEG byte-stuffed FF 00': makeJpeg(Buffer.from([0x01, 0xff, 0x00, 0x02])),
+  'JPEG DRI with ordered RST0 RST1': makeJpeg(Buffer.from([0x01, 0xff, 0xd0, 0x01, 0xff, 0xd1, 0x01])),
+  'JPEG COM marker': Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xfe, 0x00, 0x04, 0x6f, 0x6b]), jpeg.subarray(2)]),
+  'JPEG DQT 16-bit non-zero': (() => {
+    const base = removeSegment(jpeg, 0xdb, p => (p[0] & 0x0f) === 0);
+    const dqt16 = Buffer.concat([Buffer.from([0xff, 0xdb, 0x00, 0x83, 0x10]), Buffer.alloc(128)]);
+    for (let i = 0; i < 64; i++) dqt16.writeUInt16BE(1, 5 + i * 2);
+    return Buffer.concat([base.subarray(0, 2), dqt16, base.subarray(2)]);
+  })(),
+};
+for (const [label, bytes] of Object.entries(validExtraJpegs)) {
+  const f = join(shotDir, `${label}.png`);
+  wf(f, bytes);
+  assert(validateScreenshot(f).ok, `screenshot: ${label} accepted`);
+}
+const driOff = findMarker(jpeg, 0xdd);
+assert(driOff !== -1, 'sequential fixture includes DRI');
+const badExtraJpegs = {
+  'JPEG RST wrong order': makeJpeg(Buffer.from([0x01, 0xff, 0xd1, 0x01])),
+  'JPEG RST empty interval': makeJpeg(Buffer.from([0xff, 0xd0, 0x01])),
+  'JPEG RST without DRI': Buffer.concat([removeSegment(jpeg, 0xdd).subarray(0, -12), Buffer.from([0x01, 0xff, 0xd0, 0x01]), jpegTail]),
+  'JPEG DQT 16-bit zero': (() => {
+    const base = removeSegment(jpeg, 0xdb, p => (p[0] & 0x0f) === 0);
+    const dqtZero = Buffer.concat([Buffer.from([0xff, 0xdb, 0x00, 0x83, 0x10]), Buffer.alloc(128)]);
+    return Buffer.concat([base.subarray(0, 2), dqtZero, base.subarray(2)]);
+  })(),
+  'JPEG DHT all-ones oversubscribed': Buffer.concat([
+    jpeg.subarray(0, 2),
+    Buffer.from([0xff, 0xc4, 0x00, 0x15, 0x00, 0x02, ...Array(15).fill(0), 0x01, 0x02]),
+    jpeg.subarray(2),
+  ]),
+  'JPEG missing DQT table': removeSegment(jpeg, 0xdb, p => (p[0] & 0x0f) === 0),
+  'JPEG missing DHT DC table': removeSegment(jpeg, 0xc4, p => p[0] === 0x00),
+  'JPEG missing DHT AC table': removeSegment(jpeg, 0xc4, p => p[0] === 0x10),
+  'JPEG partial component coverage': Buffer.concat([jpeg.subarray(0, sos), Buffer.from([0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x01]), jpegTail]),
+  'JPEG duplicate sequential scan': Buffer.concat([jpeg.subarray(0, -2), jpeg.subarray(sos, -2), jpegTail]),
+};
+for (const [label, bytes] of Object.entries(badExtraJpegs)) {
+  const f = join(shotDir, `${label}.png`);
+  wf(f, bytes);
+  const result = validateScreenshot(f);
+  assert(!result.ok && result.reason === 'invalid JPEG', `screenshot: ${label} rejected`);
+}
 
 // ── matchSnapshotRef ──
 // Line shape copied from real `agent-browser 0.27.0 snapshot -i` output (element

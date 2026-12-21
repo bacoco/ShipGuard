@@ -98,8 +98,11 @@ assumes `prompt.md` line 2 is `Use old-name.` and `reference.md` line 1 is `Cano
 }
 ```
 
-Patterns: `stale-fact`, `instruction-conflict`, `model-workaround`, `tool-contract`, `context-delivery`,
+Patterns: `stale-fact`, `stale-command`, `instruction-conflict`, `model-workaround`, `tool-contract`, `context-delivery`,
 `learning`, `keep`. Bases: `repository`, `model-doc`, `heuristic`. Confidence: `high`, `medium`, `low`.
+For `instruction-conflict`, an optional `conflict_context` object may record delivery facts
+(`same_scope`, `simultaneous_delivery`, etc.); file presence on disk alone does not prove an active
+conflict, so report the status clearly in the markdown output.
 For `model-doc`, include `model_source: {url, checked_at, supports}` with a credential-free HTTPS URL,
 `YYYY-MM-DD` date and explanation. No model-dependent patch is accepted with model or host declared
 unknown/unavailable/auto/default/unresolved. This structural check cannot verify a supplied identity.

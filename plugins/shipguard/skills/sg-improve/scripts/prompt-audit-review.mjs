@@ -4,14 +4,32 @@ import { inventory, readSource, requireObject, requireText, textLines } from './
 import { proposedDiff } from './prompt-audit-diff.mjs';
 
 const ACTIONS = ['keep', 'flag', 'rewrite', 'remove'];
-const PATTERNS = ['stale-fact', 'instruction-conflict', 'model-workaround', 'tool-contract', 'context-delivery', 'learning', 'keep'];
+const PATTERNS = ['stale-fact', 'stale-command', 'instruction-conflict', 'model-workaround', 'tool-contract', 'context-delivery', 'learning', 'keep'];
+const CONFLICT_LOADING = ['observed-loaded', 'not-observed', 'not-loaded'];
+const CONFLICT_STATUS = ['active-confirmed', 'disk-only', 'disjoint-scope', 'undetermined'];
+
+function checkConflictContext(context) {
+  requireObject(context, ['consumer', 'scope_pattern', 'loading_a', 'loading_b', 'status'], 'conflict_context');
+  requireText(context.consumer, 'conflict_context.consumer', 160);
+  requireText(context.scope_pattern, 'conflict_context.scope_pattern', 240);
+  if (!CONFLICT_LOADING.includes(context.loading_a) || !CONFLICT_LOADING.includes(context.loading_b)) {
+    throw new Error('conflict_context: invalid loading state');
+  }
+  if (!CONFLICT_STATUS.includes(context.status)) {
+    throw new Error('conflict_context: invalid status');
+  }
+  if (context.status === 'active-confirmed'
+    && (context.loading_a !== 'observed-loaded' || context.loading_b !== 'observed-loaded')) {
+    throw new Error('conflict_context: active-confirmed requires both instructions observed-loaded');
+  }
+}
 const isEdit = finding => ['rewrite', 'remove'].includes(finding.action);
 const meta = file => Object.fromEntries(Object.entries(file).filter(([key]) => key !== 'content'));
 const inline = value => String(value).replace(/[\r\n]/g, ' ').replace(/[<>&`*_\[\]\\]/g, char => `&#${char.charCodeAt(0)};`);
 
 function checkFinding(root, receipt, finding) {
   requireObject(finding, ['id', 'path', 'start', 'end', 'excerpt', 'pattern', 'basis', 'confidence', 'reason', 'action',
-    'evidence', 'model_source', 'replacement', 'protected_contract', 'verification_plan'], 'finding');
+    'evidence', 'model_source', 'replacement', 'protected_contract', 'verification_plan', 'conflict_context'], 'finding');
   requireText(finding.id, 'finding.id', 80);
   if (!PATTERNS.includes(finding.pattern) || !ACTIONS.includes(finding.action)) throw new Error('unknown pattern or action');
   if (!['repository', 'model-doc', 'heuristic'].includes(finding.basis)) throw new Error('unknown finding basis');
@@ -43,6 +61,10 @@ function checkFinding(root, receipt, finding) {
       || new Date(date).toISOString().slice(0, 10) !== date) throw new Error('model_source: valid verification date required');
     requireText(finding.model_source.supports, 'model_source.supports');
   } else if (finding.model_source !== undefined) throw new Error('model_source only applies to model-doc');
+  if (finding.conflict_context !== undefined) {
+    if (finding.pattern !== 'instruction-conflict') throw new Error('conflict_context only applies to instruction-conflict');
+    checkConflictContext(finding.conflict_context);
+  }
   if (isEdit(finding)) {
     if (source.protected) throw new Error('protected surface is flag-only in this increment');
     if (finding.confidence === 'low' || finding.basis === 'heuristic') throw new Error('low-confidence/heuristic findings are flag-only');
@@ -70,6 +92,11 @@ function markdown(report) {
   for (const finding of report.findings) {
     out.push('', `### ${inline(finding.id)} — ${inline(finding.action)}: ${inline(finding.path)}:${finding.start}-${finding.end}`,
       `Pattern: ${finding.pattern}; confidence: ${finding.confidence}; basis: ${finding.basis}.`,
+      ...(finding.pattern === 'instruction-conflict'
+        ? [finding.conflict_context
+            ? `Conflict status: ${inline(finding.conflict_context.status)} (consumer: ${inline(finding.conflict_context.consumer)}, scope: ${inline(finding.conflict_context.scope_pattern)}, loading: ${finding.conflict_context.loading_a}/${finding.conflict_context.loading_b}).`
+            : 'Conflict status: undetermined (runtime loading not observed).']
+        : []),
       `Reason: ${inline(finding.reason)}`, `Protected contract: ${inline(finding.protected_contract)}`,
       `Verification plan: ${inline(finding.verification_plan)}`, '', 'Exact target evidence:');
     out.push(...finding.excerpt.split('\n').map(line => `    ${line}`));

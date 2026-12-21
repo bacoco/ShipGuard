@@ -65,6 +65,8 @@ Absence claims (no check, no redaction, no caller) need the complete search reco
 When the scope is split between readers, give every changed file exactly one owner. Each reader
 returns, per file: `read fully`, `read by diff only` or `not read`, with a reason for the last two.
 Never fill a gap with a guess. A clean result covers only the files read and the boundaries traced.
+An expected `401`/`403` without a valid test identity leaves the protected action `untested` /
+`auth-required` — never classify it as clean or covered by `read_fully` alone.
 
 ## Results
 
