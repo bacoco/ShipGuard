@@ -368,45 +368,84 @@
   }
 
   function cssSelector(el) {
-    // Prefer id
-    if (el.id) return '#' + el.id;
+    function escAttr(v) {
+      return String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    }
 
-    // data-testid
-    var testId = el.getAttribute('data-testid');
-    if (testId) return '[data-testid="' + testId + '"]';
-
-    // name attribute
-    var name = el.getAttribute('name');
-    if (name) return '[name="' + name + '"]';
-
-    function isUnique(sel) {
+    function matchesOnlyEl(sel) {
       try {
-        return typeof document.querySelectorAll === 'function' && document.querySelectorAll(sel).length === 1;
+        if (typeof document.querySelectorAll !== 'function') return false;
+        var matches = document.querySelectorAll(sel);
+        return matches.length === 1 && matches[0] === el;
       } catch (_) {
         return false;
       }
     }
 
+    function typeAttr(node) {
+      if (!node || !node.tagName || node.tagName.toLowerCase() !== 'input') return '';
+      return node.getAttribute('type') || '';
+    }
+
+    // Prefer id, data-testid, or name only when it uniquely resolves to el
+    if (el.id) {
+      var idSel = '#' + el.id;
+      if (matchesOnlyEl(idSel)) return idSel;
+    }
+
+    var testId = el.getAttribute('data-testid');
+    if (testId) {
+      var tidSel = '[data-testid="' + escAttr(testId) + '"]';
+      if (matchesOnlyEl(tidSel)) return tidSel;
+    }
+
+    var name = el.getAttribute('name');
+    if (name) {
+      var nameSel = '[name="' + escAttr(name) + '"]';
+      if (matchesOnlyEl(nameSel)) return nameSel;
+    }
+
     function segment(node) {
-      if (node.id) return '#' + node.id;
-      var tid = node.getAttribute('data-testid');
-      if (tid) return '[data-testid="' + tid + '"]';
-      var nm = node.getAttribute('name');
-      if (nm) return '[name="' + nm + '"]';
-      var t = node.tagName.toLowerCase();
-      if (t === 'input' && node.type) t += '[type="' + node.type + '"]';
-      if (!node.parentElement) return t;
+      var tag = node.tagName.toLowerCase();
+      var base;
+      var dupCheck = null;
+      if (node.id) {
+        base = '#' + node.id;
+        dupCheck = function (c) { return c.id === node.id; };
+      } else {
+        var tid = node.getAttribute('data-testid');
+        if (tid) {
+          base = '[data-testid="' + escAttr(tid) + '"]';
+          dupCheck = function (c) { return c.getAttribute('data-testid') === tid; };
+        } else {
+          var nm = node.getAttribute('name');
+          if (nm) {
+            base = '[name="' + escAttr(nm) + '"]';
+            dupCheck = function (c) { return c.getAttribute('name') === nm; };
+          } else {
+            var ta = typeAttr(node);
+            base = ta ? tag + '[type="' + escAttr(ta) + '"]' : tag;
+          }
+        }
+      }
+      if (!node.parentElement) return base;
       var sibs = Array.from(node.parentElement.children).filter(function (c) {
         return c.tagName === node.tagName;
       });
-      if (sibs.length === 1) return t;
-      return node.tagName.toLowerCase() + (node.tagName.toLowerCase() === 'input' && node.type ? '[type="' + node.type + '"]' : '') + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+      if (dupCheck) {
+        var sameKey = Array.from(node.parentElement.children).filter(dupCheck);
+        if (sameKey.length > 1) return base + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+        return base;
+      }
+      if (sibs.length === 1) return base;
+      return base + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
     }
 
-    // Fallback: tagname (plus type for inputs), walking ancestors when not unique in document
-    var tag = el.tagName.toLowerCase();
-    var leaf = tag === 'input' && el.type ? tag + '[type="' + el.type + '"]' : tag;
-    if (isUnique(leaf)) return leaf;
+    // Fallback: tagname (plus actual type attribute for inputs), walking ancestors until unique
+    var elTag = el.tagName.toLowerCase();
+    var elTypeAttr = typeAttr(el);
+    var leaf = elTypeAttr ? elTag + '[type="' + escAttr(elTypeAttr) + '"]' : elTag;
+    if (matchesOnlyEl(leaf)) return leaf;
 
     if (!el.parentElement) return leaf;
 
@@ -416,8 +455,7 @@
       var curSeg = segment(cur);
       parts.unshift(curSeg);
       var candidate = parts.join(' > ');
-      if (isUnique(candidate)) return candidate;
-      if (cur.id || cur.getAttribute('data-testid') || cur.getAttribute('name')) break;
+      if (matchesOnlyEl(candidate)) return candidate;
       if (cur.tagName.toLowerCase() === 'body') break;
       cur = cur.parentElement;
     }
