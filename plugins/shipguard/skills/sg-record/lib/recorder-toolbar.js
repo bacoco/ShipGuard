@@ -368,29 +368,126 @@
   }
 
   function cssSelector(el) {
-    // Prefer id
-    if (el.id) return '#' + el.id;
+    function escAttr(v) {
+      return String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    }
 
-    // data-testid
+    function escId(v) {
+      if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(String(v));
+      return String(v).replace(/([^\w-])/g, '\\$1');
+    }
+
+    function matchesOnlyEl(sel) {
+      try {
+        if (typeof document.querySelectorAll !== 'function') return false;
+        var matches = document.querySelectorAll(sel);
+        return matches.length === 1 && matches[0] === el;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function typeAttr(node) {
+      if (!node || !node.tagName || node.tagName.toLowerCase() !== 'input') return '';
+      return node.getAttribute('type') || '';
+    }
+
+    // Prefer id, data-testid, or name only when it uniquely resolves to el
+    if (el.id) {
+      var idSel = '#' + escId(el.id);
+      if (matchesOnlyEl(idSel)) return idSel;
+    }
+
     var testId = el.getAttribute('data-testid');
-    if (testId) return '[data-testid="' + testId + '"]';
+    if (testId) {
+      var tidSel = '[data-testid="' + escAttr(testId) + '"]';
+      if (matchesOnlyEl(tidSel)) return tidSel;
+    }
 
-    // name attribute
     var name = el.getAttribute('name');
-    if (name) return '[name="' + name + '"]';
+    if (name) {
+      var nameSel = '[name="' + escAttr(name) + '"]';
+      if (matchesOnlyEl(nameSel)) return nameSel;
+    }
 
-    // Fallback: tagname, or tagname:nth-child if ambiguous
-    var tag = el.tagName.toLowerCase();
-    if (!el.parentElement) return tag;
+    function segment(node) {
+      var tag = node.tagName.toLowerCase();
+      var base;
+      var dupCheck = null;
+      if (node.id) {
+        base = '#' + escId(node.id);
+        dupCheck = function (c) { return c.id === node.id; };
+      } else {
+        var tid = node.getAttribute('data-testid');
+        if (tid) {
+          base = '[data-testid="' + escAttr(tid) + '"]';
+          dupCheck = function (c) { return c.getAttribute('data-testid') === tid; };
+        } else {
+          var nm = node.getAttribute('name');
+          if (nm) {
+            base = '[name="' + escAttr(nm) + '"]';
+            dupCheck = function (c) { return c.getAttribute('name') === nm; };
+          } else {
+            var ta = typeAttr(node);
+            base = ta ? tag + '[type="' + escAttr(ta) + '"]' : tag;
+          }
+        }
+      }
+      if (!node.parentElement) return base;
+      var sibs = Array.from(node.parentElement.children).filter(function (c) {
+        return c.tagName === node.tagName;
+      });
+      if (dupCheck) {
+        var sameKey = Array.from(node.parentElement.children).filter(dupCheck);
+        if (sameKey.length > 1) return tag + base + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+        return base;
+      }
+      if (sibs.length === 1) return base;
+      return base + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+    }
 
-    var siblings = Array.from(el.parentElement.children).filter(function (c) {
-      return c.tagName === el.tagName;
-    });
+    function structuralPath(target) {
+      var segs = [];
+      var node = target;
+      while (node && node.tagName && node.tagName.toLowerCase() !== 'html') {
+        var t = node.tagName.toLowerCase();
+        if (t === 'body' || !node.parentElement) {
+          segs.unshift(t);
+          break;
+        }
+        var ta = typeAttr(node);
+        var sibs = Array.from(node.parentElement.children).filter(function (c) {
+          return c.tagName === node.tagName;
+        });
+        var seg = ta ? t + '[type="' + escAttr(ta) + '"]' : t;
+        if (sibs.length > 1) seg += ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+        segs.unshift(seg);
+        node = node.parentElement;
+      }
+      return segs.join(' > ');
+    }
 
-    if (siblings.length === 1) return tag;
+    // Fallback: tagname (plus actual type attribute for inputs), walking ancestors until unique
+    var elTag = el.tagName.toLowerCase();
+    var elTypeAttr = typeAttr(el);
+    var leaf = elTypeAttr ? elTag + '[type="' + escAttr(elTypeAttr) + '"]' : elTag;
+    if (matchesOnlyEl(leaf)) return leaf;
 
-    var idx = siblings.indexOf(el) + 1;
-    return tag + ':nth-of-type(' + idx + ')';
+    if (!el.parentElement) return leaf;
+
+    var parts = [segment(el)];
+    var cur = el.parentElement;
+    while (cur && cur.tagName && cur.tagName.toLowerCase() !== 'html') {
+      var curSeg = segment(cur);
+      parts.unshift(curSeg);
+      var candidate = parts.join(' > ');
+      if (matchesOnlyEl(candidate)) return candidate;
+      if (cur.tagName.toLowerCase() === 'body') break;
+      cur = cur.parentElement;
+    }
+    var fallback = structuralPath(el);
+    if (matchesOnlyEl(fallback)) return fallback;
+    return parts.join(' > ');
   }
 
   /* ── Debounced fills (flushable) ───────────────────────────── */
@@ -557,11 +654,14 @@
     var el = e.target;
     if (el.tagName.toLowerCase() !== 'input' || el.type !== 'file') return;
 
-    addStep({
+    var label = findLabel(el);
+    var step = {
       type: 'upload',
       selector: cssSelector(el),
       files: Array.from(el.files).map(function (f) { return f.name; })
-    });
+    };
+    if (label) step.target = label;
+    addStep(step);
   }
   document.addEventListener('change', onFileChange, true);
 

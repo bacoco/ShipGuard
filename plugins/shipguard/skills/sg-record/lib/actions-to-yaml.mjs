@@ -171,7 +171,8 @@ export function actionsToYaml(actions, opts) {
       case 'upload': {
         const recordedFile = (action.files && action.files[0]) || action.file || '';
         if (!recordedFile) {
-          // A bare `- action: upload` with no file is invalid — skip entirely.
+          // A bare `- action: upload` with no file is invalid — record the skipped event visibly.
+          lines.push('  # Skipped empty or cancelled recorded upload (no file selected)');
           break;
         }
         const key = uploadDataKey(uploadIndex++);
