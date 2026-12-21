@@ -46,10 +46,10 @@ You can also ask Claude or Codex to test one or several model/effort combination
 
 ShipGuard replies in the chat with `PASS`, `FAIL`, or `UNAVAILABLE` for each configuration.
 
-## Version 2.18.6
+## Version 2.18.7
 
-Prepared from 6 non-merge commits since 2.18.5,
-through `e976d7818fd9`. See the [changelog](CHANGELOG.md#2186--2026-11-29)
+Prepared from 31 non-merge commits since 2.18.6,
+through `d1aa663bb6bf`. See the [changelog](CHANGELOG.md#2187--2026-12-21)
 for the complete commit range.
 
 ## Consolidated release 2.16.0
