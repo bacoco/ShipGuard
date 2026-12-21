@@ -379,18 +379,49 @@
     var name = el.getAttribute('name');
     if (name) return '[name="' + name + '"]';
 
-    // Fallback: tagname, or tagname:nth-child if ambiguous
+    function isUnique(sel) {
+      try {
+        return typeof document.querySelectorAll === 'function' && document.querySelectorAll(sel).length === 1;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function segment(node) {
+      if (node.id) return '#' + node.id;
+      var tid = node.getAttribute('data-testid');
+      if (tid) return '[data-testid="' + tid + '"]';
+      var nm = node.getAttribute('name');
+      if (nm) return '[name="' + nm + '"]';
+      var t = node.tagName.toLowerCase();
+      if (t === 'input' && node.type) t += '[type="' + node.type + '"]';
+      if (!node.parentElement) return t;
+      var sibs = Array.from(node.parentElement.children).filter(function (c) {
+        return c.tagName === node.tagName;
+      });
+      if (sibs.length === 1) return t;
+      return node.tagName.toLowerCase() + (node.tagName.toLowerCase() === 'input' && node.type ? '[type="' + node.type + '"]' : '') + ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')';
+    }
+
+    // Fallback: tagname (plus type for inputs), walking ancestors when not unique in document
     var tag = el.tagName.toLowerCase();
-    if (!el.parentElement) return tag;
+    var leaf = tag === 'input' && el.type ? tag + '[type="' + el.type + '"]' : tag;
+    if (isUnique(leaf)) return leaf;
 
-    var siblings = Array.from(el.parentElement.children).filter(function (c) {
-      return c.tagName === el.tagName;
-    });
+    if (!el.parentElement) return leaf;
 
-    if (siblings.length === 1) return tag;
-
-    var idx = siblings.indexOf(el) + 1;
-    return tag + ':nth-of-type(' + idx + ')';
+    var parts = [segment(el)];
+    var cur = el.parentElement;
+    while (cur && cur.tagName && cur.tagName.toLowerCase() !== 'html') {
+      var curSeg = segment(cur);
+      parts.unshift(curSeg);
+      var candidate = parts.join(' > ');
+      if (isUnique(candidate)) return candidate;
+      if (cur.id || cur.getAttribute('data-testid') || cur.getAttribute('name')) break;
+      if (cur.tagName.toLowerCase() === 'body') break;
+      cur = cur.parentElement;
+    }
+    return parts.join(' > ');
   }
 
   /* ── Debounced fills (flushable) ───────────────────────────── */
@@ -557,11 +588,14 @@
     var el = e.target;
     if (el.tagName.toLowerCase() !== 'input' || el.type !== 'file') return;
 
-    addStep({
+    var label = findLabel(el);
+    var step = {
       type: 'upload',
       selector: cssSelector(el),
       files: Array.from(el.files).map(function (f) { return f.name; })
-    });
+    };
+    if (label) step.target = label;
+    addStep(step);
   }
   document.addEventListener('change', onFileChange, true);
 
