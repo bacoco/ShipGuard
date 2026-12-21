@@ -182,3 +182,19 @@ These checks go beyond per-file patterns — they look at whether features actua
 - New feature has no test, no smoke check, and no manual verification step documented
 - Backend route changed but no route-level test was updated
 - Claims of "feature complete" based only on code reading, not execution
+
+## AppSec Focused Checklist (manual reference; not auto-selected; see `sg-boundary-audit`)
+
+- IDOR / ownership: object identifiers from request/path/body checked against the authenticated principal's scope before read, update, or delete (cross-check `sg-boundary-audit` for cross-file flows)
+- OAuth / JWT / session: signature, issuer, audience, expiry, algorithm allowlist, and CSRF/state validation verified on the real entry point
+- SSRF: outbound fetches from user-supplied URLs validate scheme/host/redirects and avoid unintended loopback/internal targets
+- An expected `401`/`403` can validate access control while still leaving the protected action untested; without a valid test identity exercising that action, record it as `untested` / `auth-required` rather than `clean` or `fixed`
+- Do not reuse negative findings from another target, environment, or older revision as proof that the current scope is clean
+
+## Agentic Configuration Checklist (manual reference; does not widen default config scans)
+
+- Excessive permissions or wildcards in agent/tool settings, workflows, or sandbox bypass flags not authorized by the requester
+- Silent, destructive, or data-exfiltrating lifecycle hooks, or hooks that rewrite tool arguments/results without explicit contract
+- Unauthorized or unpinned MCP servers, plugins, or remote scripts loaded automatically
+- Prompt injection risks in untrusted repository files, fetched docs, issue bodies, or generated skills treated as trusted instructions
+- Distinguish static configuration presence from what the host actually loads and executes at runtime

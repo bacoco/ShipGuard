@@ -127,6 +127,7 @@ Supports modifiers: `Enter`, `Tab`, `Escape`, `Control+a`, `Meta+k`, `ArrowDown`
 
 1. `agent-browser snapshot` → find file input (includes hidden inputs)
 2. `agent-browser upload <ref> <file_path>`
+3. When the scenario expects persistence, complete the intended submit/save step and wait for any asynchronous processing first, then verify after reload/reopen that the file landed at the intended target (folder/section and distinguishing identity if duplicates or homonyms share the same name/size; otherwise mark identity unverified). Do not reload before saving or interrupt a valid flow; an "uploaded" toast or cleared picker alone does not prove persistence.
 
 See `advanced-interactions.md` §5 for hidden input workarounds.
 

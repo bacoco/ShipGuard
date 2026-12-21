@@ -190,6 +190,8 @@ agent-browser upload @e5 /path/to/a.pdf /path/to/b.pdf
 
 Drag-and-drop upload (dropzone): dispatch a `DataTransfer` via eval — `mouse move/up` is not enough because HTML5 drop events require a complete DataTransfer.
 
+**Persistence check after upload:** When the flow requires saving, complete the intended submit/save action and wait for processing before reloading or reopening the view (never reload before submission). Confirm the file is still present at the intended section/folder; when homonyms share the same name and size, verify a distinguishing property (content or id) or mark identity as unverified rather than claiming `PASS`.
+
 ---
 
 ## 6. Download verification

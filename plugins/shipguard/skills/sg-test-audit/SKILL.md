@@ -35,6 +35,8 @@ Review the exact diff intended for the push. Start with added or changed tests, 
 
 For the reported case and an ordinary valid case, identify the essential authorized action and verify its observable result through the normal entry point. Ask whether the test would fail if the action never happened. Flag tests that pass because the rule skips the action, narrows away valid inputs, or substitutes an easier result. Check that any justified restriction still allows valid cases to complete. Apply the [changed-test checks](../sg-code-audit/references/checklists.md#changed-tests-checklist-test-files-in-scope-any-language) to every added or changed test. Report missing proof and unresolved findings before the push. Reuse evidence for the same diff and cases.
 
+When a green test is suspected of missing a concrete boundary invariant (e.g. `>` vs `>=`), and an isolated authorized run is possible, verify it on a disposable copy by running the same suite before and after that single targeted fault. Confirm that the intended assertion fails for the expected reason; treat a timeout, compile error, or runner crash as inconclusive rather than a detected bug, verify that an unchanged green result actually changed the expected outcome before calling it a test gap, and do not reuse a prior result after tests or commands changed.
+
 ## Fix the scope and preserve the repository
 
 - Identify the target, revision, date, available history and relevant working-tree differences. Use a repository reference supplied or independently verified. Separate committed, historical and locally modified behavior. Preserve unrelated work. Open a fresh temporary directory **outside** the target repository for the report and any working files.
