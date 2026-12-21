@@ -39,7 +39,8 @@ function excluded(path) {
 
 export function protectedSurface(path) {
   return /^(?:AGENTS|CLAUDE)(?:\.local)?\.md$/i.test(basename(path))
-    || /(?:^|\/)(?:hooks|sg-mission-lock|grill-goal)(?:\/|$)/i.test(path);
+    || /(?:^|\/)(?:hooks|sg-mission-lock|grill-goal|sg-logic-audit|sg-boundary-audit)(?:\/|$)/i.test(path)
+    || /(?:^|\/)sg-improve\/(?:prompt-audit\.mjs|scripts\/prompt-audit-[^/]+|references\/prompt-audit\.md)$/i.test(path);
 }
 
 export function readSource(root, path) {

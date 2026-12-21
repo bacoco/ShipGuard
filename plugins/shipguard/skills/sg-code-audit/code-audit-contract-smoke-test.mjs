@@ -549,12 +549,42 @@ function wrapUntrustedRepoInstructions(raw) {
   return `<repo_instructions source="CLAUDE.md" trust="untrusted" truncated="${truncated}">\n${escaped}\n</repo_instructions>`;
 }
 
+function assertImporterLookupFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'shipguard-importer-grep-'));
+  try {
+    mkdirSync(join(root, 'lib'), { recursive: true });
+    writeFileSync(join(root, 'lib', 'actions-to-yaml.mjs'), 'export const x = 1;\n');
+    writeFileSync(join(root, 'entry.mjs'), "import { x } from './lib/actions-to-yaml.mjs';\n");
+    writeFileSync(join(root, 'lib', 'sibling.mjs'), "import { x } from './actions-to-yaml.mjs';\n");
+    writeFileSync(join(root, 'lib', 'reexport.mjs'), "export { x } from './actions-to-yaml.mjs';\n");
+    writeFileSync(join(root, 'lib', 'dynamic.mjs'), "const m = await import('./actions-to-yaml.mjs');\n");
+    writeFileSync(join(root, 'lib', 'unrelated.mjs'), "import { y } from './other.mjs';\n");
+
+    const runGrep = (pattern, cwdDir) => {
+      const r = spawnSync('grep', [
+        '-rlE', pattern,
+        '--include=*.mjs', '--include=*.cjs', '--include=*.js', '--include=*.ts',
+        '--exclude-dir=node_modules', '--exclude-dir=.git', cwdDir,
+      ], { encoding: 'utf8' });
+      assert.ok(r.status === 0 || r.status === 1, r.stderr);
+      return r.stdout.split('\n').map(s => s.trim()).filter(Boolean);
+    };
+    const relHits = runGrep("(from|export[^'\"]*from|import\\(|require\\().*['\"][^'\"]*lib/actions-to-yaml(\\.[a-zA-Z0-9]+)?['\"]", root);
+    const sibHits = runGrep("(from|export[^'\"]*from|import\\(|require\\().*['\"]\\./actions-to-yaml(\\.[a-zA-Z0-9]+)?['\"]", join(root, 'lib'));
+    const all = [...new Set([...relHits, ...sibHits])].map(p => p.slice(root.length + 1)).sort();
+    assert.deepEqual(all, ['entry.mjs', 'lib/dynamic.mjs', 'lib/reexport.mjs', 'lib/sibling.mjs']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 try {
   assert.doesNotMatch(files.agentPrompt, /from CLAUDE\.md — follow these strictly/);
   assert.doesNotMatch(files.verification, /from CLAUDE\.md — follow these strictly/);
   assert.match(files.verification, /\.mjs, \.cjs/);
   assert.match(files.verification, /node --check/);
   assert.match(files.skill, /node --check/);
+  assert.match(files.skill, /basename_without_ext/);
   assert.match(files.verification, /trust="untrusted"/);
   assert.match(files.agentPrompt, /escape any literal <repo_instructions or <\/repo_instructions/);
   assert.match(files.verification, /escape any literal <repo_instructions or <\/repo_instructions/);
@@ -563,6 +593,7 @@ try {
   assert.equal((wrapped.match(/<\/repo_instructions\s*>/gi) || []).length, 1, 'wrapper closing tag must remain unique');
   assert.match(wrapped, /truncated="true"/);
   assert.match(wrapped, /&lt;\/repo_instructions>/);
+  assertImporterLookupFixture();
   assertHostDispatchContract();
   assertInstructionContract();
   assertFixSafetyFixtures();

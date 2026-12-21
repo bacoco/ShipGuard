@@ -1220,6 +1220,7 @@ function resolveStepTarget(step, ctx, runBrowser, interactive = true) {
     return { ok: true, ref };
   }
   if (step.target == null) return { ok: false, kind: 'declaration', reason: 'step requires a non-empty target or selector' };
+  if (typeof step.target !== 'string') return { ok: false, kind: 'declaration', reason: 'target must be a non-empty string' };
   const targetText = interpolate(step.target, ctx);
   if (!targetText.trim()) return { ok: false, kind: 'declaration', reason: 'target must resolve to a non-empty value' };
   const snap = runBrowser(['snapshot', ...(interactive ? ['-i'] : [])]);
@@ -1324,12 +1325,14 @@ async function runStep(step, ctx) {
       const expected = interpolate(step.expected ?? step.text ?? step.value ?? '', ctx);
       if (!expected.trim()) return { ok: false, kind: 'declaration', reason: 'expected must resolve to non-empty text' };
       let snap;
+      let readOp = 'snapshot';
       if (step.target != null || step.selector != null) {
         const target = resolveStepTarget(step, ctx, runBrowser, false);
         if (!target.ok) return target;
+        readOp = 'get text';
         snap = runBrowser(['get', 'text', target.ref]);
       } else snap = runBrowser(['snapshot']);
-      if (!snap.ok) return { ok: false, kind: 'tool', reason: `snapshot failed: ${snap.stderr || snap.stdout}`.trim() };
+      if (!snap.ok) return { ok: false, kind: 'tool', reason: `${readOp} failed: ${snap.stderr || snap.stdout}`.trim() };
       return snap.stdout.toLowerCase().includes(expected.toLowerCase())
         ? { ok: true } : { ok: false, reason: `text not found on page: "${expected}"` };
     }

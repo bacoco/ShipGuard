@@ -84,7 +84,7 @@ Map each to an `impacted_backend` entry — an **object** `{endpoint, reason, se
 
 For each unit:
 1. **Read the relevant code paths** — the changed function plus what it calls/returns into, enough to trace the effect of the change (follow imports as needed; `--depth=deep` follows callers one level further).
-2. **Pick `--samples` representative inputs** (default 3): one nominal, one boundary, one empty/edge. Prefer real repo fixtures (`data-sample/`, `test/fixtures/`), then OpenAPI examples / type hints. Use the **same** seeded inputs for before and after.
+2. **Pick `--samples` representative inputs** (default 3): one nominal, one boundary, one empty/edge. Prefer real repo fixtures (`data-sample/`, `test/fixtures/`), then OpenAPI examples / type hints. Use the **same** seeded inputs for before and after. When changed code touches shared mutable state or multi-step workflows, consider concurrent edit from a stale view, reload during input, double-click/retry, and role handoff.
 
 This is the modest "sampling" sense — a few cases so you don't only see the happy path. Not exhaustive.
 

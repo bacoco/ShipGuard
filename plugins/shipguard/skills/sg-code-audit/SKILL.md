@@ -166,10 +166,12 @@ Parse the user's input into working values: **mode**, **focus**, **fix_mode**, *
    c. Filter out binary files (images, fonts, compiled assets). Keep only AUDITABLE extensions (shared list above) plus infra files (`*.yaml`, `*.yml`, `Dockerfile*`).
    d. For each changed source file, find direct importers (1 level):
       ```bash
-      grep -rl "from.*['\"].*{relative_path_without_ext}" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --include="*.mjs" --include="*.cjs" --include="*.py" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=venv --exclude-dir=.venv --exclude-dir=dist --exclude-dir=build .
-      grep -rl "require(.*{relative_path_without_ext}" --include="*.js" --include="*.mjs" --include="*.cjs" --include="*.ts" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=venv --exclude-dir=.venv --exclude-dir=dist --exclude-dir=build .
+      # Repository-wide path-qualified imports (from, export ... from, dynamic import(), require())
+      grep -rlE "(from|export[^'\"]*from|import\(|require\().*['\"][^'\"]*{relative_path_without_ext}(\.[a-zA-Z0-9]+)?['\"]" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --include="*.mjs" --include="*.cjs" --include="*.py" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=venv --exclude-dir=.venv --exclude-dir=dist --exclude-dir=build .
+      # Sibling relative imports inside the changed file's own directory (e.g. ./actions-to-yaml.mjs)
+      grep -rlE "(from|export[^'\"]*from|import\(|require\().*['\"]\./{basename_without_ext}(\.[a-zA-Z0-9]+)?['\"]" --include="*.ts" --include="*.tsx" --include="*.js" --include="*.jsx" --include="*.mjs" --include="*.cjs" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=venv --exclude-dir=.venv --exclude-dir=dist --exclude-dir=build "{parent_dir}"
       ```
-      Use the relative path (e.g. `hooks/use-dossier`), not just the filename stem, to reduce false matches. Deduplicate results.
+      Use `{relative_path_without_ext}` (e.g. `lib/actions-to-yaml` or `hooks/use-dossier`) for the repo-wide pass **and** `./{basename_without_ext}` inside `{parent_dir}` for sibling imports. Deduplicate results.
    e. Combine: `scope_files = diff_files + importer_files` (deduplicated).
    f. If `importer_files` count > 3x `diff_files` count, warn: `{N} files modified. Import expansion found {M} importers (noisy). Run on modified files only, or include importers?` If the user picks "modified only" → `scope_files = diff_files`.
    g. Print: `{diff_count} files modified + {importer_count} importers = {total} files to audit`

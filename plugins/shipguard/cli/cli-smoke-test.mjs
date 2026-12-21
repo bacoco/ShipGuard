@@ -384,6 +384,18 @@ for (const [label, bytes] of Object.entries(validExtraJpegs)) {
 }
 const driOff = findMarker(jpeg, 0xdd);
 assert(driOff !== -1, 'sequential fixture includes DRI');
+const findSos = buf => {
+  let off = 2;
+  while (off + 4 <= buf.length) {
+    if (buf[off] !== 0xff) return -1;
+    const m = buf[off + 1];
+    if (m === 0xda) return off;
+    off += 2 + buf.readUInt16BE(off + 2);
+  }
+  return -1;
+};
+const pSos = findSos(progressiveJpeg);
+assert(pSos !== -1, 'progressive fixture includes SOS');
 const badExtraJpegs = {
   'JPEG RST wrong order': makeJpeg(Buffer.from([0x01, 0xff, 0xd1, 0x01])),
   'JPEG RST empty interval': makeJpeg(Buffer.from([0xff, 0xd0, 0x01])),
@@ -403,6 +415,33 @@ const badExtraJpegs = {
   'JPEG missing DHT AC table': removeSegment(jpeg, 0xc4, p => p[0] === 0x10),
   'JPEG partial component coverage': Buffer.concat([jpeg.subarray(0, sos), Buffer.from([0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x01]), jpegTail]),
   'JPEG duplicate sequential scan': Buffer.concat([jpeg.subarray(0, -2), jpeg.subarray(sos, -2), jpegTail]),
+  'JPEG DRI wrong length': Buffer.concat([
+    jpeg.subarray(0, driOff),
+    Buffer.from([0xff, 0xdd, 0x00, 0x03, 0x01]),
+    jpeg.subarray(driOff + 6),
+  ]),
+  'JPEG progressive Ss > Se': (() => {
+    const out = Buffer.from(progressiveJpeg);
+    const n = out[pSos + 4];
+    out[pSos + 5 + n * 2] = 0x10;
+    out[pSos + 6 + n * 2] = 0x05;
+    return out;
+  })(),
+  'JPEG progressive Ss=0 Se!=0': (() => {
+    const out = Buffer.from(progressiveJpeg);
+    const n = out[pSos + 4];
+    out[pSos + 5 + n * 2] = 0x00;
+    out[pSos + 6 + n * 2] = 0x3f;
+    return out;
+  })(),
+  'JPEG progressive Ah != Al + 1': (() => {
+    const out = Buffer.from(progressiveJpeg);
+    const n = out[pSos + 4];
+    out[pSos + 5 + n * 2] = 0x00;
+    out[pSos + 6 + n * 2] = 0x00;
+    out[pSos + 7 + n * 2] = 0x31; // ah=3, al=1 (gap > 1)
+    return out;
+  })(),
 };
 for (const [label, bytes] of Object.entries(badExtraJpegs)) {
   const f = join(shotDir, `${label}.png`);

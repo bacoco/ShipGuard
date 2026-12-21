@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,6 +65,15 @@ try {
     const flag = { ...f, action: "flag" }; delete flag.replacement;
     const r = review(proposal(input, flag));
     assert.equal(r.status, "reviewed-no-patch"); assert.equal(r.proposed_diff, "");
+    // Verifier and audit-rule surfaces must also remain flag-only.
+    mkdirSync(join(root, "sg-improve", "scripts"), { recursive: true });
+    writeFileSync(join(root, "sg-improve", "scripts", "prompt-audit-review.mjs"), "export const v = 1;\n");
+    const selfReq = { ...request, files: ["sg-improve/scripts/prompt-audit-review.mjs", "evidence.md"] };
+    const selfInv = inventory(selfReq).receipt;
+    assert.equal(selfInv.files.find(x => x.path === "sg-improve/scripts/prompt-audit-review.mjs")?.protected, true);
+    const selfEdit = { ...finding, path: "sg-improve/scripts/prompt-audit-review.mjs", start: 1, end: 1, excerpt: "export const v = 1;" };
+    assert.equal(review(proposal(selfReq, selfEdit)).status, "partial");
+    rmSync(join(root, "sg-improve"), { recursive: true, force: true });
   });
   check("sensitive and missing sources remain unavailable", () => {
     const r = inventory({ ...request, files: [".env", "absent.md"] }).receipt;
