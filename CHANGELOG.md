@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.19.1 — 2026-12-22
+
+Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
+covering `v2.19.0..024c0a12d827ab557226698cedca914e190d5703`.
+
+### Changes
+
+- Make the README conform to the documentation rule (`024c0a1`)
+- Pin release inputs to pdd-analyzers 0.13.2 (`84eaba4`)
+- Treat a compared "__doc__" string as a value (#297) (`da7c225`)
+
 ## 2.19.0 — 2026-12-22
 
 Changes since [2.18.7](https://github.com/bacoco/ShipGuard/releases/tag/v2.18.7),
