@@ -1402,6 +1402,34 @@ try {
   const nestedWithheld = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, nestedData], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(nestedText), reason: 'decision_log' }] });
   assert.ok(nestedWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_code' && m.path === journalPath));
   writeFileSync(resolve(repoDir, journalPath), journalText);
+  const quotedDecision = { id: 'queue-mode', title: 'Queue mode', options: [{ title: 'Hold', chosen: true, reason: 'Avoid the "delayed" state in the queue.' }, { title: 'Go', chosen: false, reason: 'Moves the work sooner.' }] };
+  const variants = [
+    ['docs/decisions/choice.json', `${JSON.stringify({ id: summary.id, chosen: 'Keep' })}\n`],
+    ['res/choice.json', `${JSON.stringify({ choice: 'Keep' })}\n`],
+    ['res/choice.json', `${JSON.stringify({ Keep: 'yes', Drop: 'no' })}\n`],
+    ['res/mode.json', `${JSON.stringify({ 'queue-mode': 'Hold' })}\n`],
+    ['res/choice.yaml', 'selected_option: Keep\n'],
+    ['res/message.json', `${JSON.stringify({ message: `Chosen Hold because ${quotedDecision.options[0].reason}` })}\n`],
+    ['res/message.txt', "Chosen Hold because Avoid the 'delayed' state in the queue.\n"],
+    ['res/message.js', 'export const m = "Avoid the \\"delayed\\" state in the queue.";\n'],
+    ['res/message.html', '<p>Avoid the &quot;delayed&quot; state in the queue.</p>\n'],
+  ];
+  for (const [variantPath, variantText] of variants) {
+    mkdirSync(resolve(repoDir, variantPath, '..'), { recursive: true });
+    writeFileSync(resolve(repoDir, variantPath), variantText);
+    const variant = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: variantPath, content: variantText }] });
+    assert.ok(variant.code_entry_mismatches.some((m) => m.kind === 'decision_copy_exposed' && m.path === variantPath), variantText);
+    assert.ok(buildAgentInputBundle(variant, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input'), variantText);
+    unlinkSync(resolve(repoDir, variantPath));
+  }
+  const reader = "import { readFileSync } from 'node:fs';\nconsole.log(JSON.parse(readFileSync('docs/decisions/fixture-choice/0001.json', 'utf8')).content.constraints[0]);\n";
+  writeFileSync(resolve(repoDir, 'reader.mjs'), reader);
+  const consumed = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, new_code_entries: [...metaBase.new_code_entries, { path: 'reader.mjs', content: reader }] });
+  assert.ok(consumed.code_entry_mismatches.some((m) => m.kind === 'withheld_file_consumed' && m.path === journalPath));
+  assert.ok(evaluateReviewState(makeValidState(consumed)).errors.some((e) => e.code === 'withheld_file_read_by_code' && e.field === journalPath));
+  assert.ok(buildAgentInputBundle(consumed, { target: 'agent-b-reconcile', seal: makeSeal(consumed) }).errors.some((e) => e.code === 'reconcile_blocked_withheld_file_consumed'));
+  assert.ok(buildAgentInputBundle(consumed, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'blind_blocked_withheld_file_consumed' && e.field === journalPath));
+  unlinkSync(resolve(repoDir, 'reader.mjs'));
   const optionLike = '{"buttons": [{"label": "Save", "enabled": true}]}\n';
   writeFileSync(resolve(repoDir, copyPath), optionLike);
   const optionLikeSnap = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: copyPath, content: optionLike }] });

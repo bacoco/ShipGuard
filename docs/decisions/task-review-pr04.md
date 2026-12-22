@@ -281,3 +281,48 @@ Goal set by the requester: B does not receive the author's choice before its ana
   - A data object that happens to name a declared option title next to a boolean is refused; it must be renamed or reviewed openly.
   - A program can still read a withheld journal at run time.
   - `real_approval` checks declared records, not who wrote them.
+
+### 19. Corrections from review B of `36129350`
+
+Goal set by the requester: B does not receive the author's choice before its analysis. Reason about the structured data that is delivered and consumed, not only about its serialized text. Keep originals whole, and refuse any mix before delivery. Replayed on two throwaway merges with #293 `5d17daa2` (real gate 0.9.0, rule pinned, Node 22.14.0): `9d47ed9d` for `36129350`, and `e2988a6e` for this commit. The journal is #10's `0001.json`; the other content is fictional. The same cases are in `task-review-smoke-test.mjs`.
+
+| Case | `36129350` | Now |
+|---|---|---|
+| Journal withheld and declared whole; resource `{id, chosen: "<chosen title>"}` (B) | blind bundle exit 0; approved, `real_approval: true` | blind bundle refused, verdict blocked: `decision_copy_in_blind_input` |
+| Reason `Avoid the "delayed" state in the queue.`; JSON resource whose message joins "Chosen", the title, "because" and that reason (B) | blind bundle exit 0; approved | refused |
+| Same reason with single quotes, as `\"` in JavaScript, or as `&quot;` in HTML | delivered | refused |
+| `{"choice": "Keep"}`, `{"Keep": "yes", "Drop": "no"}`, `{"<decision id>": "<title>"}`, `selected_option: Keep` | delivered | refused |
+| Conforming journal with `constraints[0] = "9"`, read by `app.js` through its path; `app.js` prints 9 (B, limit of decision 18) | blind bundle exit 0; approved | blind bundle refused (`blind_blocked_withheld_file_consumed`); verdict blocked (`withheld_file_read_by_code`) |
+| `max` inside an option, also read by `run.sh` | blind bundle exit 0; verdict blocked | blind bundle refused; verdict blocked |
+| Real journal, raw or summarized; JSON data; clean change; `{"buttons": [{"label": "Save", "enabled": true}]}` | approved | unchanged |
+
+- **Decoded comparison.** Choice: every text B would receive is compared in several views:
+  - the raw text;
+  - the text with escapes resolved (backslash, `\u`, `\x`, and HTML entities);
+  - when it is JSON, every decoded string and key.
+
+  In each view, every kind of quotation mark becomes `"` and whitespace is collapsed, then reasons are searched as substrings. Rejected alternative: comparing whole decoded values only, which missed a reason inside a sentence.
+- **Explicit choice.** Choice: a delivered entry states a choice when it contains any of these:
+  - a declared option title under a key that names a choice (`chosen`, `choice`, `selected`, `decision`, `option`, `picked`, `retained`, `adopted`, `winner`, `preferred`);
+  - a title beside the decision id, either as a key or as a value;
+  - a title next to a boolean;
+  - a title used as a key whose value is a boolean, `0`/`1`, or a yes/no word;
+  - in text, `<choice word>: <title>` on one line.
+
+  Rejected alternative: refusing every mention of a title, which would refuse data whose labels coincide with option titles.
+- **Consumed journal.** Choice: when delivered code or parameters name a withheld file's path, or its decision folder, the file is consumed by the program and cannot be hidden from B. The blind bundle, the verdict and reconciliation are refused. The originals stay unchanged: the author must stop reading the journal from code, or show the file.
+- **Tests and mutations.** In a throwaway copy, each of these 9 changes makes `task-review-smoke-test.mjs` fail:
+  - removing decoding;
+  - removing quote folding;
+  - removing entity decoding;
+  - removing choice statements in text;
+  - removing the decision-id reference;
+  - removing choice keys;
+  - removing yes/no markers;
+  - removing the consumption check;
+  - removing the blind-bundle refusal for withheld files.
+- **Limits.**
+  - A paraphrase, a translated reason, or a choice stated in prose without a choice word is not detected.
+  - A program that builds the journal path at run time is not seen as reading it.
+  - A label that equals an option title under a choice key is refused.
+  - `real_approval` checks declared records, not who wrote them.

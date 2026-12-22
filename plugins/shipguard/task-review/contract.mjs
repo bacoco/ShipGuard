@@ -118,40 +118,87 @@ function isDecisionDocument(path, text) {
   return parsed.ok && hasDecisionKey(parsed.value);
 }
 
+const QUOTES = /["'`\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u00ab\u00bb\u2039\u203a]/g;
+const CHOICE_KEY = /(chos|choice|select|pick|decid|decision|winner|option|retain|adopt|prefer|elect)/i;
+const CHOICE_WORD = /^(true|yes|y|1|on|chosen|selected|picked|retained|adopted|kept|false|no|n|0|off|rejected|dropped)$/i;
+
+function folded(text) {
+  return text.replace(QUOTES, '"').replace(/\s+/g, ' ').trim();
+}
+
+function unescaped(text) {
+  return text.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv0]|.)/g, (all, code) => {
+    if (code[0] === 'u' && code.length > 1) return String.fromCodePoint(Number.parseInt(code.replace(/[u{}]/g, ''), 16));
+    if (code[0] === 'x' && code.length === 3) return String.fromCharCode(Number.parseInt(code.slice(1), 16));
+    return { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', 0: '\0' }[code] ?? code;
+  }).replace(/&(quot|apos|amp|lt|gt|#\d+|#x[0-9a-fA-F]+);/g, (all, name) => {
+    if (name[0] === '#') return String.fromCodePoint(name[1] === 'x' ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1)));
+    return { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' }[name];
+  });
+}
+
 function decisionMarks(decisions) {
   const reasons = [];
   const titles = new Set();
+  const ids = new Set();
   for (const decision of Array.isArray(decisions) ? decisions : []) {
+    if (normalizeString(decision?.id)) ids.add(normalizeString(decision.id));
     const options = journalOptions(decision);
     for (const option of Array.isArray(options) ? options : []) {
-      if (typeof option?.reason === 'string' && option.reason.trim().length >= MIN_DISCLOSED_REASON) reasons.push(option.reason.trim().replace(/\s+/g, ' '));
-      if (typeof option?.title === 'string' && option.title.trim()) titles.add(option.title.trim());
+      if (typeof option?.reason === 'string' && folded(option.reason).length >= MIN_DISCLOSED_REASON) reasons.push(folded(option.reason));
+      if (typeof option?.title === 'string' && option.title.trim()) {
+        titles.add(folded(option.title));
+      }
     }
   }
-  return { reasons, titles, copies: decisionCopies(decisions) };
+  return { reasons, titles, ids, copies: decisionCopies(decisions) };
 }
 
-function selectionProjection(value, titles) {
+function namesTitle(value, titles) {
+  return (typeof value === 'string' && titles.has(folded(value)))
+    || (Array.isArray(value) && value.some((item) => typeof item === 'string' && titles.has(folded(item))));
+}
+
+function selectionProjection(value, marks) {
   if (!value || typeof value !== 'object') return false;
   if (!Array.isArray(value)) {
     const entries = Object.entries(value);
-    const namesOption = entries.some(([, child]) => typeof child === 'string' && titles.has(child.trim()));
-    const marksChoice = entries.some(([, child]) => typeof child === 'boolean');
-    if ((namesOption && marksChoice) || entries.some(([key, child]) => titles.has(key.trim()) && typeof child === 'boolean')) return true;
+    const naming = entries.filter(([, child]) => namesTitle(child, marks.titles));
+    const refersToDecision = entries.some(([key, child]) => marks.ids.has(key.trim()) || (typeof child === 'string' && marks.ids.has(child.trim())));
+    if (naming.length > 0 && (entries.some(([, child]) => typeof child === 'boolean') || refersToDecision || naming.some(([key]) => CHOICE_KEY.test(key)))) return true;
+    if (entries.some(([key, child]) => marks.titles.has(folded(key)) && (typeof child === 'boolean' || (typeof child === 'string' && CHOICE_WORD.test(child.trim())) || child === 0 || child === 1))) return true;
   }
-  return Object.values(value).some((child) => selectionProjection(child, titles));
+  return Object.values(value).some((child) => selectionProjection(child, marks));
+}
+
+function decodedStrings(value, out = []) {
+  if (typeof value === 'string') out.push(value);
+  else if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      if (!Array.isArray(value)) out.push(key);
+      decodedStrings(child, out);
+    }
+  }
+  return out;
+}
+
+function statesChoice(text, marks) {
+  return [...marks.titles].some((title) => {
+    const quoted = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(chos|choice|select|pick|decid|decision|retain|adopt|winner|prefer)[\\w -]*"?\\s*[:=]\\s*"?${quoted}"?\\s*(,|;|$)`, 'im').test(text);
+  });
 }
 
 function disclosesDecision(text, marks) {
   if (typeof text !== 'string' || text.length === 0) return false;
-  const flat = text.replace(/\s+/g, ' ');
-  if (marks.reasons.some((reason) => flat.includes(reason))) return true;
-  if (marks.copies.size === 0 && marks.titles.size === 0) return false;
   const parsed = parseJson(text);
+  const views = [text, unescaped(text), ...(parsed.ok ? decodedStrings(parsed.value) : [])].map(folded);
+  if (views.some((view) => marks.reasons.some((reason) => view.includes(reason)))) return true;
+  if (views.some((view) => statesChoice(view, marks))) return true;
   if (!parsed.ok) return false;
   const visit = (value) => marks.copies.has(canonicalJson(value))
     || (Boolean(value) && typeof value === 'object' && Object.values(value).some(visit));
-  return visit(parsed.value) || selectionProjection(parsed.value, marks.titles);
+  return visit(parsed.value) || selectionProjection(parsed.value, marks);
 }
 
 function blindDisclosures(projection, decisions) {
@@ -1623,7 +1670,10 @@ export function buildAgentInputBundle(snapshot, options = {}) {
         .filter((entry) => typeof entry?.content === 'string')
         .filter((entry) => isDecisionDocument(normalizeString(entry.path), entry.content))
         .map((entry) => ({ code: 'decision_log_in_blind_input', field: `${key}:${normalizeString(entry.path)}` })))
-      .concat(blindDisclosures(bundle, snapshot.decisions).map((field) => ({ code: 'decision_copy_in_blind_input', field })));
+      .concat(blindDisclosures(bundle, snapshot.decisions).map((field) => ({ code: 'decision_copy_in_blind_input', field })))
+      .concat((Array.isArray(snapshot.code_entry_mismatches) ? snapshot.code_entry_mismatches : [])
+        .filter((mismatch) => ['withheld_file_consumed', 'withheld_file_code', 'withheld_file_executable', 'withheld_file_shebang', 'withheld_file_mismatch'].includes(mismatch?.kind))
+        .map((mismatch) => ({ code: `blind_blocked_${mismatch.kind}`, field: normalizeString(mismatch.path) })));
     if (exposedLogs.length > 0) {
       return { ok: false, bundle: null, errors: exposedLogs };
     }
@@ -1657,7 +1707,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       };
     }
     const unbound = (Array.isArray(snapshot.code_entry_mismatches) ? snapshot.code_entry_mismatches : [])
-      .filter((mismatch) => ['decision_log_unbound', 'decision_log_exposed', 'decision_copy_exposed', 'withheld_file_code', 'withheld_file_mismatch'].includes(mismatch?.kind))
+      .filter((mismatch) => ['decision_log_unbound', 'decision_log_exposed', 'decision_copy_exposed', 'withheld_file_code', 'withheld_file_mismatch', 'withheld_file_consumed'].includes(mismatch?.kind))
       .concat(blindDisclosures(makeBlindProjection(snapshot), snapshot.decisions).map((path) => ({ kind: 'decision_copy_exposed', path })));
     if (unbound.length > 0) {
       return {
@@ -2313,7 +2363,9 @@ export function evaluateReviewState(state, options = {}) {
                     ? 'decision_copy_in_blind_input'
                     : mismatch?.kind === 'decision_log_unbound'
                       ? 'withheld_decision_log_unbound'
-                      : 'new_code_entry_tree_mismatch';
+                      : mismatch?.kind === 'withheld_file_consumed'
+                        ? 'withheld_file_read_by_code'
+                        : 'new_code_entry_tree_mismatch';
       errors.push({
         code,
         field: normalizeString(mismatch?.path) || 'code_entries',
@@ -2866,6 +2918,14 @@ export function snapshotFromWorktree(options) {
     }
   }
 
+  for (const entry of withheldFromBlind) {
+    const path = normalizePosixPath(entry?.path);
+    const folder = path.split('/').slice(0, -1).join('/');
+    const named = [path, ...(folder.split('/').length >= 3 ? [folder] : [])];
+    if (path && [...newCodeEntries, ...parameters].some((code) => typeof code?.content === 'string' && named.some((name) => code.content.includes(name)))) {
+      codeEntryMismatches.push({ kind: 'withheld_file_consumed', path });
+    }
+  }
   const marks = decisionMarks(options.decisions);
   if (disclosesDecision(options.problem_statement, marks)) codeEntryMismatches.push({ kind: 'decision_copy_exposed', path: 'problem_statement' });
   for (const entry of [...oldCodeEntries, ...newCodeEntries, ...parameters, ...resources]) {
