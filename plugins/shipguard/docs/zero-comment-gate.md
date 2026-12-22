@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.13.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.13.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -17,6 +17,7 @@ In a source checkout, before `node scripts/run-smoke-suite.mjs`:
 
 ```bash
 npm ci --prefix plugins/shipguard/analyzers/pdd-analyzers
+node plugins/shipguard/analyzers/pdd-analyzers/install-python.mjs
 ```
 
 For an installed plugin, the plugin cache is never written to. Copy
@@ -25,10 +26,17 @@ cache, without `node_modules`. Install it there and point the gate and the hook 
 
 ```bash
 npm ci --prefix /stable/path/pdd-analyzers
+node /stable/path/pdd-analyzers/install-python.mjs
 export SHIPGUARD_ANALYZERS=/stable/path/pdd-analyzers
 ```
 
-`npm ci` installs exactly the version and integrity recorded in `package-lock.json`. A missing
+`npm ci` installs exactly the version and integrity recorded in `package-lock.json`.
+`install-python.mjs` downloads the PyYAML source archive named in `python-dependencies.json`,
+refuses it unless its sha256 matches, and extracts only `lib/yaml` and its `LICENSE` into
+`python_modules/`; `--archive <file>` uses an archive already downloaded. The Python analyzer
+runs isolated (`python3 -I -B`): `PYTHONPATH`, the user site and the working directory are not
+read, so a `yaml` module elsewhere on the machine is never loaded. A release bundle already holds
+`python_modules/`. A missing
 dependency is reported as `unavailable` (exit 2) for the affected files, never as clean.
 
 ## Gate command

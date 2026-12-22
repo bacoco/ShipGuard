@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,10 @@ try { for (const name of ['typescript', 'markdown-it']) createRequire(entry).res
   console.error(`pdd-analyzers smoke: the pinned dependencies are not installed. Run: npm ci --prefix ${here}`);
   process.exit(1);
 }
+if (!existsSync(join(here, 'python_modules', 'yaml', '__init__.py'))) {
+  console.error(`pdd-analyzers smoke: the pinned PyYAML is not installed. Run: node ${join(here, 'install-python.mjs')}`);
+  process.exit(1);
+}
 const temp = mkdtempSync(join(tmpdir(), 'pdd-analyzers-smoke-'));
 let count = 0;
 const write = (name, text) => {
@@ -18,8 +22,8 @@ const write = (name, text) => {
   writeFileSync(path, text);
   return path;
 };
-const analyze = (paths, script = entry) => {
-  const run = spawnSync(process.execPath, [script, ...paths], { encoding: 'utf8' });
+const analyze = (paths, script = entry, env = process.env) => {
+  const run = spawnSync(process.execPath, [script, ...paths], { encoding: 'utf8', env });
   assert.ok(run.stdout, run.stderr);
   return { code: run.status, report: JSON.parse(run.stdout) };
 };
@@ -433,6 +437,12 @@ try {
     const { file } = { file: analyze([join(here, source)]).report.files[0] };
     assert.equal(file.status, 'clean', `${source} must carry no comment: ${JSON.stringify(file.findings)}`);
   }
+  const planted = join(temp, 'planted');
+  mkdirSync(join(planted, 'yaml'), { recursive: true });
+  writeFileSync(join(planted, 'yaml', '__init__.py'), 'raise SystemExit(9)\n');
+  writeFileSync(join(planted, 'ast.py'), 'raise SystemExit(9)\n');
+  const isolated = analyze([write('isolated.yaml', 'answer: 42\n'), write('isolated.py', 'answer = 42\n')], entry, { ...process.env, PYTHONPATH: planted, PYTHONUSERBASE: planted, HOME: planted });
+  assert.deepEqual(isolated.report.files.map(file => file.status), ['clean', 'clean'], 'a module planted outside the package is never loaded');
   console.log('pdd-analyzers smoke: passed (python, js/mjs/cjs/ts/tsx, shell, yaml, rust, sql, json, markdown documentation, parameters, concealment, uncovered formats)');
 } finally {
   rmSync(temp, { recursive: true, force: true });

@@ -58,7 +58,7 @@ function inspect(path) {
 
 function python(units) {
   if (!units.length) return [];
-  const run = spawnSync('python3', ['-E', join(here, 'python', 'analyze.py')], {
+  const run = spawnSync('python3', ['-I', '-B', join(here, 'python', 'analyze.py')], {
     input: JSON.stringify(units.map(({ language, text }) => ({ language, text }))),
     encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000,
   });
