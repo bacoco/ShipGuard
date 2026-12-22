@@ -1,0 +1,13 @@
+interface:
+  display_name: "ShipGuard Task Algorithm Review (Agent B)"
+  short_description: "Blind-first independent algorithm and decision review with sealed counter-analysis"
+  default_prompt: "Use $sg-task-algo-review to run a blind-first Agent B review and seal the counter-analysis before reading rationale."
+
+policy:
+  allow_implicit_invocation: false
+
+dependencies:
+  tools:
+    - type: "shell"
+      value: "node"
+      description: "Build blind/reconcile bundles, verify leaks, and seal analyses with plugins/shipguard/task-review/cli.mjs."

@@ -1,0 +1,371 @@
+{
+  "source": {
+    "repository": "bacoco/progressive-disclosure-documentation",
+    "commit": "3234689299dbe96993ba429aaaafeb1e22c01c06",
+    "path": "src/pdd/resources/decisions.json",
+    "sha256": "e17a9cabc31de4cf833958a90a8eed49ced0c8ba527554234d786f0a9b42534a"
+  },
+  "revision": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "id",
+      "version",
+      "recorded_at",
+      "base_commit",
+      "author",
+      "reason",
+      "content"
+    ],
+    "properties": {
+      "schema": {
+        "type": "string",
+        "enum": [
+          "pdd.decision.v1"
+        ]
+      },
+      "id": {
+        "$ref": "#/$defs/id"
+      },
+      "version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "recorded_at": {
+        "type": "string",
+        "maxLength": 40,
+        "pattern": "\\S"
+      },
+      "base_commit": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 64,
+        "pattern": "^[0-9a-f]+$"
+      },
+      "author": {
+        "$ref": "#/$defs/author"
+      },
+      "reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 8000
+      },
+      "content": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "title",
+          "problem",
+          "options",
+          "before",
+          "after_expected",
+          "consequences",
+          "constraints",
+          "supersedes",
+          "sources",
+          "tests",
+          "evidence",
+          "links"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/$defs/state"
+          },
+          "title": {
+            "$ref": "#/$defs/title"
+          },
+          "problem": {
+            "$ref": "#/$defs/problem"
+          },
+          "constraints": {
+            "$ref": "#/$defs/constraints"
+          },
+          "options": {
+            "$ref": "#/$defs/options"
+          },
+          "sole_constraint": {
+            "$ref": "#/$defs/sole_constraint"
+          },
+          "before": {
+            "$ref": "#/$defs/before"
+          },
+          "after_expected": {
+            "$ref": "#/$defs/after_expected"
+          },
+          "after_observed": {
+            "$ref": "#/$defs/after_observed"
+          },
+          "consequences": {
+            "$ref": "#/$defs/consequences"
+          },
+          "supersedes": {
+            "$ref": "#/$defs/supersedes"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "sha256"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "pattern": "\\S"
+                },
+                "sha256": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "maxItems": 100
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "sha256"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "pattern": "\\S"
+                },
+                "sha256": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "maxItems": 100
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "command",
+                "result",
+                "summary",
+                "premises_sha256"
+              ],
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "\\S"
+                },
+                "result": {
+                  "type": "string",
+                  "enum": [
+                    "passed",
+                    "failed",
+                    "not_run"
+                  ]
+                },
+                "summary": {
+                  "type": "string",
+                  "maxLength": 8000,
+                  "pattern": "\\S"
+                },
+                "premises_sha256": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "maxItems": 50,
+            "description": "Checks actually performed, or marked not_run."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "relation",
+                "target"
+              ],
+              "properties": {
+                "relation": {
+                  "type": "string",
+                  "enum": [
+                    "issue",
+                    "pull_request",
+                    "commit",
+                    "decision"
+                  ]
+                },
+                "target": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "pattern": "\\S"
+                }
+              }
+            },
+            "maxItems": 200
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Stable decision identifier in lowercase ASCII letters, digits and hyphens."
+    },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "human",
+            "ai"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "\\S"
+        }
+      },
+      "description": "Declared author of this entry. The journal does not authenticate it."
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Version read before this change. A newer stored version refuses the change."
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 8000,
+      "pattern": "\\S",
+      "description": "Why this change is needed."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "accepted",
+        "abandoned"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "\\S"
+    },
+    "problem": {
+      "type": "string",
+      "maxLength": 8000,
+      "pattern": "\\S",
+      "description": "Need or fault that requires a decision."
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 8000,
+        "pattern": "\\S"
+      },
+      "maxItems": 50
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "chosen",
+          "reason"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "\\S"
+          },
+          "chosen": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 8000,
+            "pattern": "\\S",
+            "description": "Why this option was chosen or rejected."
+          }
+        }
+      },
+      "maxItems": 50,
+      "description": "Every option considered. Titles must differ. An accepted decision has exactly one chosen option.",
+      "minItems": 1
+    },
+    "sole_constraint": {
+      "type": "string",
+      "maxLength": 8000,
+      "pattern": "\\S",
+      "description": "Required when there is only one option. Explains why no real alternative exists."
+    },
+    "before": {
+      "type": "string",
+      "maxLength": 8000,
+      "pattern": "\\S",
+      "description": "Observed state before the change."
+    },
+    "after_expected": {
+      "type": "string",
+      "maxLength": 8000,
+      "pattern": "\\S",
+      "description": "Expected state after the change."
+    },
+    "after_observed": {
+      "type": "string",
+      "maxLength": 8000,
+      "pattern": "\\S",
+      "description": "State actually observed after the change. Omit it when it was not observed."
+    },
+    "consequences": {
+      "type": "string",
+      "maxLength": 8000,
+      "pattern": "\\S"
+    },
+    "supersedes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z0-9][a-z0-9-]*$",
+        "description": "Stable decision identifier in lowercase ASCII letters, digits and hyphens."
+      },
+      "maxItems": 50,
+      "description": "Existing decisions replaced by this one once it is accepted."
+    }
+  }
+}
