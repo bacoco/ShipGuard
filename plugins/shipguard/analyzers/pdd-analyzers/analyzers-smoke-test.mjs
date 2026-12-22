@@ -269,6 +269,13 @@ try {
   violations('void.js', 'void "Documentation for this module";\nexport const a = 1;\n', ['inert-string@1:1']);
   violations('sum.js', '"Explains " + `things`;\nexport const a = 1;\n', ['inert-string@1:1']);
   clean('void-zero.js', 'void 0;\nexport const a = 1;\n');
+  violations('ternary.js', 'true ? "Documentation for this module" : "Another documentation";\nexport const a = 1;\n', ['inert-string@1:1']);
+  violations('ternary.py', '"Documentation here" if True else "Other text"\nx = 1\n', ['inert-string@1:1']);
+  violations('template-name.js', 'const x = 1;\n`total ${x} items`;\n', ['inert-string@2:1']);
+  assert.deepEqual(clean('interpolated-call.js', 'function pay(text) { console.log(text); }\n`${pay("Order accepted")}`;\n').inventory.map(item => [item.kind, item.line]), [['literal', 2]], 'a call inside an interpolation runs: the statement is not inert and its text stays inventoried');
+  assert.deepEqual(clean('interpolated-call.py', 'def pay(text):\n    print(text)\n\n\nf"{pay(\'Order accepted\')}"\n').inventory.map(item => [item.kind, item.line]), [['literal', 5]]);
+  assert.deepEqual(clean('ternary-call.js', 'function pay(text) { console.log(text); }\nready ? pay("Order accepted") : pay("Order refused");\n').inventory.length, 2);
+  clean('ternary-call.py', 'def pay(text):\n    print(text)\n\n\npay("Order accepted") if True else pay("Order refused")\n');
   clean('call.js', 'console.log("a b");\n');
   violations('cfg-attr.rs', '#[cfg_attr(all(), doc = "Notice")]\npub fn f() {}\n', ['doc-reinjection@1:1']);
   clean('derive.rs', '#[derive(Debug)]\npub struct S;\n');

@@ -73,8 +73,14 @@ def textual(node):
 
 
 def pure(node):
-    if isinstance(node, (ast.Constant, ast.JoinedStr)):
+    if isinstance(node, (ast.Constant, ast.Name)):
         return True
+    if isinstance(node, ast.JoinedStr):
+        return all(pure(part) for part in node.values)
+    if isinstance(node, ast.FormattedValue):
+        return pure(node.value) and (node.format_spec is None or pure(node.format_spec))
+    if isinstance(node, ast.IfExp):
+        return pure(node.test) and pure(node.body) and pure(node.orelse)
     if isinstance(node, ast.BinOp):
         return pure(node.left) and pure(node.right)
     if isinstance(node, ast.UnaryOp):
