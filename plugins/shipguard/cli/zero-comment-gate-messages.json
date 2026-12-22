@@ -1,0 +1,16 @@
+{
+  "needs-value": "{option} needs a value",
+  "unknown-option": "unknown option {option}",
+  "no-file": "no file to check",
+  "fingerprint-format": "the expected rule fingerprint must be 64 lowercase hexadecimal characters",
+  "rule-exit": "pdd rule exited with {status}",
+  "rule-text": "pdd rule did not print UTF-8 text ending with a line feed",
+  "rule-digest-missing": "pdd rule --sha256 did not complete",
+  "rule-digest-mismatch": "pdd rule --sha256 does not match the bytes printed by pdd rule",
+  "rule-expected": "the loaded rule differs from the expected fingerprint",
+  "analyzers-missing": "pdd-analyzers package not found",
+  "analyzers-foreign": "the directory does not hold the pdd-analyzers package",
+  "no-report": "no JSON report",
+  "report-schema": "the analyzer report does not follow {schema}",
+  "report-exit": "the analyzer exited with {status}, which contradicts its report"
+}

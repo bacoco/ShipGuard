@@ -1,0 +1,22 @@
+{
+  "header": "ShipGuard write gate: exit {exit}. Files were not modified by this check.",
+  "gate": "gate: {error}",
+  "rule": "rule: {status} ({reason})",
+  "analyzers": "analyzers: {status} ({reason})",
+  "file": "{path}: {status}",
+  "stale": ", changed during the check",
+  "reason": " ({reason})",
+  "finding": "  {line}:{column} {rule}",
+  "hidden": "  {count} more findings in the JSON report of zero-comment-gate.mjs",
+  "committed": "{path} as committed in {commit}",
+  "snapshot": "No pre-command snapshot for this shell command: its writes are not observed. Coverage is unknown, not verified.",
+  "truncated": "More than {limit} entries under {root}: writes beyond them are not observed. Coverage is unknown, not verified.",
+  "ignored": "{count} written files are ignored by Git and were not checked, for example {examples}. Coverage is unknown, not verified.",
+  "skipped": "{count} more written files were not checked. Coverage is unknown, not verified.",
+  "commits": "More than {limit} commits were created: the others were not checked. Coverage is unknown, not verified.",
+  "crash": "ShipGuard write gate could not run: {error}. Coverage is unknown, not verified.",
+  "incomplete": "the gate exited with {status} without a complete JSON report",
+  "versions": "{count} files were written by this shell command: only their final and committed versions are checked, intermediate versions are not observed. Coverage is unknown, not verified.",
+  "background": "This shell command runs in the background: its later writes are not observed. Coverage is unknown, not verified.",
+  "entries": "Entries were added, removed or renamed in {count} directories during this shell command, for example {example}: a file removed or moved out of the walked directory is not checked. Coverage is unknown, not verified."
+}

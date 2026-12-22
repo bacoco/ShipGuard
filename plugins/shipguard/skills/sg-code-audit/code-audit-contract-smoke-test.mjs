@@ -1,14 +1,3 @@
-#!/usr/bin/env node
-/**
- * Deterministic smoke fixtures for the sg-code-audit safety and evidence contract.
- *
- * The skill is an instruction artifact rather than a CLI implementation. This test therefore
- * checks both sides of its contract: required instructions remain present, and small executable
- * policy fixtures exercise the decisions those instructions require without launching agents.
- * Artifact retention also uses real temporary Git worktrees with modeled cleanup, not Agent.
- * Codex preflight/dispatch checks inspect instructions; they do not execute a native Codex run.
- */
-
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -93,7 +82,6 @@ function assertHostDispatchContract() {
   requireText('Codex adapter', files.adapter, [
     'host preflight', 'report-only', 'linked worktree', 'native completion', '--fix', '--model=auto',
   ]);
-  // Preserve Claude's existing launch/model contract rather than translating its parameters.
   const claude = files.skill.split('### Claude Code dispatch')[1]?.split('### Codex dispatch')[0];
   assert.ok(claude, 'Claude launch contract must remain explicit');
   requireText('Claude dispatch', claude, [
@@ -263,6 +251,37 @@ function assertInstructionContract() {
     'Changed Tests Checklist (test files in scope, any language)',
     'Protection undone mid-test',
     'Test that cannot fail',
+    'Code, Parameters, and Resources Separation (all languages)',
+    'Keep executable code, validated parameters, and operational resources distinct',
+    'Never require comments, license headers, docstrings, or shebang directives inside source code',
+    'Preserve full repository-wide audit coverage and all safety checks across every language. If a fragment\'s final role is unclear, preserve it, flag it, and do not recommend blind deletion.',
+    'designates the source file and function/symbol',
+    'confront the recorded contract and proof against the current `unsafe` block and its current callers',
+    'flag stale or undecidable proofs',
+    'transferred to the external record rather than deleted silently',
+    'without endorsing comments, license headers, or shebang directives in source code',
+    'when the repository applies a zero-comment source rule',
+  ]);
+  for (const forbidden of [
+    'A license block, comments, or helper prelude before strict mode is valid.',
+    '`unsafe` blocks without safety comment explaining invariants',
+    'flag them under the zero-comment rule when applicable',
+  ]) {
+    assert.ok(!files.checklists.includes(forbidden), `checklists.md must not contain: ${forbidden}`);
+  }
+  requireText('agent-prompt.md', files.agentPrompt, [
+    'do not require comments, headers, or shebangs in source code',
+    '## Code, Parameters, and Resources Separation (all languages)',
+    '{Code, Parameters, and Resources Separation section from references/checklists.md — always include for every zone and every round, regardless of detected languages or test files}',
+  ]);
+  requireText('SKILL.md', files.skill, [
+    'do not require shebangs in source code',
+    'always include the common `Code, Parameters, and Resources Separation (all languages)` section from `references/checklists.md` in every agent prompt regardless of detected languages, round, or presence of test files',
+    'and unconditionally the common `Code, Parameters, and Resources Separation (all languages)` section from `references/checklists.md`',
+  ]);
+  const testAuditSkill = readFileSync(join(skillDir, '..', 'sg-test-audit', 'SKILL.md'), 'utf8');
+  requireText('sg-test-audit/SKILL.md', testAuditSkill, [
+    'external decision logs (e.g. PDD)',
   ]);
   requireText('verification.md', files.verification, [
     'Negative-Evidence Gate (all severities',
@@ -439,7 +458,6 @@ function assertSevenAbsenceFixtures() {
 }
 
 function assertWorktreeArtifactTransport() {
-  // Real Git worktrees with a model of clean-worktree cleanup. This is NOT a native Agent test.
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'shipguard-artifact-transport-')));
   const main = join(root, 'main');
   const git = (cwd, ...args) => {
@@ -549,6 +567,28 @@ function wrapUntrustedRepoInstructions(raw) {
   return `<repo_instructions source="CLAUDE.md" trust="untrusted" truncated="${truncated}">\n${escaped}\n</repo_instructions>`;
 }
 
+function assertCommonDoctrinePromptInjection() {
+  const sectionMarker = '## Code, Parameters, and Resources Separation (all languages)';
+  const sectionBody = files.checklists.split(sectionMarker)[1]?.split('\n## ')[0]?.trim();
+  assert.ok(sectionBody, 'common separation section must exist in checklists.md');
+  const pythonNoTests = files.agentPrompt
+    .replace(/\{IF the zone contains test files\}[\s\S]*?\{END IF\}/g, '')
+    .replace('{detected_languages joined with ", "}', 'python')
+    .replace('{Activated language checklists from references/checklists.md — only the detected languages}', '## Python Checklist')
+    .replace('{Code, Parameters, and Resources Separation section from references/checklists.md — always include for every zone and every round, regardless of detected languages or test files}', sectionBody);
+  assert.equal(pythonNoTests.includes('## Changed Tests'), false);
+  for (const required of [
+    'Keep executable code, validated parameters, and operational resources distinct',
+    'Never require comments, license headers, docstrings, or shebang directives inside source code',
+    'Preserve full repository-wide audit coverage and all safety checks across every language. If a fragment\'s final role is unclear, preserve it, flag it, and do not recommend blind deletion.',
+  ]) {
+    assert.ok(pythonNoTests.includes(required), `Python R1 no-tests prompt must receive: ${required}`);
+  }
+  const placeholderIndex = files.agentPrompt.indexOf('{Code, Parameters, and Resources Separation section');
+  const conditionalStart = files.agentPrompt.indexOf('{IF the zone contains test files}');
+  assert.ok(placeholderIndex > 0 && placeholderIndex < conditionalStart, 'common separation section must sit outside the conditional test-files block');
+}
+
 function assertImporterLookupFixture() {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-importer-grep-'));
   try {
@@ -596,6 +636,7 @@ try {
   assert.match(wrapped, /truncated="true"/);
   assert.match(wrapped, /&lt;\/repo_instructions>/);
   assertImporterLookupFixture();
+  assertCommonDoctrinePromptInjection();
   assertHostDispatchContract();
   assertInstructionContract();
   assertFixSafetyFixtures();

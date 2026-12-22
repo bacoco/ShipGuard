@@ -1,0 +1,548 @@
+# Zero-comment gate: decision record
+
+Issue [#288](https://github.com/bacoco/ShipGuard/issues/288). Base `c198d4bf`. Contract:
+[`plugins/shipguard/docs/zero-comment-gate.md`](../../plugins/shipguard/docs/zero-comment-gate.md).
+
+**Before.** ShipGuard had no check of written files. `PostToolUse` ran only `dialogue-check.mjs`.
+**After.** A dependency-free gate command, a separately versioned analyzer package and an opt-in
+post-write hook. Nothing is rewritten on detection.
+
+Each entry lists the constraint, the options, the choice, the reasons and the evidence.
+
+## D1. Where the analyzer package lives
+
+- Constraint: analyzers stay outside the zero-dependency core. The hook must find them in an
+  installed plugin.
+- Options: (a) a separate repository; (b) a top-level `packages/` directory; (c) `plugins/shipguard/analyzers/pdd-analyzers/`
+  with its own `package.json`, version and report schema.
+- Choice: (c). The package ships inside the plugin, so the hook can resolve it next to the gate. The
+  core reaches it only through a subprocess and the `pdd-analyzers/1` JSON contract.
+- Rejected: (a) needs a new repository and a second distribution channel, outside this change.
+  (b) is not part of the plugin, so an installed hook could not find it.
+- Evidence: the gate smoke test asserts that the gate imports only `node:` modules. Missing, malformed or
+  crashing analyzer packages yield exit 2.
+
+## D2. JavaScript and TypeScript parsing
+
+- Constraint: only syntactic facts. A `/` can start a regular expression or a division, and JSX text may contain `//`.
+- Options: (a) the TypeScript compiler as a pinned dependency; (b) a hand-written lexer; (c) a Node
+  built-in (Node 20 exposes no parser).
+- Choice: (a), `typescript` 5.9.3, pinned with registry integrity in `package-lock.json`. Comments
+  are collected as leading and trailing trivia of every token of the parse tree. JSDoc subtrees and
+  JSX text are skipped.
+- Rejected: (b) would decide regex-versus-division without parser context.
+- Consequences: `npm ci --prefix plugins/shipguard/analyzers/pdd-analyzers` is required. Without it,
+  JS/TS files are `unavailable` (exit 2), and the analyzer smoke test fails with the install
+  command instead of passing untested.
+- Evidence: the analyzer smoke test covers trailing comments, comments in template substitutions,
+  `// @ts-ignore`, JSX text, regular expressions containing `//`, and divisions.
+  Mutation check: when trailing ranges are removed, the test fails.
+
+## D3. Python and YAML
+
+- Choice: CPython `tokenize` for comments and the shebang, and `ast` for docstrings, inert strings
+  and `__doc__`. For YAML, PyYAML tokens. Any `#` in the text between tokens is a comment. Any other
+  character there is `indeterminate`.
+- Interpreter flags: `python3 -E`, not `-I`. `-I` also hides user site-packages, where PyYAML was
+  installed on the development host, and that made every YAML file `unavailable`. `-E` still ignores
+  the `PYTHON*` variables. The script directory is the package's own.
+- Evidence: the test passes Python files with comments, a shebang, an encoding cookie, docstrings
+  at three levels, an inert string, `description=__doc__` and `f.__doc__`. A YAML `#` inside a
+  quoted scalar or a block scalar is not reported.
+
+## D4. Shell, Rust and SQL
+
+- Constraint: no native AST tool was available (no `shfmt`, `tree-sitter` or parse-only `rustc`),
+  and installing host tools was out of scope.
+- Choice: deterministic lexers in the package. For shell, `bash -n` (no execution, empty
+  environment apart from `PATH`) also validates the syntax. Constructs whose lexing depends on
+  context or dialect are `indeterminate`, never clean.
+- Bash rules were observed, not assumed, on bash 3.2: `#` after `>`, `;`, `|`, `&` opens a comment.
+  After a backslash-newline it continues the current word. Inside `(( ))` it is not a comment
+  (arithmetic error). Inside `[[ ]]` it is one.
+- Evidence: positive and negative fixtures per language, including here-documents, `$#`, `${#x}`,
+  `16#ff`, raw strings, char literals and lifetimes, nested Rust block comments, `#[doc = ...]`,
+  SQL dollar quoting and `E'...'`. Mutation checks on shell comments and Rust `doc` attributes fail
+  the test.
+
+## D5. Literals
+
+- Owner decision: the detector settles proven syntactic facts. Possibly externalizable literals
+  need an inventory and a reasoned review decision.
+- Choice: literals that contain whitespace, and JS directive prologues, are listed in `inventory`
+  with positions. They are not findings and do not change the exit code.
+
+## D6. Exit codes and rule identity
+
+- Choice: reuse the 0/1/2/3 meanings and the 2 > 3 > 1 > 0 precedence of `shipguard.mjs`. A file
+  that changed between hashing and the end of the check is `stale` (exit 2). A rule fingerprint
+  mismatch is exit 3. A missing `pdd` is exit 2, and the analysis is still reported.
+- Rule check: the gate hashes the exact bytes of `pdd rule` and compares the hash with
+  `pdd rule --sha256`, then with an expected fingerprint when the caller pins one. There is no skip
+  option. `pdd rule --json` is not consumed because its shape is not published yet.
+- Evidence: the gate smoke test uses a fake `pdd`. It covers verified, consistent, pinned mismatch,
+  self-hash mismatch, text without a final line feed, an absent command, stale input and usage
+  errors.
+
+## D7. Hook behavior
+
+- Constraint: report, never rewrite. Any new blocking rule requires the requester's agreement.
+- Choice: opt-in through `SHIPGUARD_WRITE_GATE=1`, like the dialogue hooks. The result is reported
+  as `additionalContext` and is silent when clean. Blocking review or delivery is left to the
+  caller, which reads the gate's exit code.
+- Correction after review of `0437260b`: the first version overstated its shell coverage. It
+  compared `git status` before and after, so it missed files committed by the same command,
+  nested repositories, ignored files, failed commands and versions committed then rewritten. Its
+  `git status` also rewrote `.git/index`. See D10 for the replacement.
+- Evidence: see D10.
+
+## D8. Output through pipes
+
+- Found while self-checking: `process.exit()` right after writing to a pipe truncated reports above
+  about 16 KiB. The gate then saw no JSON and returned exit 2.
+- Choice: set `process.exitCode`. A gate test with 3000 findings fails on the old code and passes on
+  the new one.
+
+## D9. Documentation and parameters categories
+
+- Observation: the pilot could not use the gate on a complete task. Markdown written by the rule
+  provider itself was refused as an uncovered format (exit 3). Decision records are JSON and were
+  already covered.
+- Constraint: classify proven non-executable documentation and legitimate parameters. Embedded code,
+  misleading extensions and unclassified formats must not pass. No exemption by path or by
+  extension alone. Keep the report schema and the meaning of `clean` and `violations`, because callers
+  check `status` against the exit code.
+- Options:
+  - (a) Exempt `.md` by extension. Rejected: it is an exemption by extension, and it lets embedded
+    code and raw HTML through.
+  - (b) A hand-written Markdown reader. Rejected: CommonMark block and inline rules (raw HTML, code
+    spans, fences in containers) would be guessed.
+  - (c) `markdown-it` 14.1.0, a CommonMark parser pinned with lockfile integrity. Its token stream
+    decides raw HTML, fences, links and positions.
+  - Version: 15.2.0 was published the day before this change. 14.1.0 has been the stable release since
+    March 2024, so I kept it to limit supply-chain risk.
+- Choice: (c). The new field `category` takes `code`, `parameters` or `documentation`. Schemas stay
+  at version 1 because the change is additive. The package goes to 0.2.0.
+- Concealment rules:
+  - Raw HTML (HTML comments included), links with an unsupported scheme and fenced blocks in an
+    unsupported language make a document `indeterminate`. An interpreter line or an executable bit on documentation or parameters does
+    the same.
+  - A Markdown file that is also a valid Python or JavaScript program containing an acting
+    statement is `indeterminate`.
+  - Parameters must have an object or sequence at the root and no multi-line text value.
+- Behavior change from `0437260b`, YAML: block scalars and multi-line scalars were `clean` and are
+  now `indeterminate`, because a workflow step or command stored as multi-line text cannot be proven
+  inert. Root-level scalars are also refused, in YAML and in JSON.
+- Program probes: the first version counted any statement as a program. That flagged `- item`
+  followed by a fence, which JavaScript reads as a tagged template on an empty template, and plain
+  Markdown lists, which Python reads as unary expressions. Only acting statements now count, and an
+  empty tagged template no longer does.
+- Evidence:
+  - Pilot recipe on the public rule provider: at `60c98271`, 23 documents and 3 parameters are
+    clean; on its decision-journal branch, 24 documents and 24 decision records are clean.
+  - The smoke tests include a fictional journal, map and decision record (exit 0), plus 22
+    concealment cases.
+  - Mutation checks: disabling raw HTML detection, fence analysis, either program probe, multi-line
+    YAML detection, the JSON root check, the permission check or the link check each fails the
+    analyzer test.
+
+## D10. Corrections after review of `0437260b` and `cb9f3a93`
+
+Two reviews refused `0437260b`. Every case they gave was replayed on `cb9f3a93` before changing code.
+
+| Case from the reviews | `cb9f3a93` | Now |
+|---|---|---|
+| `grep "fin$" a.txt # note`, `echo "$'" # note` | `clean` | `comment` found |
+| `echo "${x:-it's}" # note` | `invalid` | `indeterminate`: bash 3.2 and bash 4.3+ disagree |
+| `a: \| # note` in YAML | `indeterminate`, comment not reported | comment found and file `indeterminate` |
+| Python with CR line ends | comment at a wrong position | right position |
+| Here-document to `python3`, PL/pgSQL body | `clean` | analyzed, `comment` found |
+| Workflow `run: \|` | `indeterminate` | unchanged |
+| JS prologue sentence, parenthesized string | `clean` | `inert-string` |
+| f-string statement, `getattr(x, '__doc__')`, `inspect.getdoc`, `cfg_attr(..., doc = ...)` | `clean` | `inert-string` or `doc-reinjection` |
+| Empty `.mjs` in a batch | `clean` (whole batch failed on `0437260b`) | `clean`, test added |
+| Unbalanced Rust or SQL | `clean` | `invalid` |
+| Analyzer report without `sha256`, `clean` with a finding, contradicting exit code | gate exit 0 | gate exit 2 |
+| Shell write then commit, nested repository, ignored file, failed command, commit then rewrite | silent | reported, or listed as not checked |
+| `Write` citing `*** Begin Patch`, patch deleting then adding a file | silent | reported |
+| Pre-command check | rewrote `.git/index` | reads only |
+| Unlabeled, `text` or indented Markdown block hiding a comment (requested with the reviews) | `clean` | `indeterminate` |
+| Gate or hook started through a directory alias (found during a trial installation of `1af2ce1d`) | gate exit 0 with no output, hook silent | runs normally; the hook treats a gate run without a complete, consistent JSON report as exit 2 |
+| `setattr(f, '__do' + 'c__', '...')`, `'a' + 'b'`, `'a', 'b'`, `void 'a'` (reviews of `1af2ce1d`) | `clean` | `violations` |
+| `{'getdoc': 1}['getdoc']`, `#[cfg(doc)]` | `violations` | `clean` |
+| Shell command writing a file twice, or run in the background | silent | coverage unknown, exit 3 |
+| Shell command that changes directory to another repository | starting tree not walked | starting tree walked |
+
+- Shell writes: the hook now records a start time and compares file change times (`ctime`) under
+  the work tree, which a command cannot set back. Options considered: a `git status` snapshot with
+  ignored files (large, and it still rewrites the index); file-system events (not portable, no
+  dependency allowed in the core); a change-time walk (chosen; 15 ms for this repository's 952
+  entries). Commits are taken from the reflog, by committer time, and analyzed as committed.
+- Ignored files are not analyzed: build outputs and caches would turn every test run into
+  `uncovered` reports. They are listed as not checked, which is the coverage-unknown answer the
+  review allowed.
+- Unlabeled Markdown blocks: Python, JavaScript and shell are probed by parsing. SQL and Rust have
+  lexers only, so any `--` or `//` would refuse CLI options, table rules and URLs (29 of the 121
+  unlabeled blocks of this repository with a plain SQL probe). A comment written as in code (`--`,
+  `//` or `/*` followed by a blank) is refused; that rule refuses none of the 121 blocks here and
+  none of the pilot's.
+- Prose in code: reasons and operator messages moved to `messages.json` files; directive and
+  documentation names to `parameters.json`. Rendered texts are unchanged.
+- Mutation checks: disabling any of the 21 new analyzer rules, the 2 lexer probe rules, the 4 gate
+  consistency rules or the 8 hook rules makes the corresponding smoke test fail.
+- Pilot recipe, unchanged public files of the rule provider: `60c98271` has 23 documents and 3
+  parameter files, its decision-journal branch 24 and 24, all `clean`.
+
+## D11. Corrections after the reviews of `169a674e`
+
+| Case | `169a674e` | Now |
+|---|---|---|
+| `true ? "a b" : "c d";` (JS), `"a b" if True else "c d"` (Python) | `clean` | `inert-string` |
+| `` `${pay("Order accepted")}`; `` (JS), `f"{pay('Order accepted')}"` (Python): the call prints the text | `inert-string`, text missing from `inventory` | `clean`, text in `inventory` |
+| Shell command writing `transient.py` with a comment, then moving it out of the work tree | silent | exit 3, coverage unknown |
+| Shell command rewriting an existing file in place | versions note | unchanged: no entry note |
+| Report consumers such as the dual review | interface not written down | "Consuming the report" in the contract |
+
+- Inert statements. Choice: a statement is inert when it holds text and every part of it has no
+  effect: literals, names, operators other than assignment and update, conditionals, and
+  interpolations made of those. Any call, attribute access or subscript makes it active, so its
+  texts are inventoried instead of hidden. Alternatives rejected: treating every template or
+  f-string as inert, which hid a real call and lost its text from the inventory; refusing any
+  statement that holds text, which would refuse ordinary calls such as `print("a b")`. A name is
+  taken as without effect; a name read that raises is not considered.
+- Transient files. Choice: a walked directory whose change time is newer than the snapshot had an
+  entry added, removed or renamed during the command, and the hook reports coverage unknown. A
+  file rewritten in place does not change its directory, so it adds no such note. Alternatives
+  rejected: announcing coverage unknown after every shell command, which would also flag commands
+  that write nothing; recording every write through a file system journal or a tracer, which is
+  not available to a hook without host changes; refusing shell writes, which would be a new
+  blocking rule. The hook stays advisory; a complete write journal belongs to the caller.
+- Report consumers. Choice: the gate report keeps its schema and gains no Git fields. The caller
+  chooses the files, runs the gate and checks the fields listed under "Consuming the report",
+  including each file's SHA-256 against its current bytes. Alternatives rejected: adding commit or
+  tree identifiers to the report, which would make the gate depend on Git and on the caller's
+  notion of a candidate; a signed receipt, which needs a key service that does not exist here.
+  The dual review adapts its own contract to this report; its code is not changed in this lot.
+- Version: `pdd-analyzers` 0.5.0, because findings change.
+- Evidence: each new rule was disabled in a throwaway copy and the matching smoke test failed
+  (6 analyzer and 3 hook mutations). Inverse witnesses: a call inside an interpolation or a
+  conditional stays `clean` with its texts inventoried; a command that writes nothing stays silent.
+
+## D12. Corrections after the reviews A and B of `ee9c3dd7`
+
+Both reviews found useful text refused. An operator applied to a name runs user code in Python
+(`__add__`, `__lshift__`, `__rrshift__`) and in JavaScript (`valueOf`), so the statement prints its
+text. Version 0.5.0 reported it as `inert-string`; deleting it would remove the output.
+
+| Case, fictional content | `ee9c3dd7` (0.5.0) | Now (0.6.0) |
+|---|---|---|
+| `fee + "Order accepted"`, `Fee.__add__` prints its operand (review B) | `inert-string` 5, inventory empty | `clean`, literal 5 in inventory |
+| `amount + " units";`, `valueOf` prints (review B) | `inert-string` 2, inventory 1 | `clean`, inventory 1 and 2 |
+| `sortie << "Envoi impossible"`, `__lshift__` writes (review A) | `inert-string` 11 | `clean`, literal 11 in inventory |
+| `lignes \| "Ecrire les lignes" >> ecrire` (review A) | `inert-string` 9 | `clean`, literal 9 in inventory |
+| `` `total ${x} items`; ``, `f"{amount} units"`, `reason, "Explain why"` | `inert-string` | `clean`, text in inventory |
+| `"a b" in "c d";` (JS, throws `TypeError`) | `inert-string` | `clean`, text in inventory |
+| `'a' + 'b'`, `"a", "b"`, `["a", "b"];`, `"a" == "b"`, `void "a"`, `true ? "a" : "b"`, `f"text {1}"` | `inert-string` | unchanged: `inert-string` |
+| `{"pourquoi": "..."}`, `({ pourquoi: "..." });` | `clean`, text in inventory | unchanged; the contract no longer implies otherwise |
+
+- Choice: `inert-string` is kept for expressions made only of literals and of operators applied to
+  literals. A name or identifier anywhere in the statement makes it active, as a call already did,
+  and its texts go to `inventory` for review. JS `in` and `instanceof` are active too: on a
+  literal right operand they throw.
+- Alternatives rejected: keeping names inert and excluding only operator operands, which still
+  leaves `${x}` and `f"{x}"` (`toString`, `__format__`), sets (`__hash__`), conditions on objects
+  and JS global getters; inferring the type of each name, which needs data flow and imports the
+  analyzer does not have; reporting a new uncertain status, which would change the report schema
+  consumed by the dual review.
+- Dict and object literals. Review A noted that the contract said "made only of literals" while
+  `{"pourquoi": "..."}` and `({ pourquoi: "..." });` were `clean`. Choice: the contract now states
+  that they are not reported and that their texts stay in `inventory`. Alternative not taken:
+  reporting them as `inert-string`, a new refusal rule that needs the requester's agreement first.
+  A `clean` report therefore still requires a review of every `inventory` entry.
+- Tests: review cases above, the JS array rule and the Python comparison rule, which review A found
+  untested. Mutation checks in a throwaway copy: restoring names as inert in Python, restoring
+  identifiers as inert in JavaScript, dropping the `in` exclusion, dropping the array rule and
+  dropping the comparison rule each make `analyzers-smoke-test.mjs` fail.
+- Limits: an operator on two literals of incompatible types (`"a" + 1` in Python, `1n + 1` in JS)
+  raises at run time and is still reported as `inert-string`. The release lot pins the analyzer
+  fingerprint of 0.1.0; it must pin this version once both reviews accept it. No change there.
+- Version: `pdd-analyzers` 0.6.0, because findings change.
+
+## D13. Corrections after the reviews A and B of `1e0ed895`
+
+Review B found code classified as data, so a certain comment was lost. Review A found inert notes
+in shell and Rust rated `clean`. The gate is run with the rule pinned (`5b8b5a7a…64d0`).
+
+| Case, fictional content | `1e0ed895` (0.6.0) | Now (0.7.0) |
+|---|---|---|
+| `cat <<'PY' \|` then the body, then `python3` on the next line; `bash` prints 42 (review B) | `clean`, body in inventory | `comment@2` |
+| `pyth\on3 <<'PY'`, `bash` prints 42 (review B) | `clean` | `comment@2` |
+| `DO LANGUAGE plpgsql $$ … -- body comment … $$;` (review B) | `clean` | `comment@2` |
+| `: "This explains why we echo ok"` (review A) | `clean` | `inert-string@1` |
+| `: <<'END'` with a prose body (review A) | `clean` | `inert-string@1` |
+| `fn main() { "this explains the next line"; }` (review A) | `clean` | `inert-string@1` |
+| `cat <<'X' \|` … `grep keep`, `cat <<'X'`, `SELECT $$ -- data $$` | `clean`, text in inventory | unchanged |
+| `: "${NAME:=default value}"`, `: > "out file"`, `while :`, `: "$(…)"`, expanding `: <<END` with `$(…)` | `clean` | unchanged |
+| Rust `let s = "…"`, `["x y"; 2]`, `\|\| "x y"`, a block tail value | `clean`, text in inventory | unchanged |
+
+- Choice, consumer: a pipeline that ends a line with `|` keeps the here-document waiting until the
+  command ends, and every word of the pipeline is a consumer, as on one line already. An escaped
+  letter is part of the word, as bash reads it. The rule for several interpreters is unchanged.
+- Choice, SQL: `DO LANGUAGE name` before the body opens it like `DO`, and the declared language is
+  used. A quoted body there stays `indeterminate`.
+- Choice, inert notes: `:` with only literal words and `:` reading a non-expanding here-document
+  have no effect and hold text, so they are `inert-string`. A parameter expansion, a command
+  substitution or a redirection makes the `:` active. A file that redefines `:` is not reported.
+  In Rust, a string literal between `{`, `;` or `}` and `;` is an expression statement with no
+  effect. Array repeats, closures, values and block tails are not statements and stay data.
+- Alternatives rejected: returning `indeterminate` for every multi-line pipeline, which would
+  refuse ordinary data piped to `grep`; listing shell and Rust notes under Limits only, which
+  keeps an accepted way to hide prose in code.
+- Tests: the review cases and the inverse witnesses above are in `analyzers-smoke-test.mjs`.
+  Restoring the 0.6.0 `shell.mjs`, `sql.mjs` or `rust.mjs` in a throwaway copy makes it fail.
+- Limits: `true` and other commands with no effect, and parenthesized Rust literals, are not
+  reported; their texts stay in `inventory`.
+- Version: `pdd-analyzers` 0.7.0, because findings change.
+
+## D14. Corrections after the reviews A and B of `f5067b06`
+
+Both reviews confirmed D13's six cases. Review B found three used texts now reported, and a SQL body
+still missed; review A found the Rust macro case and an untested redirection rule. `bash` 3.2 and
+`rustc` 1.88 ran the programs; no SQL server was used.
+
+| Case, fictional content | `1e0ed895` (0.6.0) | `f5067b06` (0.7.0) | Now (0.8.0) |
+|---|---|---|---|
+| `cat <<'X' \|` … `python3 # this is data` … `grep python3`; bash prints the line (B) | `clean` | `comment@2` | `clean`, line 2 in inventory |
+| `: "Order accepted"` then `printf '%s\n' "$_"`; bash prints the text (B) | `clean` | `inert-string@1` | `clean`, line 1 in inventory |
+| `say! { "Order accepted"; }`, the macro prints it (B) | `clean` | `inert-string@6` | `clean`, line 6 in inventory |
+| `lines! { "hello world"; "second line"; }`, the macro prints both (A) | `clean` | `inert-string@4`, `@5` | `clean`, lines 4 and 5 in inventory |
+| `DO LANGUAGE "plpgsql" $$ … -- body comment … $$;` (B) | `clean` | `clean` | `comment@2` |
+| `: "a note here" > out.txt`, creates `out.txt` (A) | `clean` | `clean`, untested | `clean`, tested |
+| `cat <<'PY' \|` … `timeout 5 python3` | `clean` | `comment@2` | `indeterminate`, reason names `timeout` and `python3` |
+| `cat <<'PY' \|` … `python3`; `tee /dev/null \|` then `python3` | `clean` | `comment@2` | unchanged: `comment@2` |
+| `fn main() { "…"; }`, `if true { "…"; }` | `clean` | `inert-string` | unchanged |
+
+- Choice, consumer: only the command word of each pipeline stage selects the interpreter. An
+  interpreter name given as an argument to a known text reader (`cat`, `grep`, `sed`, `awk`, `tee`
+  and the others listed in the contract) is data. Given to any other command (`timeout`, `xargs`,
+  `sudo -u`), the reader cannot be established and the file is `indeterminate` with that reason:
+  never `clean`, never a comment finding. The 0.7.0 finding for `timeout 5 python3` was right, but
+  it rested on the rule that broke `grep python3`; the case is now explicitly unresolved.
+- Choice, `:`: a file that reads `$_` or `${_}` keeps every `:` text in `inventory`, because the
+  next command can read it. The redirection rule now has its witness.
+- Choice, Rust: a literal inside a macro invocation or a `macro_rules!` body, at any depth, is
+  macro input and stays in `inventory`. Statements in ordinary blocks, nested or not, are still
+  reported.
+- Choice, SQL: a quoted identifier is now a word of the statement. A lower-case quoted language
+  name matches its plain name; another quoted name (`"PlPgSql"`) is an unknown language and
+  `indeterminate`, as before for unknown languages.
+- Alternatives rejected: refusing every multi-line pipeline (ordinary data piped to `grep` would be
+  refused); following data flow through `$_` or macro expansion (the analyzers have no evaluator);
+  removing the 0.7.0 notes rules (shell and Rust inert notes would pass again).
+- Tests: every row above is in `analyzers-smoke-test.mjs`. Disabling each new rule in a throwaway
+  copy makes it fail.
+- Limits: a reader outside the list with a runner argument is `indeterminate` even when it only
+  reads text (`xargs echo python3`); a macro that ignores its input keeps the text in `inventory`.
+- Version: `pdd-analyzers` 0.8.0, because findings change. 0.7.0 was never pinned; #292 pins 0.8.0.
+
+## D15. One consumer model for shell here-documents, after the reviews A and B of `675809a0`
+
+Review B found a real comment passing when the interpreter name is quoted or held in a variable,
+and a program's input read as code. Review A found the same input defect through a pipe and with a
+script operand, and two notes hidden by too broad rules. Both asked for the cause, not one more
+exception. `bash` 3.2 and `rustc` 1.88 ran every program below; no SQL server was used.
+
+The shell analyzer now builds, for each pipeline stage, its command word, its arguments, where its
+standard output goes and what its standard input carries. A here-document is attached to the
+stage that reads it and takes one of four roles:
+
+- code: the stage reads its program from standard input (`python3`, `python3 -`, `bash -s`,
+  `source /dev/stdin`); the body is analyzed in that language;
+- data: the stage reads the body as input of another program (`-c`, `-m`, `-e`, `--eval`, a
+  script operand), ignores it (`:`, `echo`), or keeps it (redirected output, last stage);
+- passed on: `cat` and `tee` give it unchanged to the next stage; a transforming reader
+  (`sort`, `grep`, `sed`…) gives it changed, so code reached after one is not established;
+- unknown: what runs cannot be established. The file is `indeterminate`, a blocking result with
+  its own reason, never a comment finding: always for a dynamic command word or a wrapper with
+  options, and for an unknown command when the body holds a comment marker.
+
+The command word is the first literal word after keywords, assignments and wrappers. Quotes are
+removed from literal words, so `'python3'` is `python3`; a word holding `$` or a backquote is
+dynamic.
+
+| Case, fictional content; bash output | 0.6.0 `1e0ed895` | 0.7.0 `f5067b06` | 0.8.0 `675809a0` | Now (0.9.0) |
+|---|---|---|---|---|
+| `cat <<'PY' \|` … `print(42) # body comment` … `timeout 5 'python3'`; prints 42 (B) | `clean` | `clean` | `clean` | `indeterminate` |
+| Same with `timeout 5 "$cmd"`, `cmd=python3`; prints 42 (B) | `clean` | `clean` | `clean` | `indeterminate` |
+| Same with `env -i 'python3'`; prints 42 (B) | `clean` | `clean` | `clean` | `comment@2` |
+| Same with `timeout 5 python3`; prints 42 (D14) | `clean` | `comment@2` | `indeterminate` | `indeterminate` |
+| `python3 -c 'print(input())' <<'DATA'` … `# Order accepted`; prints it (B) | `comment@2` | `comment@2` | `comment@2` | `clean`, line 2 in inventory |
+| Same body `Order accepted`; prints it (B) | `invalid` | `invalid` | `invalid` | `clean`, in inventory |
+| `cat <<'X' \|` … `# data line` … `python3 -c '…sys.stdin.read()…'`; prints it (A) | `clean` | `comment@2` | `comment@2` | `clean`, in inventory |
+| Same with `python3 tool.py`, which prints its input (A) | `clean` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `python3 -c '…sys.stdin.read()…' <<'X'` … `# data line`; prints it (A) | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `bash -c 'read x; echo $x' <<'EOF'` … `# shown`; prints it | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `node app.js <<'EOF'` … `// data line` | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `cat <<EOF > notes.txt \| python3` … `hello # world`; writes `notes.txt` | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `cat <<'X' \| sort \| python3` … `print(1) # c`; prints 1 | `comment@2` | `comment@2` | `comment@2` | `indeterminate` |
+| `ssh host <<'EOF'` … `ls # list` | `clean` | `clean` | `clean` | `indeterminate` |
+| `sudo -u bob python3 <<'EOF'` … `print(1) # c` | `comment@2` | `comment@2` | `indeterminate` | `indeterminate` |
+| `python3 - <<'PY'` … `print(42) # body comment`; prints 42 (B) | `comment@2` | `comment@2` | `comment@2` | `comment@2` |
+| `cat <<'X' \| grep python3` … `python3 # this is data` (D14) | `clean` | `comment@2` | `clean` | `clean`, in inventory |
+| `: "This explains why the next step runs twice"`, `echo step`, `true; v="$_"`; `$_` is `true` (A) | `clean` | `inert-string@1` | `clean` | `inert-string@1` |
+| `: "Order accepted"` then `printf '%s\n' "$_"`; prints it (D14) | `clean` | `inert-string@1` | `clean` | `clean`, in inventory |
+| `: "Order accepted"` then `x=$(printf "%s" "$_")`; prints it | `clean` | `inert-string@1` | `clean` | `indeterminate` |
+| `: 'literal $_'` then `echo ok`; `$_` is literal text (B) | `clean` | `inert-string@1` | `clean` | `inert-string@1` |
+| `wrap! { fn main() { "this explains why we print x"; println!("x"); } }`; prints x (A) | `clean` | `inert-string@4` | `clean` | `inert-string@4` |
+| `lines! { "hello world"; "second line"; }`; prints both (D14) | `clean` | `inert-string@4`, `@5` | `clean` | `clean`, in inventory |
+| `if !ready { "this explains the next line"; println!("done"); }`; prints done (B) | `clean` | `inert-string@3` | `clean` | `inert-string@3` |
+| `CREATE FUNCTION "language"() … AS $$ SELECT 1; -- why $$ LANGUAGE sql;` (B) | `comment@1` | `comment@1` | `indeterminate` | `comment@1` |
+
+- Choice, `$_`: a `:` text is kept only when the next command at the same level reads `$_`. A read
+  in a later command refers to that command. A read inside `$(...)` or an expanding here-document
+  cannot be tied to a command: the file is `indeterminate` with reason `colon-last-argument`. `$_`
+  inside single quotes is text.
+- Choice, Rust: only the tokens directly between the brackets of a macro invocation are macro
+  input. A block or function nested in it is code. `!` is a macro bang only after an identifier.
+- Choice, SQL: a quoted identifier never stands for the `LANGUAGE` keyword.
+- Alternatives rejected: adding `timeout`, `ssh`, `xargs` or quoted forms one by one to lists,
+  which the review asked to stop; treating every unknown reader as `indeterminate`, which would
+  refuse ordinary data sent to `mail` or a tool; treating every string in a macro as
+  `indeterminate`, which would refuse `lines!`.
+- Tests: each row is in `analyzers-smoke-test.mjs`. 15 mutations of the new rules in throwaway
+  copies make it fail: program option, script operand, redirected output, transformed flow,
+  unknown reader, quoted value, wrapper option, `$_` parsing, `$_` tied to any read, `$_` with
+  unknown target, nesting, last completed command, Rust bang after an identifier, Rust nested
+  input, SQL quoted keyword.
+- Limits: an unknown command that runs a body with no comment marker leaves it in `inventory`. A
+  `:` text read through `$(...)` is `indeterminate` although bash shows it is used.
+- Version: `pdd-analyzers` 0.9.0, because findings change. #292 was not pinned to 0.9.0; see D16.
+
+## D16. Conservative classification after review B of `5d17daa2`
+
+Review B found three cases. In each, the result depended on a detail that does not establish what runs or what a macro consumes. `bash` 3.2 and `rustc` 1.88 ran the programs.
+
+| Case, fictional content; observed output | 0.8.0 `675809a0` | 0.9.0 `5d17daa2` | Now (0.10.0) |
+|---|---|---|---|
+| `say! { { "Order accepted"; } }`, where the macro prints the literal of the inner group; prints it, and prints nothing once the group is `{}` (B) | `clean` | `inert-string@6` | `indeterminate` |
+| `wrap! { fn main() { "this explains why we print x"; … } }`; prints x (A of `675809a0`) | `clean` | `inert-string@4` | `indeterminate` |
+| `env -i "$cmd" <<'PY'` with `print(42)# body comment`, no blank before `#`; prints 42 (B) | `clean` | `clean` | `indeterminate` |
+| Same with `print(42) # body comment` (B) | `clean` | `indeterminate` | `indeterminate` |
+| `cat <<'PY' \|` with `print(42)# body comment`, then `timeout 5 'python3'`; prints 42 (B) | `clean` | `clean` | `indeterminate` |
+| `python3 /dev/stdin <<'PY'` with `print(42) # body comment`; `bash -c` prints 44 for the same form; run as a script file, bash 3.2 on this Mac prints nothing (B) | `comment@2` | `clean` | `comment@2` |
+| `say! { {} }`, the same macro with an empty group | `clean` | `clean` | `clean` |
+
+- Choice, Rust: a string statement in a group nested inside a macro invocation makes the file `indeterminate`, with the line in the reason. Whether the macro consumes the group or emits it as code is not established, and the result is never `inert-string`. Literals placed directly between the invocation's brackets stay macro input, in `inventory`.
+- Choice, shell, unresolved reader: a dynamic command word, or a wrapper followed by an option or a dynamic word, is always `indeterminate`, whatever the body holds.
+- Choice, shell, unknown named reader: the body is checked for `#`, `//`, `--` or `/*` anywhere, without requiring a blank before them. If one is found, the file is `indeterminate`.
+- Choice, shell, program operand: `/dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0` are the program read from standard input, like `-`.
+- Corpus: the 55 counterexamples of D13 to D16, with their expected status and findings, are fixed in `fixtures/regression-corpus.json`. The analyzer smoke test checks every one of them. Each text is stored as an array of lines, so the corpus file is itself `clean`.
+- Alternatives rejected:
+  - `indeterminate` for every string in any macro: this would refuse `lines!`, whose literals are input.
+  - `indeterminate` for every here-document read by an unknown command: this would refuse plain data, such as a mail body without markers.
+  - Following macro expansion: the analyzers have no Rust expander.
+- Tests and mutations: each of these four changes, made in a throwaway copy, makes the smoke test fail:
+  - Rust nested group read as code;
+  - markers that again require a blank;
+  - unresolved reader only when dynamic;
+  - standard-input operand limited to `-`.
+- Limits: an unknown reader whose body holds a comment in another syntax (`;`, `%`, `REM`) leaves it in `inventory`.
+- Version: `pdd-analyzers` 0.10.0. #292 will be aligned on this revision only after it is reviewed again.
+
+## D17. A certain verdict requires a fully recognized reading chain
+
+Requester's goal, after review B of `25c7951b`: a certain verdict depends on a reading chain that is fully recognized, options combined and streams included. Test equivalences of arguments, relays and inputs, with both kinds of output; otherwise refuse to conclude without losing the originals.
+
+- Choice: the command that reads a here-document is resolved in three steps.
+  - Every option before the operand must be recognized, with its value when it takes one. Combined short options count (`-uc`, `-sc`, `-cs`, `-eo pipefail`). Python stops at `-c` or `-m`; `-W` and `-X` take a value. Shell: `-c` makes the body data, `-s` makes it the program, and `-o`/`-O` take a value. Node: `-e`, `-p`, `--eval` and `--print` make it data. An unknown option makes the file `indeterminate`.
+  - A relay passes the bytes unchanged only when every operand is standard input and every option keeps the bytes: `cat`, `cat -`, `cat /dev/stdin`, `cat /dev/fd/0`, `cat -u`, `tee` to a file. `cat -n`, `sort` and `cat other.txt -` change or mix them, so the result is `indeterminate`. `cat other.txt` without a standard-input operand does not read the body, so the body is data.
+  - A stage has one standard input. A `<` redirect and a here-document each count as one; more than one on a stage, or one on a later stage that already receives the pipe, makes the file `indeterminate`.
+- Equivalences:
+  - Oracle check: `bash` 3.2 ran 810 variants: 27 readers × 10 relays × 3 here-document openings (`<<'X'`, `<<X`, `<<-'X'` with tabs). Each body prints 42 when executed and contains a comment. A run that prints 42 marks the body as code; a run that prints the body marks it as data.
+  - Result at `25c7951b`: 273 inverted verdicts, code reported `clean` or data reported as violations.
+  - Result now: 0 inverted. Code gives violations, or `indeterminate` when the relay changes the bytes or an option is not recognized. Data is `clean`.
+  - The smoke test fixes 891 variants with their expected status: the same grid plus the `cat other.txt` relay, which `bash` shows prints the file, not the body.
+- Tests and mutations: each of these changes, made in a throwaway copy, makes the smoke test fail:
+  - not counting a here-document or a `<` redirect as an input;
+  - not refusing several inputs;
+  - not recognizing shell `-c` or `-s`, or the value of `-o`;
+  - accepting an unknown shell option;
+  - not recognizing Python `-c`, or the value of `-W`/`-X`;
+  - treating a standard-input operand as a script;
+  - treating `cat -n` as exact, or `cat other.txt -` as exact;
+  - treating `cat other.txt` as a relay.
+- Corpus: the 55 cases of D13 to D16 keep their expected results.
+- Limits: the option lists cover `bash`, `sh`, `dash`, `python*`, `pypy*`, `node` and `nodejs`; another reader with options stays `indeterminate`. Options are read as written, so an option hidden in a variable is a dynamic word and stays `indeterminate`.
+- Version: `pdd-analyzers` 0.11.0.
+
+## D18. No `clean` verdict from an unrecognized variant
+
+Requester's goal, after review B and review A `7960805084` of `bd057023`:
+- A path that may be equivalent to standard input, or a pipeline stage that is not understood, gives `indeterminate`, even when the body holds no known comment marker.
+- No body is concluded to be data because a syntactic variant is not recognized.
+- Cases are kept as executed witnesses.
+
+| Case; what `bash` 3.2 printed (body prints 42 when run) | `bd057023` (0.11.0) | Now (0.12.0) |
+|---|---|---|
+| `cat /dev/./stdin <<'X' \| python3`; 42 (B) | `clean` | `comment@2` |
+| `cat <<'X' \| (python3)`; 42 (B) | `clean` | `indeterminate` |
+| `(python3) <<'X'`, `{ python3; } <<'X'`; 42 | `clean` | `indeterminate` |
+| `cat //dev/stdin`, `cat /dev/fd/./0`, `cat /dev/../dev/stdin` piped into `python3`; 42 | `clean` | `comment@2` |
+| `cat ../../dev/stdin`, `cat /dev/tty`, `python3 /dev/tty` | `clean` | `indeterminate` |
+| `python3 -c 'import sys;exec(sys.stdin.read())'`, also behind `cat - \|` with `-uc`; 42 (A) | `clean` | `indeterminate` |
+| `bash -c 'eval "$(cat)"'`, `node -e 'eval(require("fs").readFileSync(0, "utf8"))'`; 42 (A) | `clean` | `indeterminate` |
+| `python3 -m code <<'X'`; the console runs the body and prints 42 | `clean` | `indeterminate` |
+| `cat <<'X' \| tee /dev/stdout \| python3`; 42 twice (A, witness asked) | `indeterminate` | `indeterminate` |
+| `mail -s hi me <<'EOF'` with `Hello there` | `clean` | `indeterminate` |
+| `python3 -c 'import sys; print(sys.stdin.read(), end="")'`; prints the body | `clean` | `clean` |
+| `cat /dev/null <<'X' \| python3`, `cat other.txt <<'X' \| python3`; nothing, the file | `clean` | `clean` |
+
+- Choice:
+  - Each operand path is resolved for `.`, `..` and repeated `/` before it is compared with `-`, `/dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0`.
+  - Any other path under `/dev` or `/proc`, or a path through `fd`, `stdin` or a leading `..`, may be standard input, so the result is `indeterminate`. `/dev/null` is read as an empty file.
+  - A stage with no command word, such as a subshell or a group fed by a pipe or a here-document, is `indeterminate`.
+  - A command the analyzer does not know is `indeterminate` whatever the body holds. The comment-marker condition is removed.
+  - A `-c`, `-e` or `--eval` program that holds a form that may run its input makes the result `indeterminate` (A's list, plus `Function`, `vm`, `import(` and `require(`).
+  - `python -m` is `indeterminate`.
+  - `tee` to any device path is not exact.
+- Corpus: `mail.sh` moves from `clean` to `indeterminate`, as decided. 21 executed witnesses are added; each keeps the `bash` output in a `bash` field. The corpus now holds 76 cases.
+- Equivalences: on the 810 variants run by `bash`, there are 0 inverted verdicts, the same as for `bd057023`.
+- Tests and mutations: each of these changes, made in a throwaway copy, makes the smoke test fail:
+  - not resolving `.`;
+  - not marking device paths;
+  - a relay with an unknown path read as data;
+  - a stage without a command word read as data;
+  - the comment-marker condition restored;
+  - `/dev/null` handled like other device paths;
+  - an uncertain interpreter operand read as data;
+  - `tee /dev/stdout` treated as exact;
+  - a `-c` program that runs its input read as data;
+  - `python -m` read as data.
+- Limits:
+  - A program that runs its input without any of the listed forms is still data.
+  - A regular file operand that is a symbolic link to standard input is not resolved.
+- Version: `pdd-analyzers` 0.12.0.
+
+## D19. The bare word `-` and a path that resolves to `-`
+
+Review B `7961314588` of `43d099a0` found a regression in D18. A regular file named `-` contains `print(input())`. `python3 ./- <<'X'` followed by `# Order accepted` prints `# Order accepted`, so the body is data. D18 resolved `./-` to `-` and read it as the standard-input operand, which reported `comment@2`.
+
+| Case, run by `bash -o pipefail` in a folder holding the file `-`; output | `43d099a0` | Now (0.12.1) |
+|---|---|---|
+| `python3 ./- <<'X'`; `# Order accepted` (B) | `comment@2` | `clean` |
+| `python3 ././- <<'X'`, `python3 sub/../- <<'X'`; `# Order accepted` | `comment@2` | `clean` |
+| `cat <<'X' \| python3 ./-`, `cat - <<'X' \| python3 ././-`; `# Order accepted` (B) | `comment@2` | `clean` |
+| `python3 - <<'X'` with `print(42) # note`; 42 | `comment@2` | `comment@2` |
+
+- Choice: only the bare word `-` means standard input. A path is resolved and then compared with `/dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0` only. A path that resolves to `-` is a file of that name.
+- Corpus: the 6 executed cases above are added, each with its `bash` output. The corpus now holds 82 cases.
+- Equivalences: on the 810 variants run by `bash`, there are 0 inverted verdicts.
+- Mutation: comparing the resolved path with `-` again makes the smoke test fail.
+- Limit, unchanged by this fix: in `cat /dev/./stdin <<'X' | bash -c 'python3'`, the `-c` program passes its input to another interpreter. It prints 42 and stays `clean`. The `-c` forms recognized as running their input do not include this one.
+- Version: `pdd-analyzers` 0.12.1.
+
+## Not changed here
+
+- The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
+  maintained separately.
+- No release, tag or changelog entry. Only the separately versioned `pdd-analyzers` package changes version.
