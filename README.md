@@ -46,10 +46,10 @@ You can also ask Claude or Codex to test one or several model/effort combination
 
 ShipGuard replies in the chat with `PASS`, `FAIL`, or `UNAVAILABLE` for each configuration.
 
-## Version 2.19.0
+## Version 2.19.1
 
-Prepared from 79 non-merge commits since 2.18.7,
-through `734132d4631b`. See the [changelog](CHANGELOG.md#2190--2026-12-22)
+Prepared from 15 non-merge commits since 2.19.0,
+through `7b4b93738833`. See the [changelog](CHANGELOG.md#2191--2026-12-22)
 for the complete commit range.
 
 ## Consolidated release 2.16.0
@@ -154,18 +154,11 @@ Record the affected files, revisions, route or command, fixture, environment, ca
 
 Six AI-powered modules. Use one, some, or all six. No test files to write.
 
-<table>
-<tr>
-<td width="50%" valign="top">
-
 ### 📸 Visual E2E Debugger
 
 Auto-discover routes, generate tests, mark bugs on screenshots — **AI traces to source code and fixes automatically**.
 
 > “Check the screens affected by my changes.”
-
-</td>
-<td width="50%" valign="top">
 
 ### 🔍 Code Audit
 
@@ -175,21 +168,11 @@ exceptions, resource leaks.
 
 > “Review my recent changes for implementation bugs.”
 
-</td>
-</tr>
-<tr>
-<td colspan="2" valign="top">
-
 ### 🧭 Logic Audit
 
 Check procedures and algorithms against their **declared contracts and invariants**. ShipGuard models paths, failure transitions, retries, ordering, termination, idempotency, atomicity, and algorithmic edge cases; then reports counterexamples with reasoned or measured evidence. **Report-only.**
 
 > “Check whether the new refund workflow preserves its invariants.”
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
 
 ### 🎬 Macro Recorder
 
@@ -197,28 +180,17 @@ Record your browser interactions and **turn them into replayable tests**. Like E
 
 > “Record this browser flow so it can be replayed later.”
 
-</td>
-<td width="50%" valign="top">
-
 ### 🧠 Self-Improving Engine
 
 ShipGuard **learns from every run** and gets smarter. Scouts GitHub for new techniques. Each audit is better than the last.
 
 > “Capture what ShipGuard should learn from this run.”
 
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
 ### 🧪 Process Check
 
 **Simulate** how the process behaves **before/after** your **diff** — by default it **runs the code "in its head"** (no stack to boot, works on a 5-container app), and reports how the behavior moved: output, errors, timing, token cost. Every finding tagged reasoned vs measured. Backend twin of the Visual Debugger. **Observe-not-fix.**
 
 > “Compare the process behavior before and after my chunking change.”
-
-</td>
-<td width="50%" valign="top">
 
 ### 🔗 One request
 
@@ -232,10 +204,6 @@ changed file a lane did not read.
 
 > “Use ShipGuard to check whether my changes are ready to ship.”
 
-</td>
-</tr>
-</table>
-
 [`grill-goal`](plugins/shipguard/skills/grill-goal/SKILL.md) helps define the work before execution: interview the user, research relevant past failures, confirm a synthesis, then deliver a standalone Markdown goal for another AI. The skill consists of a single self-contained `SKILL.md`. Instructions and generated goals are in English; the dialogue and confirmation synthesis adapt to the user's language when needed. Delivery includes a usable instruction whether or not the receiving AI supports `/goal`.
 
 [`sg-pre-review`](plugins/shipguard/skills/sg-pre-review/SKILL.md) explicitly reviews a proposed change before coding: find existing interfaces and their actual uses, then recommend reuse or the smallest change. It returns a report in chat by default, implements nothing, and is not automatically invoked. On explicit request it writes `visual-tests/_results/prereview-results.json`, consumed by the Pre-Review dashboard tab. Partial reports remain visible; completed analysis does not mean PASS.
@@ -244,16 +212,23 @@ The [dialogue-hook design proposal](docs/specs/2026-09-08-grill-goal-dialogue-ho
 
 ### Install
 
+Claude Code:
+
 ```bash
-# Claude Code
 claude plugin marketplace add bacoco/shipguard
 claude plugin install shipguard@shipguard
+```
 
-# Codex
+Codex:
+
+```bash
 codex plugin marketplace add bacoco/shipguard
 codex plugin add shipguard@shipguard
+```
 
-# Browser lanes
+Browser lanes:
+
+```bash
 npm install -g agent-browser && agent-browser install --with-deps
 ```
 
@@ -349,26 +324,26 @@ The review dashboard uses **draggable annotation cards** to mark visual bugs on 
 
 ### sg-visual-run options
 
-```bash
-/sg-visual-run                                  # Interactive — choose scope
-/sg-visual-run I changed the sidebar, check it  # Natural language
-/sg-visual-run --from-audit                     # Test audit-impacted routes
-/sg-visual-run --from-logic                     # Test routes flagged by Logic Audit
-/sg-visual-run --from-process                   # Test routes flagged by process check
-/sg-visual-run --regressions                    # Re-run previously failed tests
-/sg-visual-run --all                            # Full suite
-```
+| Command | Effect |
+|---|---|
+| `/sg-visual-run` | Interactive — choose scope |
+| `/sg-visual-run I changed the sidebar, check it` | Natural language |
+| `/sg-visual-run --from-audit` | Test audit-impacted routes |
+| `/sg-visual-run --from-logic` | Test routes flagged by Logic Audit |
+| `/sg-visual-run --from-process` | Test routes flagged by process check |
+| `/sg-visual-run --regressions` | Re-run previously failed tests |
+| `/sg-visual-run --all` | Full suite |
 
 Internally, ShipGuard unions the routes found by Code Audit, Logic Audit, and Process Check before
 the visual pass. The user does not need to select or name those lanes.
 
 ### Discover options
 
-```bash
-/sg-visual-discover                    # Current project
-/sg-visual-discover --all              # Full discovery
-/sg-visual-discover --refresh-existing # Regenerate existing manifests
-```
+| Command | Effect |
+|---|---|
+| `/sg-visual-discover` | Current project |
+| `/sg-visual-discover --all` | Full discovery |
+| `/sg-visual-discover --refresh-existing` | Regenerate existing manifests |
 
 Supports Next.js (App Router & Pages Router), React Router, Vue, Angular.
 
@@ -414,12 +389,12 @@ Both feed into the same pipeline: `sg-visual-run` executes them, `sg-visual-revi
 
 ### Options
 
-```bash
-/sg-record http://localhost:3000                              # Interactive — asks for name on stop
-/sg-record http://localhost:3000 --name login-flow            # Preset name
-/sg-record http://localhost:3000 --storage auth.json          # Skip login (reuse saved auth)
-/sg-record http://localhost:3000 --save-storage auth.json     # Save auth for future recordings
-```
+| Command | Effect |
+|---|---|
+| `/sg-record http://localhost:3000` | Interactive — asks for name on stop |
+| `/sg-record http://localhost:3000 --name login-flow` | Preset name |
+| `/sg-record http://localhost:3000 --storage auth.json` | Skip login (reuse saved auth) |
+| `/sg-record http://localhost:3000 --save-storage auth.json` | Save auth for future recordings |
 
 ---
 
@@ -464,11 +439,11 @@ By default, `auto` mode dispatches audit agents on **Opus 4.7** (deep bug hunt �
 
 Haiku is banned for audit work — the skill refuses `--model=haiku` (too shallow for real bug hunting).
 
-```bash
-/sg-code-audit deep --model=opus          # Critical audit with maximum depth
-/sg-code-audit --model=sonnet             # Run when Opus weekly cap is tight
-/sg-code-audit deep --model=opus --focus=src/auth/  # Max rigor on auth code
-```
+| Command | Effect |
+|---|---|
+| `/sg-code-audit deep --model=opus` | Critical audit with maximum depth |
+| `/sg-code-audit --model=sonnet` | Run when Opus weekly cap is tight |
+| `/sg-code-audit deep --model=opus --focus=src/auth/` | Max rigor on auth code |
 
 **Why Opus dispatch by default:** Deep/paranoid rounds hunt subtle cross-file and logic bugs, where Opus 4.7's reasoning advantage turns into real findings. Anthropic's benchmarks show Opus 4.7 at 87.6% SWE-bench Verified vs 79.6% for Sonnet 4.6.
 
@@ -476,9 +451,11 @@ Haiku is banned for audit work — the skill refuses `--model=haiku` (too shallo
 
 By default, ShipGuard detects what changed and asks whether to limit the audit:
 
+```bash
+/sg-code-audit
 ```
-/sg-code-audit       # "12 files changed since main. Audit only what changed?"
-```
+
+ShipGuard then asks: "12 files changed since main. Audit only what changed?"
 
 Override with flags:
 
@@ -577,11 +554,9 @@ Results are written to `visual-tests/_results/` (created if missing; legacy `.co
 - `impacted_backend[]` — API endpoints/services affected (reported in dashboard)
 
 **`audit-results.toon`** (compact, ~40% fewer tokens):
-```
-# bugs[107]{id,severity,category,file,line,title,verified,score}:
-r1-z01-001,high,logic-error,src/components/foo.tsx,71,key={index} on list,true,95
-r1-z01-002,medium,error-handling,routes/chat.py,142,bare except,uncertain,55
-```
+`# bugs[107]{id,severity,category,file,line,title,verified,score}:`\
+`r1-z01-001,high,logic-error,src/components/foo.tsx,71,key={index} on list,true,95`\
+`r1-z01-002,medium,error-handling,routes/chat.py,142,bare except,uncertain,55`
 
 Header-once + CSV-rows encoding. Used by `sg-improve` for cheaper LLM analysis.
 
@@ -601,14 +576,14 @@ No ML model. No fine-tuning. Just structured memory and adaptive prompts — eac
 
 After each audit or test session, extract what worked and what didn't.
 
-```bash
-/sg-improve                  # Full loop — local learnings + GitHub issue
-/sg-improve --local-only     # Save learnings locally, skip GitHub
-/sg-improve --dry-run        # Preview what would be saved
-/sg-improve --rollback[=#N]  # Undo the last (or a specific) sg-improve (safety net)
-/sg-improve --history        # List all snapshots
-/sg-improve --keep-all       # Never prune old snapshots (default keeps last 5)
-```
+| Command | Effect |
+|---|---|
+| `/sg-improve` | Full loop — local learnings + GitHub issue |
+| `/sg-improve --local-only` | Save learnings locally, skip GitHub |
+| `/sg-improve --dry-run` | Preview what would be saved |
+| `/sg-improve --rollback[=#N]` | Undo the last (or a specific) sg-improve (safety net) |
+| `/sg-improve --history` | List all snapshots |
+| `/sg-improve --keep-all` | Never prune old snapshots (default keeps last 5) |
 
 **What gets learned:**
 
@@ -649,11 +624,11 @@ Run 2: agents see the pattern in their checklist → catch it on first scan ✓
 
 Scan GitHub for techniques that could make ShipGuard better.
 
-```bash
-/sg-scout                                # Full scan — find relevant repos
-/sg-scout https://github.com/owner/repo  # Deep-dive on one repo
-/sg-scout --topic=self-improving         # Focus on auto-optimization
-```
+| Command | Effect |
+|---|---|
+| `/sg-scout` | Full scan — find relevant repos |
+| `/sg-scout https://github.com/owner/repo` | Deep-dive on one repo |
+| `/sg-scout --topic=self-improving` | Focus on auto-optimization |
 
 Each technique is scored on **impact, novelty, applicability, and effort**. High-scoring ideas become GitHub issues on `bacoco/ShipGuard`. All findings accumulate in `docs/scout-reports/techniques-library.md`.
 
@@ -700,25 +675,41 @@ protection. Community adapters are welcome.
 
 ## Quick Start
 
+Install:
+
 ```bash
-# Install
 claude plugin marketplace add bacoco/shipguard
 claude plugin install shipguard@shipguard
 npm install -g agent-browser && agent-browser install --with-deps
+```
 
-# Everything at once, scoped to your diff
+Everything at once, scoped to your diff:
+
+```bash
 /sg-ship
+```
 
-# …or a single lane — audit your code
+…or a single lane — audit your code:
+
+```bash
 /sg-code-audit
+```
 
-# Record a test manually
+Record a test manually:
+
+```bash
 /sg-record http://localhost:3000
+```
 
-# Run all tests
+Run all tests:
+
+```bash
 /sg-visual-run
+```
 
-# Learn from the session
+Learn from the session:
+
+```bash
 /sg-improve
 ```
 
@@ -731,8 +722,10 @@ base_url: "http://localhost:3000"
 credentials:
   username: "testuser"
   password: "testpass"
-build_command: "docker compose up -d --build frontend"  # optional
+build_command: "docker compose up -d --build frontend"
 ```
+
+`build_command` is optional.
 
 See [`examples/`](examples/) for canonical manifest examples (config, shared login, and auth/chat/documents test manifests).
 

@@ -601,8 +601,128 @@ Review B `7966513519` reproduced 3 shell cases and a PyYAML gap. Review A `79665
 - Mutation: removing any one of these fixes, the `eval` prefix, the `-c` line break, the here-string descriptor, the PyYAML origin, the hook's finding rule or the creation by `Edit`, makes its smoke test fail.
 - Version: `pdd-analyzers` 0.13.1.
 
+## D23. A compared `"__doc__"` string is a value only when nothing can use it as a key (#297)
+
+### Problem
+
+`pdd-analyzers` 0.13.1 reported `doc-reinjection` for every expression whose value folds to `__doc__`. In a plain comparison such a string is only a value, and nothing reads or writes documentation. Code that inspects other code was therefore blocked.
+
+### Successive fixes and why they were not enough
+
+`f6488c7` exempted every direct operand of an `ast.Compare`. Both reviews of #298 refused it:
+
+- Review A: a value compared to `"__doc__"` and then used as an attribute name was no longer reported. Examples: `if k == "__doc__": return getattr(x, k)`, `if k != "__doc__": return` followed by `setattr(x, k, v)`, `for k, v in vars(x).items(): if k == "__doc__": return v`, the ternary form, and `"__doc__" in dir(x)` or `in vars(x)`.
+- Review B: a comparison operator can pass the key to user code. Example: a class whose `__eq__` calls `setattr(self, key, …)`. B also showed key selection with `next(k for k in dir(str) if k == "__doc__")`.
+- Review A on `6242edd`: a guard and its use in two scopes (`self.k`, a module name `K`).
+- Second review B, on `6242edd`, found two remaining forms. One is an assignment inside the comparison, `if (key := record["key"]) == "__doc__": return getattr(str, key)` (also with `setattr`): the target `key` is what gets reused, not the compared expression. The other is a key chosen by a predicate, `next(filter(lambda k: k == "__doc__", dir(str)))`.
+- Third review B, on `37f4898`, found two more variants. In one, a comprehension variable named like a global key hid the module-wide check, because comprehension targets were counted as local to the whole function. In the other, a local predicate `def keep(k): if k == "__doc__": return True` was passed to `filter(keep, dir(str))`.
+
+- Fourth review B, on `9c4e802`, rebound the key of an accepted `for` loop. One variant rebinds it with `match … case str() as key:`, the other with `(key := value)` in a generator. Both read `str.__doc__` and came out `clean`. The proof was therefore reduced to the simple comprehension, and loops are no longer accepted.
+
+Each fix closed one Python construction and the next review found another. The global control therefore asked for a rule at file level instead of further case-by-case tracking.
+
+### Rule in 0.13.2
+
+A literal or folded `"__doc__"` that is a direct operand of a comparison is exempt only when all of the following hold. Otherwise it is reported, as in 0.13.1.
+
+1. **The file has no unresolved dynamic consumer of attribute names.** The lists come from `parameters.json`.
+   - **Introspection or indirect access:** `dir`, `vars`, `getmembers`, `getmembers_static`, `globals`, `locals`, `attrgetter`, `methodcaller`, `__import__`, `__builtins__`, `__dict__`, `__slots__`, `__getattribute__`, `__getattr__`, `__setattr__`, `__delattr__`, and the comparison methods `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__` and `__contains__`. Each counts as a name, an attribute, a definition, an argument, an import or a keyword. A dunder also counts as a string, as in `type(…, {"__eq__": …})`.
+   - **Code execution:** the builtins `eval`, `exec` and `compile`, as a bare name or through `builtins`. A method of another object with the same name, such as `re.compile(…)`, compiles a regular expression and runs no Python code, so it does not count. Plain strings such as `mode="exec"` do not count either.
+   - **Dynamic access:** `getattr`, `setattr`, `hasattr`, `delattr` or `getattr_static`. Any use other than a direct call counts (alias, value, import alias, definition). A direct call counts when its name argument is not proven.
+   - **A proven name** is either a safe literal or the target of a simple comprehension. A safe literal is a constant identifier that is not a dunder and not one of the listed names. The call must itself be the element of the comprehension (for a dict comprehension, its key or its value). The comprehension must have:
+     - exactly one non-asynchronous generator and no condition;
+     - a simple name as target;
+     - a closed tuple or list of safe literals as iterable;
+     - inside it, no `:=`, `lambda`, nested comprehension, conditional expression, boolean operator, `await` or `yield`.
+
+     Example: `[getattr(node, c, None) for c in ("body", "orelse", "finalbody")]`. A `for` loop never proves a name: its variable can be rebound by an assignment, `:=`, a `match` capture or other means. The analyzer does not keep a list of those means.
+2. **The comparison is used in place.** It contains no `:=`, and its result does not leave through a `lambda`, `return`, `yield`, `yield from` or assignment. A test (`if`, `while`, `assert`, a conditional or comprehension condition) or an argument such as `sum(…)` keeps it in place.
+3. **No other operand is reused, and none is bound together with other values** (`for k, v`, `zip`, unpacking). Reuses as an assignment target or as an operand of another comparison do not count.
+   - Reuse is checked in the innermost scope: comprehension, function, class or module. Each comprehension is its own scope for its targets and never makes them local to the whole function.
+   - The check extends to each enclosing scope as long as the operand depends on a name that is not local there. Such names include a global, the method receiver, or a name from a class body.
+
+There is no exception by project, file, variable or path. The analyzer does not try to emulate Python: anything it cannot prove keeps the finding.
+
+The trade-off: a file that inspects attributes dynamically loses the exemption entirely, even for comparisons that are unrelated to that inspection. In such a file a compared `"__doc__"` may become a real access through a path the analyzer does not follow, so the 0.13.1 behaviour is kept there.
+
+### Cases (gate with PDD `c0315e82`, Node 22.14.0; every positive case runs in `python3 -I` and really reaches `__doc__`)
+
+| Case | 0.13.1 | `f6488c7` | 0.13.2 final |
+|---|---|---|---|
+| `if node.attr == "__doc__":` (#297) | reported | `clean` | `clean` |
+| `if getattr(t, "id", None) == "__doc__":` (#297) | reported | `clean` | `clean` |
+| `assert "__doc__" in message` (#297) | reported | `clean` | `clean` |
+| Loop over `ast.walk(tree)` with two `if` tests on `node.attr` and `getattr(node, "id", None)` | reported | `clean` | `clean` |
+| `assert sum("a.py" in f and "__doc__" in f for f in erreurs) == 2` | reported | `clean` | `clean` |
+| `if k == "__doc__": return getattr(x, k)`, same with `setattr`, `vars(x)[k]`, `vars(x)[k] = v` | reported | **`clean`** | reported |
+| `if k != "__doc__": return` followed by `setattr(x, k, v)` | reported | **`clean`** | reported |
+| `for k in dir(x): if k == "__doc__": sys.stdout.write(getattr(x, k))` | reported | **`clean`** | reported |
+| `for k, v in vars(x).items(): if k == "__doc__": return v` (also `zip`) | reported | **`clean`** | reported |
+| `getattr(x, k) if k == "__doc__" else None` | reported | **`clean`** | reported |
+| `"__doc__" in dir(x)`, `in vars(x)`, `in type(x).__dict__`, `not in x.__dict__`, through an alias `names = dir(x)` | reported | **`clean`** | reported |
+| Class with `__eq__` or `__contains__` that uses the key; same through `type(…, {"__eq__": …})` or `T.__eq__ = …` | reported | **`clean`** | reported |
+| `next(k for k in dir(str) if k == "__doc__")` then `getattr(str, key)` | reported | **`clean`** | reported |
+| `self.k == "__doc__"` in one method, `getattr(x, self.k)` in another; module name `K` compared in one function, read in another | reported | **`clean`** | reported |
+| `node.attr == "__doc__"` in one method or function, `node.attr` used in another with its own local `node` | reported | `clean` | `clean` |
+| `if (key := record["key"]) == "__doc__":` then `getattr(str, key)` or `setattr(o, key, …)` | reported | **`clean`** | reported |
+| `next(filter(lambda k: k == "__doc__", dir(str)))`, same with a `def` predicate that returns the comparison, directly or through a variable; `yield k == "__doc__"` | reported | **`clean`** | reported |
+| Nested or chained comparison in a `return`, `lambda s: s == "__doc__"` | reported | `clean` | reported |
+| The same nested or chained comparison in an `if` or an `assert` | reported | `clean` | `clean` |
+| A global `key` compared in a function where a comprehension has a target also named `key`, then `getattr(x, key)` elsewhere (same with the target renamed) | reported | **`clean`** | reported |
+| `def keep(k): if k == "__doc__": return True`, then `filter(keep, dir(str))` | reported | **`clean`** | reported |
+| AST comparisons plus `[getattr(node, c, None) for c in ("body", "orelse", "finalbody")]`, or a dict comprehension `{c: getattr(node, c, None) for c in (…)}`, in the same file | reported | `clean` | `clean` |
+| The same through a `for` loop over a closed tuple, with or without rebinding (`match` capture, `:=` in a generator, assignment); a comprehension with a condition or a conditional expression | reported | `clean` | reported |
+| AST comparisons plus `ast.parse(source, mode="exec")`, or plus a module-level `re.compile(…)` beside the proven comprehension | reported | `clean` | `clean` |
+| `getattr(node, c)` in the `else` of a `for` over a closed tuple, or in an iterable evaluated before `c` is bound; `eval(…)`; `builtins.compile(…)` | reported | `clean` | reported |
+| Same file with `("body", "__dict__")`, with `node._fields` as iterable, with a rebound loop variable, `g = getattr`, `hasattr(node, k)`, `dir(x)` or `compile(…)` | reported | `clean` | reported |
+| `getattr(x, "__doc__") == y`, `x.__doc__ == "t"`, `vars(x)["__doc__"] == "t"`, `inspect.getdoc(x) == "t"`, walrus `(n := "__doc__") == w` | reported | reported | reported |
+
+### Cost
+
+The global control observed that an earlier version did work on every comparison and resolved aliases recursively, which grows exponentially on a diamond-shaped graph of assignments (22 levels: 34.5 s).
+
+That alias resolution is gone: the file-level rule makes it unnecessary.
+- A file without a compared `"__doc__"` does no extra work.
+- Otherwise the file is scanned once for dynamic consumers.
+- Reuse is checked only for the operands of the comparisons concerned, and only on nodes of the same type.
+
+The smoke test keeps a 60-level diamond and an 800-link chain.
+
+### Limits (conservative by choice)
+
+- **Dynamic files.** Any dynamic consumer anywhere in the file removes every exemption, even an unrelated one. Only a safe literal or the target of a simple comprehension over safe literals is proven. A `for` loop over the same tuple is not.
+- **Flow is not followed.** Any reuse of the compared value keeps the finding, even when the flow excludes `__doc__` (`if k == "__doc__": continue`, then another use of `k`).
+- **Escaping results.** A comparison that is returned, assigned, yielded or written in a `lambda` keeps the finding, even when it only compares data.
+- **Other modules.** Consumers in other modules are not seen. A predicate or key handed to another module that uses `getattr` is the same limit as a dynamic name in that module, which was not resolved before either.
+- **Computed names** that are not literals are still not resolved.
+
+### Evidence
+
+- **Smoke test.** The cases above are in `analyzers-smoke-test.mjs`, except the `match` variant, which is checked separately (see below). The operational forms (AST comparisons plus `getattr` as the element of a simple list or dict comprehension over safe literals) are `clean`. The same access through a `for` loop is reported, and so is each unsafe variant of the same file. The cases taken from the reviews were run in `python3 -I` and reach `__doc__`. The other reported cases, such as a loop without rebinding or a comprehension with a condition, are conservative refusals and are not claimed to reach it.
+- **Mutations of the previous version.** They were run on the version before the file-level rule. Removing one of its conditions made a named case fail:
+  - the comparison method: `doc-operator-eq.py`;
+  - reuse: `doc-compared-reused.py`;
+  - namespace: `doc-member-dir.py`;
+  - bound together: `doc-guarded-zip.py`;
+  - propagation: `doc-diamond-namespace.py`.
+- **Current version.** At the global control's request, no mutation run was made on it. Its evidence is the smoke cases. The `match` variant from the fourth review B needs Python 3.10 or later. With Python 3.13 it is reported; with Python 3.9 the file is `invalid`, never `clean`. The smoke suite runs on the system Python, so it does not contain this variant. The recursive variant was stopped before it ended and is not counted.
+
+### Versions
+
+- `pdd-analyzers` moves from 0.13.1 to 0.13.2: a compatible fix, with no change to the report schema, the exit codes or the rule.
+- ShipGuard moves from 2.19.0 to 2.19.1: a patch release that ships that package and the README fix. Tag `v2.19.0` stays as it is.
+- `release/inputs.json` is pinned to the final analyzer tree.
+
+### README presentation (same lot)
+
+The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in example blocks and a raw HTML table, all present on `main`. The README was changed as follows:
+
+- **Comments in example blocks:** moved into the adjacent prose (labels, command tables, sentences). Every command and every comment text is kept.
+- **Six-module table:** now native `###` sections with the same text.
+- **`audit-results.toon` sample:** shown as three lines of inline code separated by Markdown hard line breaks, each line identical byte for byte. A fenced block cannot be used: an unlabeled, `text` or `console` block is probed as shell, and its `# bugs[…]` header reads as a comment, which leaves the file indeterminate. The `#` header is required data per `sg-code-audit/references/output-schema.md`.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No release, tag or changelog entry. Only the separately versioned `pdd-analyzers` package changes version.
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.2).
