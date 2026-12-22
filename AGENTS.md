@@ -58,8 +58,10 @@ Before creating a branch, run `git fetch origin` and base the new branch on `ori
 plugins/shipguard/                   # The plugin itself
 ├── .claude-plugin/plugin.json       # Plugin manifest (name and release version)
 ├── .codex-plugin/plugin.json        # Codex plugin manifest
-├── hooks/hooks.json                 # Mission-lock + opt-in dialogue checks
-├── docs/                            # sandbox.md, codex-migration.md
+├── hooks/hooks.json                 # Mission-lock + opt-in dialogue checks + opt-in write gate
+├── cli/zero-comment-gate.mjs        # Zero-dependency gate; contract in docs/zero-comment-gate.md
+├── analyzers/pdd-analyzers/         # Separately versioned analyzer package (own package.json)
+├── docs/                            # sandbox.md, codex-migration.md, zero-comment-gate.md
 ├── examples/                        # e.g. client-validation-report.html
 └── skills/                          # 23 canonical skills + 1 deprecated alias
     ├── grill-goal/                  # Human interview → confirmed synthesis → standalone Markdown goal

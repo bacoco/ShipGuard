@@ -1,0 +1,113 @@
+# Zero-comment gate: decision record
+
+Issue [#288](https://github.com/bacoco/ShipGuard/issues/288). Base `c198d4bf`. Contract:
+[`plugins/shipguard/docs/zero-comment-gate.md`](../../plugins/shipguard/docs/zero-comment-gate.md).
+
+**Before.** ShipGuard had no check of written files. `PostToolUse` ran only `dialogue-check.mjs`.
+**After.** A dependency-free gate command, a separately versioned analyzer package and an opt-in
+post-write hook. Nothing is rewritten on detection.
+
+Each entry lists the constraint, the options, the choice, the reasons and the evidence.
+
+## D1. Where the analyzer package lives
+
+- Constraint: analyzers stay outside the zero-dependency core. The hook must find them in an
+  installed plugin.
+- Options: (a) a separate repository; (b) a top-level `packages/` directory; (c) `plugins/shipguard/analyzers/pdd-analyzers/`
+  with its own `package.json`, version and report schema.
+- Choice: (c). The package ships inside the plugin, so the hook can resolve it next to the gate. The
+  core reaches it only through a subprocess and the `pdd-analyzers/1` JSON contract.
+- Rejected: (a) needs a new repository and a second distribution channel, outside this change.
+  (b) is not part of the plugin, so an installed hook could not find it.
+- Evidence: the gate smoke test asserts that the gate imports only `node:` modules. Missing, malformed or
+  crashing analyzer packages yield exit 2.
+
+## D2. JavaScript and TypeScript parsing
+
+- Constraint: only syntactic facts. A `/` can start a regular expression or a division, and JSX text may contain `//`.
+- Options: (a) the TypeScript compiler as a pinned dependency; (b) a hand-written lexer; (c) a Node
+  built-in (Node 20 exposes no parser).
+- Choice: (a), `typescript` 5.9.3, pinned with registry integrity in `package-lock.json`. Comments
+  are collected as leading and trailing trivia of every token of the parse tree. JSDoc subtrees and
+  JSX text are skipped.
+- Rejected: (b) would decide regex-versus-division without parser context.
+- Consequences: `npm ci --prefix plugins/shipguard/analyzers/pdd-analyzers` is required. Without it,
+  JS/TS files are `unavailable` (exit 2), and the analyzer smoke test fails with the install
+  command instead of passing untested.
+- Evidence: the analyzer smoke test covers trailing comments, comments in template substitutions,
+  `// @ts-ignore`, JSX text, regular expressions containing `//`, and divisions.
+  Mutation check: when trailing ranges are removed, the test fails.
+
+## D3. Python and YAML
+
+- Choice: CPython `tokenize` for comments and the shebang, and `ast` for docstrings, inert strings
+  and `__doc__`. For YAML, PyYAML tokens. Any `#` in the text between tokens is a comment. Any other
+  character there is `indeterminate`.
+- Interpreter flags: `python3 -E`, not `-I`. `-I` also hides user site-packages, where PyYAML was
+  installed on the development host, and that made every YAML file `unavailable`. `-E` still ignores
+  the `PYTHON*` variables. The script directory is the package's own.
+- Evidence: the test passes Python files with comments, a shebang, an encoding cookie, docstrings
+  at three levels, an inert string, `description=__doc__` and `f.__doc__`. A YAML `#` inside a
+  quoted scalar or a block scalar is not reported.
+
+## D4. Shell, Rust and SQL
+
+- Constraint: no native AST tool was available (no `shfmt`, `tree-sitter` or parse-only `rustc`),
+  and installing host tools was out of scope.
+- Choice: deterministic lexers in the package. For shell, `bash -n` (no execution, empty
+  environment apart from `PATH`) also validates the syntax. Constructs whose lexing depends on
+  context or dialect are `indeterminate`, never clean.
+- Bash rules were observed, not assumed, on bash 3.2: `#` after `>`, `;`, `|`, `&` opens a comment.
+  After a backslash-newline it continues the current word. Inside `(( ))` it is not a comment
+  (arithmetic error). Inside `[[ ]]` it is one.
+- Evidence: positive and negative fixtures per language, including here-documents, `$#`, `${#x}`,
+  `16#ff`, raw strings, char literals and lifetimes, nested Rust block comments, `#[doc = ...]`,
+  SQL dollar quoting and `E'...'`. Mutation checks on shell comments and Rust `doc` attributes fail
+  the test.
+
+## D5. Literals
+
+- Owner decision: the detector settles proven syntactic facts. Possibly externalizable literals
+  need an inventory and a reasoned review decision.
+- Choice: literals that contain whitespace, and JS directive prologues, are listed in `inventory`
+  with positions. They are not findings and do not change the exit code.
+
+## D6. Exit codes and rule identity
+
+- Choice: reuse the 0/1/2/3 meanings and the 2 > 3 > 1 > 0 precedence of `shipguard.mjs`. A file
+  that changed between hashing and the end of the check is `stale` (exit 2). A rule fingerprint
+  mismatch is exit 3. A missing `pdd` is exit 2, and the analysis is still reported.
+- Rule check: the gate hashes the exact bytes of `pdd rule` and compares the hash with
+  `pdd rule --sha256`, then with an expected fingerprint when the caller pins one. There is no skip
+  option. `pdd rule --json` is not consumed because its shape is not published yet.
+- Evidence: the gate smoke test uses a fake `pdd`. It covers verified, consistent, pinned mismatch,
+  self-hash mismatch, text without a final line feed, an absent command, stale input and usage
+  errors.
+
+## D7. Hook behavior
+
+- Constraint: report, never rewrite. Any new blocking rule requires the requester's agreement.
+- Choice: opt-in through `SHIPGUARD_WRITE_GATE=1`, like the dialogue hooks. The result is reported
+  as `additionalContext` and is silent when clean. Blocking review or delivery is left to the
+  caller, which reads the gate's exit code.
+- Shell coverage: a `PreToolUse` snapshot of modified and untracked Git files (size and
+  modification time), compared after the command. Without a snapshot, every modified or untracked
+  file is checked, which can over-report but never under-reports. Outside Git, the hook states that
+  coverage is unknown.
+- Evidence: the hook smoke test runs in a temporary Git repository. It covers opt-in, Write/Edit,
+  relative paths, reads ignored, patches (add, update, move, delete), shell snapshots, the fallback,
+  silent shells, unknown coverage, an absent `pdd` and agreement between `hooks.json` and
+  `WRITE_TOOLS`. Patch, snapshot and declared-path mutations each fail the test.
+
+## D8. Output through pipes
+
+- Found while self-checking: `process.exit()` right after writing to a pipe truncated reports above
+  about 16 KiB. The gate then saw no JSON and returned exit 2.
+- Choice: set `process.exitCode`. A gate test with 3000 findings fails on the old code and passes on
+  the new one.
+
+## Not changed here
+
+- The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
+  maintained separately.
+- No release, tag, version bump or changelog entry.
