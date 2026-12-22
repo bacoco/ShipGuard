@@ -535,6 +535,13 @@ Node 22.14.0, npm 10.9.2, Python 3.9.6, gh 2.62.0.
 | Hook with an absent `pdd` | `deny`, "the check could not run" |
 | Method without an attestation, both blocks run as written, `DEST` in a temporary directory | exit 0; second build gives the same bundle `0a0fc6ae…` and components; `rule --sha256` prints `5b8b5a7a…`; the four variables set |
 
+The rehearsal above built plugin 2.18.7. Review B rebuilt the 2.19.0 head
+`ff53fc1f` twice: the components and the uncompressed tar were identical,
+but the archives differed (`178c5ffa…` with Python 3.12, `596d2f48…` with
+Python 3.9) by the gzip header byte that names the operating system. To
+compare whole archives, build with the same Python. Otherwise compare the
+components of the manifests, as `check_bundle` does.
+
 ### Publication prerequisites checked on Dev
 
 | Item | State |

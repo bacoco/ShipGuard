@@ -3,10 +3,13 @@
 ## 2.19.0 — 2026-12-22
 
 Changes since [2.18.7](https://github.com/bacoco/ShipGuard/releases/tag/v2.18.7),
-covering `v2.18.7..a1040ab442a4e81d3431b06350a4685c3fd1af8c`.
+covering `v2.18.7..734132d4631b4d1c608fd7afb5753c8aba21dcd8`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.13.1 (`734132d`)
+- Fix the cases found by reviews A and B of ff53fc1f (D22) (`017b4d7`)
+- Prepare release 2.19.0 (`ff53fc1`)
 - Record gh variants and attribute the Actions finding to the global control (`a1040ab`)
 - Record the activation method, its rehearsal and publication prerequisites (`c3c131e`)
 - Pin release inputs to pdd-analyzers 0.13.0 (`69096b4`)
