@@ -239,7 +239,7 @@ function main() {
       }
       const evaluation = evaluateReviewState(state, {
         sentinels,
-        requireDistinctModelFamilies: flags['require-distinct-families'] === 'true',
+        requireDistinctModelFamilies: flags['require-distinct-families'] === 'true' ? true : undefined,
       });
       writeJsonOut(evaluation, flags.out);
       process.exitCode = evaluation.approved ? 0 : 1;

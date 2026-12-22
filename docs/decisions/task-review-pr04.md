@@ -65,7 +65,18 @@ Starting from `origin/main` at `c198d4bf`, issue `#289` requests two task-specif
 - **Structured machine diagnostics:** Error and warning records use structured `{ code, field }` entries with zero prose sentences inside the `.mjs` source.
 - **Non-override test accuracy:** The deterministic omitted-5th-decision fixture verifies only that four approving specialists cannot override an injected Agent B rejection; automated model detection of omitted decisions remains unmeasured.
 
-### 8. Limits and remaining checks
+### 8. Hardening from independent review A
+
+- **Sealed `write_tracking` digest (V2):** `write_tracking_digest` is bound into `assiette`, so flipping `write_tracking` from `lost_unproven` to `complete` after snapshot creation fails `verifySnapshotDigest` or invalidates verdicts (`stale_snapshot`).
+- **Required `agent_b_blind_bundle` (V3):** `evaluateReviewState` requires a present `agent_b_blind_bundle` matching `target: "agent-b-blind"` and `snapshot_digest`, scanned against sentinels and envelope forbidden keys/links.
+- **Code entries bound to actual Git content (V4):** `snapshotFromWorktree` verifies every `new_code_entries` item against the actual working-tree file and every `old_code_entries` item against `base_sha`. Mismatches are bound in `code_entry_mismatches_digest` and block approval; malformed/empty entries are rejected.
+- **Mandatory `current_snapshot` for live verification (V5):** `evaluateReviewState` rejects states missing `current_snapshot` (`missing_current_snapshot`), so `cli.mjs verify` without `--repo` cannot silently approve a stale verdict.
+- **Strict consumer-proof classification and sensitivity (V6):** `validateTextProofs` restricts `classification` to known classes, requires a non-empty `consumer`, and rejects `operational_resource` proofs whose `with_text_result` and `without_text_result` are identical (`insensitive_consumer_proof`).
+- **Specialist independence from author and reviewers (V7):** `evaluateReviewState` and pre-delivery bundle checks reject any specialist sharing `identity_id` or `session_id` with `author`, `agent-a`, or `agent-b`.
+- **CLI preserves state policy (V8):** `cli.mjs verify` passes `requireDistinctModelFamilies: true` only when the flag is set and `undefined` otherwise, preserving `state.require_distinct_model_families: true`.
+- **Envelope-only forbidden-key/URL checks on blind bundles (V9) and tolerant percent-decoding:** Source file contents (`old_code_entries[].content`, `new_code_entries[].content`, `parameters[].content`, `resources[].content`, `code_excerpt[].content`) remain opaque to forbidden-key and issue/PR-URL checks so legitimate code containing API URLs or JSON keys named `why`/`decisions` is not falsely blocked, while sentinels are always scanned everywhere (including after a stray `%` via `decodePercentSequences`).
+
+### 9. Limits and remaining checks
 
 - `plugins/shipguard/task-review/` validates the deterministic contract and inputs supplied by a caller/orchestrator; it does not by itself launch isolated model sessions or enforce OS-level filesystem sandboxing across external agents.
 - Real multi-model pilot measurements (latency, cost, detection rate, false alarms) for the four optional specialists remain unmeasured and are documented as a separate evaluation step.

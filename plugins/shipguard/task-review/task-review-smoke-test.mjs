@@ -202,13 +202,31 @@ function resignSeal(seal) {
   return { ...body, seal_digest: sha256Hex(canonicalJson(body)) };
 }
 
+function makeBlindBundle(snapshot) {
+  return {
+    schema_version: '1.0.0',
+    target: 'agent-b-blind',
+    snapshot_digest: snapshot.snapshot_digest,
+    tree_digest: snapshot.tree_digest,
+    base_sha: snapshot.base_sha,
+    tool_binding: snapshot.tool_binding,
+    problem_statement: snapshot.problem_statement,
+    old_code_entries: snapshot.old_code_entries,
+    new_code_entries: snapshot.new_code_entries,
+    parameters: snapshot.parameters,
+    resources: snapshot.resources,
+  };
+}
+
 function makeValidState(snapshot, overrides = {}) {
   const cycle = overrides.cycle ?? 0;
   const blindSeal = overrides.agent_b_blind_seal ?? makeSeal(snapshot, { cycle });
   return {
     snapshot,
+    current_snapshot: snapshot,
     author: { identity_id: 'author-1', session_id: 'session-author', model_family: 'family-gamma' },
     agent_a_verdict: makeVerdict(snapshot, { cycle }),
+    agent_b_blind_bundle: makeBlindBundle(snapshot),
     agent_b_blind_seal: blindSeal,
     agent_b_verdict: makeVerdict(snapshot, {
       role: 'agent-b',
@@ -374,11 +392,85 @@ for (const [label, snapPatch, code] of [
   ['short ref in problem_statement', { problem_statement: 'See org/example#101 for context' }, 'leak_issue_pr_reference'],
   ['relative path in problem_statement', { problem_statement: 'Check /pull/102 notes' }, 'leak_issue_pr_link'],
   ['encoded sentinel in resources', { resources: [{ path: 'src/r.json', content: `x=${encodeURIComponent(SENTINEL)}` }] }, 'leak_sentinel'],
+  ['stray percent encoded sentinel', { resources: [{ path: 'src/r.json', content: `x=%${encodeURIComponent(SENTINEL)}` }] }, 'leak_sentinel'],
+  ['forbidden key on code wrapper', { new_code_entries: [{ path: 'src/a.mjs', content: 'export const a = 1;', rationale: 'sneaky' }] }, 'leak_forbidden_key'],
 ]) {
   const res = buildAgentInputBundle(makeBaseSnapshot(snapPatch), { target: 'agent-b-blind', sentinels: [SENTINEL] });
   assert.equal(res.ok, false, label);
   assert.ok(res.errors.some((e) => e.code === code), label);
 }
+
+const legitCodeSnap = makeBaseSnapshot({
+  new_code_entries: [
+    { path: 'src/api.mjs', content: 'export function get() { return fetch("https://api.github.com/repos/o/r/issues/1"); }' },
+    { path: 'src/data.json', content: '{"why":"timeout","decisions":["retry"]}' },
+  ],
+});
+assert.equal(buildAgentInputBundle(legitCodeSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] }).ok, true);
+
+const missingBundleEval = evaluateReviewState(makeValidState(baseSnap, { agent_b_blind_bundle: undefined }));
+assert.equal(missingBundleEval.approved, false);
+assert.ok(missingBundleEval.errors.some((e) => e.code === 'missing_agent_b_blind_bundle'));
+
+const wrongDigestBundleEval = evaluateReviewState(makeValidState(baseSnap, {
+  agent_b_blind_bundle: { ...makeBlindBundle(baseSnap), snapshot_digest: sha256Hex('other') },
+}));
+assert.equal(wrongDigestBundleEval.approved, false);
+assert.ok(wrongDigestBundleEval.errors.some((e) => e.code === 'blind_bundle_snapshot_mismatch'));
+
+const bAsSp2 = makeSeal(baseSnap, { role: 'specialist-2', phase: 'initial_analysis', identity_id: 'reviewer-b', session_id: 'session-b', content: { entry_id: 'DEC-1', status: 'consistent' } });
+assert.ok(buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: validSeal, sealed_specialists: [bAsSp2] }).errors.some((e) => e.code === 'specialist_shares_identity'));
+const bAsSp2Eval = evaluateReviewState(makeValidState(baseSnap, { specialists: [bAsSp2] }));
+assert.equal(bAsSp2Eval.approved, false);
+assert.ok(bAsSp2Eval.errors.some((e) => e.code === 'specialist_shares_identity'));
+assert.ok(bAsSp2Eval.errors.some((e) => e.code === 'specialist_shares_session'));
+
+const authorAsSp1 = makeSeal(baseSnap, { role: 'specialist-1', phase: 'initial_analysis', identity_id: 'author-1', session_id: 'session-sp1-new', content: { decision_points: ['x'] } });
+assert.ok(evaluateReviewState(makeValidState(baseSnap, { specialists: [authorAsSp1] })).errors.some((e) => e.code === 'specialist_shares_identity'));
+
+const minimalProofEval = evaluateReviewState(makeValidState(makeBaseSnapshot({ consumer_proofs: [{ id: 'p' }] })));
+assert.equal(minimalProofEval.approved, false);
+assert.ok(minimalProofEval.errors.some((e) => e.code === 'unclassified_text_fragment'));
+
+const insensitiveProofEval = evaluateReviewState(makeValidState(makeBaseSnapshot({
+  consumer_proofs: [makeProof({ without_text_result: { status: 'ok', output: 'delivery_failed' } })],
+})));
+assert.equal(insensitiveProofEval.approved, false);
+assert.ok(insensitiveProofEval.errors.some((e) => e.code === 'insensitive_consumer_proof'));
+
+const missingConsumerEval = evaluateReviewState(makeValidState(makeBaseSnapshot({
+  consumer_proofs: [makeProof({ consumer: '' })],
+})));
+assert.equal(missingConsumerEval.approved, false);
+assert.ok(missingConsumerEval.errors.some((e) => e.code === 'missing_consumer_name'));
+
+const emptyCodeEntryEval = evaluateReviewState(makeValidState(makeBaseSnapshot({
+  new_code_entries: [{ path: '', content: '' }],
+})));
+assert.equal(emptyCodeEntryEval.approved, false);
+assert.ok(emptyCodeEntryEval.errors.some((e) => e.code === 'invalid_code_entry'));
+
+const missingCurrentSnapEval = evaluateReviewState(makeValidState(baseSnap, { current_snapshot: undefined }));
+assert.equal(missingCurrentSnapEval.approved, false);
+assert.ok(missingCurrentSnapEval.errors.some((e) => e.code === 'missing_current_snapshot'));
+
+for (const [label, patch, code] of [
+  ['verdict wrong snapshot_digest', { agent_a_verdict: makeVerdict(baseSnap, { snapshot_digest: sha256Hex('other-snap') }) }, 'verdict_snapshot_mismatch'],
+  ['verdict wrong tree_digest', { agent_a_verdict: makeVerdict(baseSnap, { tree_digest: sha256Hex('other-tree') }) }, 'verdict_tree_mismatch'],
+  ['verdict wrong cycle', { agent_a_verdict: makeVerdict(baseSnap, { cycle: 1 }) }, 'verdict_cycle_mismatch'],
+  ['verdict wrong decisions_digest', { agent_a_verdict: makeVerdict(baseSnap, { decisions_digest: sha256Hex('other-dec') }) }, 'verdict_decisions_digest_mismatch'],
+  ['seal wrong session_id', { agent_b_blind_seal: makeSeal(baseSnap, { session_id: 'other-session' }) }, 'agent_b_seal_seal_session_mismatch'],
+  ['seal wrong identity_id', { agent_b_blind_seal: makeSeal(baseSnap, { identity_id: 'other-id' }) }, 'agent_b_seal_seal_identity_mismatch'],
+]) {
+  const res = evaluateReviewState(makeValidState(baseSnap, patch));
+  assert.equal(res.approved, false, label);
+  assert.ok(res.errors.some((e) => e.code === code), `${label}: expected ${code}`);
+}
+
+const otherSnap = makeBaseSnapshot({ problem_statement: 'Different snapshot.' });
+const otherSeal = makeSeal(otherSnap);
+assert.ok(verifySeal(otherSeal, baseSnap).errors.some((e) => e.code === 'seal_snapshot_mismatch'));
+assert.ok(evaluateReviewState(makeValidState(baseSnap, { agent_b_blind_seal: otherSeal })).errors.some((e) => e.code === 'agent_b_seal_seal_snapshot_mismatch'));
 
 const leakedSp2 = makeSeal(baseSnap, { role: 'specialist-2', phase: 'initial_analysis', identity_id: 'sp-2', session_id: 's-sp-2', content: { note: SENTINEL } });
 const evalSp2Leak = evaluateReviewState(makeValidState(baseSnap, { specialists: [leakedSp2] }));
@@ -475,6 +567,10 @@ const lostEval = evaluateReviewState(makeValidState(lostSnap));
 assert.equal(lostEval.approved, false);
 assert.equal(lostEval.retroactive_certification_forbidden, true);
 assert.ok(lostEval.errors.some((e) => e.code === 'write_sequence_lost_unproven'));
+
+const wtTampered = { ...lostSnap, write_tracking: { status: 'complete', sequence_count: 2, missing_versions: [] } };
+assert.equal(verifySnapshotDigest(wtTampered).ok, false);
+assert.ok(verifySnapshotDigest(wtTampered).errors.some((e) => e.code === 'write_tracking_digest_mismatch'));
 
 const completeMissingVersionsSnap = makeBaseSnapshot({ write_tracking: { status: 'complete', sequence_count: 2, missing_versions: ['v1'] } });
 const cmvEval = evaluateReviewState(makeValidState(completeMissingVersionsSnap));
@@ -635,8 +731,8 @@ try {
     tool_binding: baseSnap.tool_binding,
     write_tracking: { status: 'complete', sequence_count: 5, missing_versions: [] },
     problem_statement: 'Update app value and clean helper.',
-    old_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 1;' }],
-    new_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 2;' }],
+    old_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 1;\n' }],
+    new_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 2;\n' }],
     consumer_proofs: [makeProof()],
     decisions: [{ id: 'D1', files: ['src/app.mjs'], summary: 'Increment value', rationale: `Needed for fixture. ${SENTINEL}` }],
     author_egm_inventory: { items: ['D1'], note: SENTINEL },
@@ -675,6 +771,7 @@ try {
     snapshot: cliSnap,
     author: { identity_id: 'cli-author', session_id: 'cli-sa-author' },
     agent_a_verdict: makeVerdict(cliSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
+    agent_b_blind_bundle: JSON.parse(readFileSync(blindOut, 'utf8')).bundle,
     agent_b_blind_seal: cliSeal,
     agent_b_verdict: makeVerdict(cliSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
     rationale_exposed_at: '2026-12-22T10:05:00.000Z',
@@ -682,6 +779,42 @@ try {
   };
   const statePath = resolve(fixtureRoot, 'state.json');
   writeFileSync(statePath, JSON.stringify(baseCliState));
+
+  const verifyNoRepo = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath], { encoding: 'utf8' });
+  assert.equal(verifyNoRepo.status, 1);
+  assert.ok(JSON.parse(verifyNoRepo.stdout).errors.some((e) => e.code === 'missing_current_snapshot'));
+
+  const stateMissingOriginsPath = resolve(fixtureRoot, 'state-no-origin.json');
+  writeFileSync(stateMissingOriginsPath, JSON.stringify({
+    ...baseCliState,
+    agent_a_verdict: { ...baseCliState.agent_a_verdict, verdict_origin: undefined },
+    agent_b_verdict: { ...baseCliState.agent_b_verdict, verdict_origin: undefined },
+  }));
+  const verifyMissingOrigins = spawnSync(process.execPath, [cliPath, 'verify', '--state', stateMissingOriginsPath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
+  assert.equal(verifyMissingOrigins.status, 1);
+  assert.ok(JSON.parse(verifyMissingOrigins.stdout).errors.some((e) => e.code === 'missing_or_invalid_verdict_origin'));
+
+  const stateDistinctFamilyPath = resolve(fixtureRoot, 'state-distinct-family.json');
+  writeFileSync(stateDistinctFamilyPath, JSON.stringify({
+    ...baseCliState,
+    require_distinct_model_families: true,
+    agent_b_verdict: { ...baseCliState.agent_b_verdict, model_family: 'family-alpha' },
+  }));
+  const verifyDistinctFamily = spawnSync(process.execPath, [cliPath, 'verify', '--state', stateDistinctFamilyPath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
+  assert.equal(verifyDistinctFamily.status, 1);
+  assert.ok(JSON.parse(verifyDistinctFamily.stdout).errors.some((e) => e.code === 'same_model_family_forbidden'));
+
+  const badNewEntryMeta = resolve(fixtureRoot, 'meta-bad-new-entry.json');
+  writeFileSync(badNewEntryMeta, JSON.stringify({ ...metaBase, new_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 999;\n' }] }));
+  const badNewEntrySnap = snapshotFromWorktree({ ...JSON.parse(readFileSync(badNewEntryMeta, 'utf8')), repoPath: repoDir, baseRef: initialHead });
+  assert.ok(badNewEntrySnap.code_entry_mismatches.some((m) => m.kind === 'new_code_entry_mismatch' && m.path === 'src/app.mjs'));
+  assert.ok(evaluateReviewState(makeValidState(badNewEntrySnap)).errors.some((e) => e.code === 'new_code_entry_tree_mismatch'));
+
+  const badOldEntryMeta = resolve(fixtureRoot, 'meta-bad-old-entry.json');
+  writeFileSync(badOldEntryMeta, JSON.stringify({ ...metaBase, old_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 888;\n' }] }));
+  const badOldEntrySnap = snapshotFromWorktree({ ...JSON.parse(readFileSync(badOldEntryMeta, 'utf8')), repoPath: repoDir, baseRef: initialHead });
+  assert.ok(badOldEntrySnap.code_entry_mismatches.some((m) => m.kind === 'old_code_entry_mismatch' && m.path === 'src/app.mjs'));
+  assert.ok(evaluateReviewState(makeValidState(badOldEntrySnap)).errors.some((e) => e.code === 'old_code_entry_base_mismatch'));
 
   const verifyOk = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
   assert.equal(verifyOk.status, 0, verifyOk.stdout);
