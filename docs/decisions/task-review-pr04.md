@@ -250,3 +250,34 @@ Goal set by the requester: B does not receive the author's justification before 
   - A program can still read a withheld journal at run time.
   - A data file that must contain a declared option reason verbatim cannot be reviewed blind.
   - `real_approval` still checks declared records, not who wrote them.
+
+### 18. Corrections from review B of `a83c106f`
+
+Goal set by the requester: B does not receive the author's choice before its analysis. Data stays whole, and any mix of data and decision is refused before delivery. Replayed on two throwaway merges with #293 `5d17daa2` (real gate 0.9.0, rule pinned, Node 22.14.0): `34b39b3f` for `a83c106f`, and `131330fd` for this commit. The journal is #10's `0001.json`; the other content is fictional. The same cases are in `task-review-smoke-test.mjs`.
+
+| Case | `a83c106f` | Now |
+|---|---|---|
+| Journal withheld; summary in `decisions[0]`; resource `{id, options: [{title, chosen}]}` (B) | blind bundle built; approved, `real_approval: true` | bundle refused and verdict blocked: `decision_copy_in_blind_input`; reconcile bundle refused |
+| Same with `{"Keep": true, "Drop": false}` | delivered | refused |
+| An option's exact reason in `problem_statement` (B) | delivered; approved | refused; field `problem_statement` |
+| Prose resource that joins the chosen title and its reason | delivered | refused |
+| Real journal with `max: 9` added inside `content.options[0]`, declared whole; `run.sh` prints 9 (B) | approved, `real_approval: true` | `withheld_file_contains_code` |
+| Journal missing `author`, or `content.state` | accepted as a journal | `withheld_file_contains_code` |
+| Real journal, raw or summarized in `decisions`; JSON data `{"max": 9, …}`; `{"buttons": [{"label": "Save", "enabled": true}]}`; clean change | approved | unchanged: approved |
+
+- **PDD schema.** Choice: a withheld JSON file is a journal only when it conforms, at every level, to the `revision` schema of PDD and its `$defs`. The schema is copied unchanged into `plugins/shipguard/task-review/pdd-decision-schema.json`, with its source (`progressive-disclosure-documentation` `32346892`, `src/pdd/resources/decisions.json`, SHA-256 `e17a9cab…534a`). A small validator in `contract.mjs` checks the keywords that schema uses: `type`, `enum`, `required`, `properties`, `additionalProperties: false`, `items`, `minItems`, `maxItems`, `maxLength`, `pattern`, `minimum` and `$ref`. An extra field at any depth, a missing field or a wrong type makes the file data, which cannot be withheld. Rejected alternatives: the key lists of decision 17, which did not look inside options; adding a schema-validator dependency, since the repository has no package and the review contract must stay dependency-free.
+- **Delivery to B.** Choice: before the blind bundle is built, at the verdict, and before reconciliation, every field B would receive is checked: `problem_statement` and the content of each code, parameter and resource entry.
+  - Refused when it contains an option reason of a declared decision verbatim. Whitespace is collapsed, and only reasons of 12 characters or more count.
+  - Refused when, being JSON, it contains a declared decision, its options, one option or one reason.
+  - Refused when it contains a projection that pairs a declared option title with a boolean: an object with that title as a value and a boolean field, or with that title as a key and a boolean value.
+
+  Nothing is removed. The original files stay as they are, and the author must withhold or rename before delivery. Rejected alternatives: withholding every JSON file, which would refuse data; detecting paraphrases, which has no reliable marker.
+- **Tests and mutations.** In a throwaway copy, each of these 8 changes makes `task-review-smoke-test.mjs` fail:
+  - removing nested `additionalProperties`, array-item recursion or `required` from the validator;
+  - removing projection detection, reason matching, or the `problem_statement` check at the snapshot or at the bundle;
+  - removing title-key detection.
+- **Limits.**
+  - A paraphrased reason is not detected, nor a reason shorter than 12 characters outside JSON, nor a choice expressed in prose without the reason.
+  - A data object that happens to name a declared option title next to a boolean is refused; it must be renamed or reviewed openly.
+  - A program can still read a withheld journal at run time.
+  - `real_approval` checks declared records, not who wrote them.

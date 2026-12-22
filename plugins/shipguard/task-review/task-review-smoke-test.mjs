@@ -1312,7 +1312,7 @@ try {
   unlinkSync(resolve(repoDir, 'docs-decision.md'));
 
   const journalPath = 'docs/decisions/fixture-choice/0001.json';
-  const journalText = `${JSON.stringify({ schema: 'pdd.decision.v1', id: 'fixture-choice', version: 1, recorded_at: '2026-12-22T11:17:00+00:00', base_commit: null, author: { kind: 'ai', name: 'Fixture' }, reason: null, content: { title: 'Fixture choice', problem: 'Fixture problem.', options: [{ title: 'Keep', chosen: true, reason: SENTINEL }, { title: 'Drop', chosen: false, reason: 'Fixture reason.' }] } }, null, 2)}\n`;
+  const journalText = `${JSON.stringify({ schema: 'pdd.decision.v1', id: 'fixture-choice', version: 1, recorded_at: '2026-12-22T11:17:00+00:00', base_commit: null, author: { kind: 'ai', name: 'Fixture' }, reason: null, content: { state: 'accepted', title: 'Fixture choice', problem: 'Fixture problem.', before: 'Fixture before.', after_expected: 'Fixture after.', consequences: 'Fixture consequences.', constraints: [], supersedes: [], sources: [], tests: [], evidence: [], links: [], options: [{ title: 'Keep', chosen: true, reason: SENTINEL }, { title: 'Drop', chosen: false, reason: 'Fixture reason.' }] } }, null, 2)}\n`;
   mkdirSync(resolve(repoDir, 'docs/decisions/fixture-choice'), { recursive: true });
   writeFileSync(resolve(repoDir, journalPath), journalText);
   const journalExposed = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, resources: [{ path: journalPath, content: journalText }] });
@@ -1355,7 +1355,7 @@ try {
   writeFileSync(resolve(repoDir, journalPath), otherJson);
   const otherWithheld = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(otherJson), reason: 'decision_log' }] });
   assert.ok(otherWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_code' && m.path === journalPath));
-  for (const dataJournal of [{ schema: 'pdd.decision.v1', max: 9 }, { ...journalValue, max: 9 }, { ...journalValue, content: { ...journalValue.content, max: 9 } }, { ...journalValue, version: '1' }]) {
+  for (const dataJournal of [{ schema: 'pdd.decision.v1', max: 9 }, { ...journalValue, max: 9 }, { ...journalValue, content: { ...journalValue.content, max: 9 } }, { ...journalValue, version: '1' }, { ...journalValue, author: undefined }, { ...journalValue, content: { ...journalValue.content, state: undefined } }]) {
     const dataText = `${JSON.stringify(dataJournal)}\n`;
     writeFileSync(resolve(repoDir, journalPath), dataText);
     const dataWithheld = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, { ...dataJournal, sha256: sha256Hex(dataText) }], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(dataText), reason: 'decision_log' }] });
@@ -1376,6 +1376,36 @@ try {
     const pairedReconcile = buildAgentInputBundle(paired, { target: 'agent-b-reconcile', seal: makeSeal(paired) });
     assert.ok(pairedReconcile.errors.some((e) => e.code === 'reconcile_blocked_decision_copy_exposed'), copyText);
   }
+  const projections = [
+    ['docs/decisions/choice.json', `${JSON.stringify({ id: summary.id, options: summary.options.map(({ title, chosen }) => ({ title, chosen })) })}\n`],
+    ['docs/decisions/choice.json', `${JSON.stringify({ Keep: true, Drop: false })}\n`],
+    ['res/note.md', `# Note\n\nKeep, because ${SENTINEL} applies.\n`],
+  ];
+  for (const [projectionPath, projectionText] of projections) {
+    mkdirSync(resolve(repoDir, projectionPath, '..'), { recursive: true });
+    writeFileSync(resolve(repoDir, projectionPath), projectionText);
+    const projected = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: projectionPath, content: projectionText }] });
+    assert.ok(projected.code_entry_mismatches.some((m) => m.kind === 'decision_copy_exposed' && m.path === projectionPath), projectionText);
+    assert.ok(evaluateReviewState(makeValidState(projected)).errors.some((e) => e.code === 'decision_copy_in_blind_input' && e.field === projectionPath), projectionText);
+    const projectedBundle = buildAgentInputBundle(projected, { target: 'agent-b-blind', sentinels: [] });
+    assert.equal(projectedBundle.ok, false, projectionText);
+    assert.ok(projectedBundle.errors.some((e) => e.code === 'decision_copy_in_blind_input' && e.field === `resources:${projectionPath}`), projectionText);
+    assert.ok(buildAgentInputBundle(projected, { target: 'agent-b-reconcile', seal: makeSeal(projected) }).errors.some((e) => e.code === 'reconcile_blocked_decision_copy_exposed'), projectionText);
+    unlinkSync(resolve(repoDir, projectionPath));
+  }
+  const statedReason = snapshotFromWorktree({ ...metaBase, problem_statement: `Fixture change. ${SENTINEL}`, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry });
+  assert.ok(statedReason.code_entry_mismatches.some((m) => m.kind === 'decision_copy_exposed' && m.path === 'problem_statement'));
+  assert.ok(buildAgentInputBundle(statedReason, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input' && e.field === 'problem_statement'));
+  const nestedData = { ...journalValue, content: { ...journalValue.content, options: [{ ...journalValue.content.options[0], max: 9 }, journalValue.content.options[1]] } };
+  const nestedText = `${JSON.stringify(nestedData)}\n`;
+  writeFileSync(resolve(repoDir, journalPath), nestedText);
+  const nestedWithheld = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, nestedData], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(nestedText), reason: 'decision_log' }] });
+  assert.ok(nestedWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_code' && m.path === journalPath));
+  writeFileSync(resolve(repoDir, journalPath), journalText);
+  const optionLike = '{"buttons": [{"label": "Save", "enabled": true}]}\n';
+  writeFileSync(resolve(repoDir, copyPath), optionLike);
+  const optionLikeSnap = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: copyPath, content: optionLike }] });
+  assert.equal(optionLikeSnap.code_entry_mismatches.length, 0);
   const plainData = '{"max": 9, "label": "Order accepted"}\n';
   writeFileSync(resolve(repoDir, copyPath), plainData);
   const plainPaired = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: copyPath, content: plainData }] });
