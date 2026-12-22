@@ -16,7 +16,8 @@ MANIFEST = "shipguard-manifest.json"
 BUNDLE = "shipguard-bundle.tar.gz"
 PLUGIN = "plugins/shipguard"
 RULE = "rule/rule.md"
-ANALYZERS = PLUGIN + "/analyzers/pdd-analyzers"
+ANALYZER_SOURCE = PLUGIN + "/analyzers/pdd-analyzers"
+ANALYZERS = "analyzers"
 MARKETS = {".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"}
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 
@@ -57,14 +58,14 @@ def unpack(blob):
             require(entry.isreg() and entry.mode in (0o644, 0o755)
                     and path not in files and not re.search(r"[\\\x00-\x1f]", path)
                     and all(part not in ("", ".", "..") for part in path.split("/"))
-                    and (path in MARKETS | {RULE} or path.startswith(PLUGIN + "/")),
+                    and (path in MARKETS | {RULE} or path.startswith((PLUGIN + "/", ANALYZERS + "/"))),
                     f"invalid archive member {path!r}")
             files[path] = (entry.mode, archive.extractfile(entry).read())
     require(MARKETS <= files.keys(), "missing marketplace")
     return files
 
 
-def describe(files, tag, commit, rule_info, blob):
+def describe(files, tag, commit, rule_commit, blob):
     for engine in ("claude", "codex"):
         plugin = json.loads(files[f"{PLUGIN}/.{engine}-plugin/plugin.json"][1])
         require(plugin["name"] == "shipguard" and "v" + plugin["version"] == tag, "plugin tag mismatch")
@@ -77,28 +78,35 @@ def describe(files, tag, commit, rule_info, blob):
             and re.fullmatch(VERSION, metadata["version"])
             and metadata["version"] == lock["version"] == lock["packages"][""]["version"],
             "invalid or stale analyzer package")
-    require(re.fullmatch(VERSION, rule_info["version"]), "invalid rule version")
-    require(re.fullmatch("[0-9a-f]{40}", rule_info["commit"]), "invalid rule source")
+    rule_info = metadata["rule"]
+    require(rule_info["sha256"] == sha(rule) and re.fullmatch(VERSION, rule_info["version"]),
+            "invalid analyzer rule contract")
+    require(re.fullmatch("[0-9a-f]{40}", rule_commit), "invalid rule source")
     return {
         "schema": 1, "repository": REPO, "tag": tag, "commit": commit,
         "bundle": {"name": BUNDLE, "size": len(blob), "sha256": sha(blob)},
         "components": {
             "plugin": {"path": PLUGIN, "version": tag[1:], "sha256": fingerprint(files, PLUGIN)},
             "rule": {"path": RULE, "version": rule_info["version"], "sha256": sha(rule),
-                     "commit": rule_info["commit"]},
+                     "commit": rule_commit},
             "analyzers": {"path": ANALYZERS, "version": metadata["version"],
                           "sha256": fingerprint(files, ANALYZERS)},
         },
     }
 
 
-def dependencies(files):
+def dependencies(files, rule):
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         for name in ("package.json", "package-lock.json"):
             path = f"{ANALYZERS}/{name}"
             require(path in files, f"missing analyzer {name}")
             (root / name).write_bytes(files[path][1])
+        metadata = json.loads((root / "package.json").read_bytes())
+        binding = {"version": rule["version"], "sha256": rule["sha256"]}
+        require(metadata.get("rule", binding) == binding, "incompatible analyzer rule")
+        metadata["rule"] = binding
+        files[f"{ANALYZERS}/package.json"] = (0o644, (json.dumps(metadata, indent=2) + "\n").encode())
         subprocess.run(["npm", "ci", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts",
                         "--no-bin-links", "--cache", root / "cache"], cwd=root, check=True)
         for file in (root / "node_modules").rglob("*"):
@@ -127,9 +135,11 @@ def build(root, pdd, output, tag, commit):
         require(kind == "blob" and mode in ("100644", "100755"), f"unsupported source {path}")
         data = (root / path).read_bytes()
         require(hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() == oid, f"changed source {path}")
+        if path.startswith(ANALYZER_SOURCE + "/"):
+            path = ANALYZERS + path[len(ANALYZER_SOURCE):]
         files[path] = (int(mode[-3:], 8), data)
     require(not any("/node_modules/" in path for path in files), "unexpected vendored dependencies")
-    dependencies(files)
+    dependencies(files, inputs["rule"])
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as archive:
         for path, (mode, data) in sorted(files.items()):
@@ -139,7 +149,7 @@ def build(root, pdd, output, tag, commit):
     blob = gzip.compress(stream.getvalue(), mtime=0)
     packaged = unpack(blob)
     require(packaged == files, "archive differs from source")
-    manifest = describe(packaged, tag, commit, inputs["rule"], blob)
+    manifest = describe(packaged, tag, commit, rule_commit, blob)
     with tempfile.TemporaryDirectory() as work:
         for path, (mode, data) in packaged.items():
             dest = Path(work) / path
@@ -169,7 +179,7 @@ def verify(output, tag, commit):
     blob = (output / BUNDLE).read_bytes()
     require(manifest["bundle"] == {"name": BUNDLE, "size": len(blob), "sha256": sha(blob)},
             "bundle digest or size mismatch")
-    expected = describe(unpack(blob), tag, commit, manifest["components"]["rule"], blob)
+    expected = describe(unpack(blob), tag, commit, manifest["components"]["rule"]["commit"], blob)
     require(manifest == expected, "manifest does not match the release")
     return manifest
 

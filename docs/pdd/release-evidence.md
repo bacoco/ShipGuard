@@ -43,17 +43,17 @@ unreachable provenance, missing components and mismatches are errors.
 
 ## Component inputs
 
-The reviewed rule pin comes from the public
+The candidate rule pin comes from the public
 [rule producer](https://github.com/bacoco/progressive-disclosure-documentation/pull/9).
 The JSON contract and the Git blob matched at ae844dde986c7ca5df21d722a94a1d65f12a7bcf
 (3,320 bytes). Pin the rule source and digest in Git so a later upstream
-change cannot silently change a staged release. This is a build input, not a
-choice of release for installers.
+change cannot silently change a staged release. This pin applies only at build time.
+Recheck it against the accepted upstream commit before releasing.
 
 Use the separately versioned analyzer package under the plugin. Resolve its
 production dependencies from its own npm lock in a disposable directory with
-lifecycle scripts disabled. Include those bytes in both fingerprints so the
-tested analyzer also works offline. An existing node_modules directory is
+lifecycle scripts disabled. Include those bytes in the analyzer fingerprint so the
+tested JavaScript analyzer can run without fetching npm packages. An existing node_modules directory is
 never an input. Run the package probe outside the checkout.
 
 ## Stage and verify
@@ -62,7 +62,7 @@ Keep the existing five-file preparation, consistency check, reviews and
 merge procedure. After the reviewed stable tag exists, dispatch **Stage
 release evidence** on that tag. The workflow never creates tags or releases.
 For a rehearsal, use clean checkouts of the candidate and the pinned rule
-producer, Python 3.11+, Node 22 and npm. Set `TAG` to the stable version
+producer, its installed `pdd` on PATH, Python 3.11+, Node 22 and npm. Set `TAG` to the stable version
 from both plugin manifests prefixed by `v`, `COMMIT` to the full candidate
 SHA and `PDD` to the rule checkout. Choose a new output directory outside
 both repositories.
@@ -94,15 +94,39 @@ different version, or run the verifier from an unverified download.
   (`shipguard-bundle.tar.gz`), byte `size` and lowercase hex `sha256`.
 * Each component has `path`, `version` and `sha256`. The plugin root is
   `plugins/shipguard`, the analyzer package is
-  `plugins/shipguard/analyzers/pdd-analyzers` and the rule is `rule/rule.md`.
+  `analyzers` and the rule is `rule/rule.md`.
   The rule also identifies its upstream `commit`. Hash the raw rule bytes.
   For each tree, sort files by UTF-8 bytes of the relative path, then hash
   the concatenated lines `<lowercase SHA-256>  ./<relative path>\n`.
-  The outer archive includes both local marketplaces. The plugin fingerprint
-  includes the analyzer subtree. Preserve the verified staged bytes through
+  The outer archive includes both local marketplaces. Pass the extracted analyzer root
+  with `--analyzers` or `SHIPGUARD_ANALYZERS` to the controller. Preserve the verified staged bytes through
   transfer and compare them again at destination.
 * On any failure stop publication or activation. Keep the prior verified set
   and live sessions intact. If already switched, restore the previous plugin,
   analyzers and rule together, verify their recorded identities, retest the
   consuming session, and report the rollback and actual active version.
   Package verification alone says nothing about hook activation.
+
+## Interface reconciliation
+
+The initial fixture assumed a file option for the rule. The controller
+instead invokes an executable for both rule bytes and digest. Exercise the
+installed command against the verified producer output. Require a verified
+rule, the packaged analyzer version, a clean result, a real comment finding
+and a digest mismatch. A successful process exit alone would accept a no-op.
+The analyzer directory is selectable. Move the tracked package to its own
+archive root to keep the plugin independent. Add only the verified rule
+version and digest to the packaged analyzer metadata. Reject a conflicting
+declaration. This binds the tested pair without copying rule prose into code.
+
+## Local evidence and limits
+
+A disposable Git snapshot combining the candidate with the controller and
+analyzers under development for #288 exercised the real installed rule CLI.
+The JavaScript cases returned 0 for ordinary code, 1 for a trailing comment
+and 3 for a mismatched fingerprint. The staged archive contained 341 files.
+An independent consumer recomputed all component identities and rejected an
+extra byte. The release branch alone refused a missing analyzer package.
+Recheck on the actual integrated source before publication. No hosted
+attestation was issued. The local GitHub CLI 2.62.0 refused the signer
+digest option, leaving authenticated verification unproven.

@@ -41,24 +41,33 @@ def test(work):
         (source / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, source / path)
     for path in release.git(ROOT, "ls-files", "-z", release.PLUGIN).decode().split("\0"):
-        if path and not path.startswith(release.ANALYZERS + "/"):
+        if path and not path.startswith(release.ANALYZER_SOURCE + "/"):
             (source / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / path, source / path)
     plugin = source / release.PLUGIN
     tag = "v" + json.loads((plugin / ".claude-plugin/plugin.json").read_text())["version"]
-    analyzer = source / release.ANALYZERS
+    analyzer = source / release.ANALYZER_SOURCE
     package = {"name": "pdd-analyzers", "version": "0.2.0"}
     write(analyzer / "package.json", package)
     write(analyzer / "package-lock.json", {**package, "lockfileVersion": 3, "packages": {"": package}})
     write(analyzer / "index.mjs", "export const available = true\n")
     gate = plugin / "cli/zero-comment-gate.mjs"
-    write(gate, """import { available } from '../analyzers/pdd-analyzers/index.mjs'
+    write(gate, """import { available } from '../../../analyzers/index.mjs'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 const args = process.argv.slice(2)
 const hash = createHash('sha256').update(readFileSync('rule/rule.md')).digest('hex')
-if (!available || !args.includes(hash)) process.exit(2)
-process.exit(readFileSync(args.at(-1), 'utf8').includes('//') ? 1 : 0)
+if (!available || args[args.indexOf('--analyzers') + 1] !== 'analyzers') process.exit(2)
+const mismatch = !args.includes(hash)
+const violation = readFileSync(args.at(-1), 'utf8').includes('//')
+const code = mismatch ? 3 : violation ? 1 : 0
+console.log(JSON.stringify({
+  schema: 'shipguard/zero-comment-gate/1', exit: code,
+  rule: { status: mismatch ? 'mismatch' : 'verified', sha256: hash },
+  analyzers: { version: '0.2.0', status: 'ran' },
+  files: [{ status: violation ? 'violations' : 'clean', findings: violation ? [{rule:'comment'}] : [] }]
+}))
+process.exitCode = code
 """)
     head = commit(source)
 
@@ -118,6 +127,8 @@ process.exit(readFileSync(args.at(-1), 'utf8').includes('//') ? 1 : 0)
     write(gate, "process.exit(0)\n")
     build(failed, "dirty source checkout", release.git(source, "rev-parse", "HEAD").decode().strip())
     build(failed, "check-release-components.mjs", commit(source))
+    write(analyzer / "package.json", {**package, "rule": {"sha256": "0" * 64}})
+    build(failed, "incompatible analyzer rule", commit(source))
     write(analyzer / "package.json", {**package, "version": "1.0.0"})
     build(failed, "stale analyzer package", commit(source))
     (analyzer / "package.json").unlink()
