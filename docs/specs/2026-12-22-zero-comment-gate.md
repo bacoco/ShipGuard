@@ -617,6 +617,8 @@ Review B `7966513519` reproduced 3 shell cases and a PyYAML gap. Review A `79665
 - Second review B, on `6242edd`, found two remaining forms. One is an assignment inside the comparison, `if (key := record["key"]) == "__doc__": return getattr(str, key)` (also with `setattr`): the target `key` is what gets reused, not the compared expression. The other is a key chosen by a predicate, `next(filter(lambda k: k == "__doc__", dir(str)))`.
 - Third review B, on `37f4898`, found two more variants. In one, a comprehension variable named like a global key hid the module-wide check, because comprehension targets were counted as local to the whole function. In the other, a local predicate `def keep(k): if k == "__doc__": return True` was passed to `filter(keep, dir(str))`.
 
+- Fourth review B, on `9c4e802`, rebound the key of an accepted `for` loop. One variant rebinds it with `match … case str() as key:`, the other with `(key := value)` in a generator. Both read `str.__doc__` and came out `clean`. The proof was therefore reduced to the simple comprehension, and loops are no longer accepted.
+
 Each fix closed one Python construction and the next review found another. The global control therefore asked for a rule at file level instead of further case-by-case tracking.
 
 ### Rule in 0.13.2
@@ -627,11 +629,13 @@ A literal or folded `"__doc__"` that is a direct operand of a comparison is exem
    - **Introspection or indirect access:** `dir`, `vars`, `getmembers`, `getmembers_static`, `globals`, `locals`, `attrgetter`, `methodcaller`, `__import__`, `__builtins__`, `__dict__`, `__slots__`, `__getattribute__`, `__getattr__`, `__setattr__`, `__delattr__`, and the comparison methods `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__` and `__contains__`. Each counts as a name, an attribute, a definition, an argument, an import or a keyword. A dunder also counts as a string, as in `type(…, {"__eq__": …})`.
    - **Code execution:** the builtins `eval`, `exec` and `compile`, as a bare name or through `builtins`. A method of another object with the same name, such as `re.compile(…)`, compiles a regular expression and runs no Python code, so it does not count. Plain strings such as `mode="exec"` do not count either.
    - **Dynamic access:** `getattr`, `setattr`, `hasattr`, `delattr` or `getattr_static`. Any use other than a direct call counts (alias, value, import alias, definition). A direct call counts when its name argument is not proven.
-   - **A proven name** is either a safe literal or a variable that iterates directly over a closed tuple or list of safe literals. A safe literal is a constant identifier that is not a dunder and not one of the listed names. The variable must be the single target of the enclosing comprehension generator, or the target of a `for` loop that encloses the call and is the variable's only binding in its function. The proof covers only uses after the binding:
-     - in a comprehension, the element, the conditions of the binding generator, and later generators;
-     - in a `for` loop, its body.
+   - **A proven name** is either a safe literal or the target of a simple comprehension. A safe literal is a constant identifier that is not a dunder and not one of the listed names. The call must itself be the element of the comprehension (for a dict comprehension, its key or its value). The comprehension must have:
+     - exactly one non-asynchronous generator and no condition;
+     - a simple name as target;
+     - a closed tuple or list of safe literals as iterable;
+     - inside it, no `:=`, `lambda`, nested comprehension, conditional expression, boolean operator, `await` or `yield`.
 
-     It does not cover the loop's `else` (where an empty loop leaves the variable unbound), the iterable, or earlier generators. Example: `[getattr(node, c, None) for c in ("body", "orelse", "finalbody")]`.
+     Example: `[getattr(node, c, None) for c in ("body", "orelse", "finalbody")]`. A `for` loop never proves a name: its variable can be rebound by an assignment, `:=`, a `match` capture or other means. The analyzer does not keep a list of those means.
 2. **The comparison is used in place.** It contains no `:=`, and its result does not leave through a `lambda`, `return`, `yield`, `yield from` or assignment. A test (`if`, `while`, `assert`, a conditional or comprehension condition) or an argument such as `sum(…)` keeps it in place.
 3. **No other operand is reused, and none is bound together with other values** (`for k, v`, `zip`, unpacking). Reuses as an assignment target or as an operand of another comparison do not count.
    - Reuse is checked in the innermost scope: comprehension, function, class or module. Each comprehension is its own scope for its targets and never makes them local to the whole function.
@@ -666,9 +670,9 @@ The trade-off: a file that inspects attributes dynamically loses the exemption e
 | The same nested or chained comparison in an `if` or an `assert` | reported | `clean` | `clean` |
 | A global `key` compared in a function where a comprehension has a target also named `key`, then `getattr(x, key)` elsewhere (same with the target renamed) | reported | **`clean`** | reported |
 | `def keep(k): if k == "__doc__": return True`, then `filter(keep, dir(str))` | reported | **`clean`** | reported |
-| AST comparisons plus `[getattr(node, c, None) for c in ("body", "orelse", "finalbody")]` in the same file, or the same through a `for` loop | reported | `clean` | `clean` |
+| AST comparisons plus `[getattr(node, c, None) for c in ("body", "orelse", "finalbody")]`, or a dict comprehension `{c: getattr(node, c, None) for c in (…)}`, in the same file | reported | `clean` | `clean` |
+| The same through a `for` loop over a closed tuple, with or without rebinding (`match` capture, `:=` in a generator, assignment); a comprehension with a condition or a conditional expression | reported | `clean` | reported |
 | AST comparisons plus `ast.parse(source, mode="exec")`, or plus a module-level `re.compile(…)` beside the proven comprehension | reported | `clean` | `clean` |
-| `getattr(node, c)` in the condition of the binding generator | reported | `clean` | `clean` |
 | `getattr(node, c)` in the `else` of a `for` over a closed tuple, or in an iterable evaluated before `c` is bound; `eval(…)`; `builtins.compile(…)` | reported | `clean` | reported |
 | Same file with `("body", "__dict__")`, with `node._fields` as iterable, with a rebound loop variable, `g = getattr`, `hasattr(node, k)`, `dir(x)` or `compile(…)` | reported | `clean` | reported |
 | `getattr(x, "__doc__") == y`, `x.__doc__ == "t"`, `vars(x)["__doc__"] == "t"`, `inspect.getdoc(x) == "t"`, walrus `(n := "__doc__") == w` | reported | reported | reported |
@@ -686,7 +690,7 @@ The smoke test keeps a 60-level diamond and an 800-link chain.
 
 ### Limits (conservative by choice)
 
-- **Dynamic files.** Any dynamic consumer anywhere in the file removes every exemption, even an unrelated one. Only a safe literal or a variable over a closed tuple of safe literals is proven.
+- **Dynamic files.** Any dynamic consumer anywhere in the file removes every exemption, even an unrelated one. Only a safe literal or the target of a simple comprehension over safe literals is proven. A `for` loop over the same tuple is not.
 - **Flow is not followed.** Any reuse of the compared value keeps the finding, even when the flow excludes `__doc__` (`if k == "__doc__": continue`, then another use of `k`).
 - **Escaping results.** A comparison that is returned, assigned, yielded or written in a `lambda` keeps the finding, even when it only compares data.
 - **Other modules.** Consumers in other modules are not seen. A predicate or key handed to another module that uses `getattr` is the same limit as a dynamic name in that module, which was not resolved before either.
@@ -701,7 +705,7 @@ The smoke test keeps a 60-level diamond and an 800-link chain.
   - namespace: `doc-member-dir.py`;
   - bound together: `doc-guarded-zip.py`;
   - propagation: `doc-diamond-namespace.py`.
-- **Current version.** At the global control's request, no mutation run was made on it. Its evidence is the smoke cases. The recursive variant was stopped before it ended and is not counted.
+- **Current version.** At the global control's request, no mutation run was made on it. Its evidence is the smoke cases. The `match` variant from the fourth review B needs Python 3.10 or later. With Python 3.13 it is reported; with Python 3.9 the file is `invalid`, never `clean`. The smoke suite runs on the system Python, so it does not contain this variant. The recursive variant was stopped before it ended and is not counted.
 
 ### Versions
 

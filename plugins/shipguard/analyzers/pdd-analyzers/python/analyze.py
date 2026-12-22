@@ -121,36 +121,23 @@ def closed(iterable):
     return isinstance(iterable, (ast.Tuple, ast.List)) and all(safe_text(item) for item in iterable.elts)
 
 
-def unresolved(tree, parent, owner):
-    def stores(scope, name):
-        return [node for node in ast.walk(scope) if owner.get(id(node)) is scope and isinstance(node, ast.Name)
-                and node.id == name and isinstance(node.ctx, ast.Store)]
-
+def unresolved(tree, parent):
     def proven(name, call):
         if safe_text(name):
             return True
-        if not isinstance(name, ast.Name):
+        comprehension = parent.get(id(call))
+        if not isinstance(name, ast.Name) or not isinstance(comprehension, COMPREHENSIONS):
             return False
-        path = [call]
-        while id(path[-1]) in parent:
-            node = parent[id(path[-1])]
-            path.append(node)
-            if isinstance(node, COMPREHENSIONS):
-                binders = [item for item in node.generators if any(isinstance(target, ast.Name) and target.id == name.id for target in ast.walk(item.target))]
-                if binders:
-                    if len(binders) != 1 or not isinstance(binders[0].target, ast.Name) or not closed(binders[0].iter) or len(stores(node, name.id)) != 1:
-                        return False
-                    child = path[-2]
-                    if not isinstance(child, ast.comprehension):
-                        return True
-                    after = node.generators.index(child) > node.generators.index(binders[0])
-                    return after or (child is binders[0] and any(path[-3] is test for test in child.ifs))
-            if isinstance(node, (ast.For, ast.AsyncFor)) and isinstance(node.target, ast.Name) and node.target.id == name.id:
-                return (closed(node.iter) and len(stores(owner[id(node)], name.id)) == 1
-                        and any(path[-2] is statement for statement in node.body))
-            if isinstance(node, SCOPES):
-                return False
-        return False
+        produced = [comprehension.key, comprehension.value] if isinstance(comprehension, ast.DictComp) else [comprehension.elt]
+        if not any(call is item for item in produced) or len(comprehension.generators) != 1:
+            return False
+        generator = comprehension.generators[0]
+        if generator.is_async or generator.ifs or not isinstance(generator.target, ast.Name) or generator.target.id != name.id:
+            return False
+        if not closed(generator.iter):
+            return False
+        branching = (ast.NamedExpr, ast.Lambda, ast.IfExp, ast.BoolOp, ast.Await, ast.Yield, ast.YieldFrom) + COMPREHENSIONS
+        return not any(isinstance(item, branching) for item in ast.walk(comprehension) if item is not comprehension)
 
     for node in ast.walk(tree):
         text = spelling(node)
@@ -186,7 +173,7 @@ def guarded(tree):
         for child in ast.iter_child_nodes(node):
             parent[id(child)] = node
             stack.append((child, inner))
-    if unresolved(tree, parent, owner):
+    if unresolved(tree, parent):
         return set()
     escaping = (ast.Lambda, ast.Return, ast.Yield, ast.YieldFrom, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)
 
