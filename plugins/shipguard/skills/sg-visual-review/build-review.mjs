@@ -1295,7 +1295,7 @@ function buildFindings({ audit, logicResults, boundaryResults, processResults, v
     return false;
   };
   const auditSha = audit?.base_sha || audit?.scope?.head_sha || null;
-  const historicalAudit = isHistoricalLane('audit', auditSha, false);
+  const historicalAudit = isHistoricalLane('audit', auditSha, true); // audit contract carries base_sha (#255)
   const findings = [];
   for (const bug of (laneLoaded.audit ? audit.bugs : [])) {
     if (!bug || typeof bug !== 'object') continue;

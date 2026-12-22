@@ -224,6 +224,7 @@ Bug IDs encode round and zone: `r{round}-{zone_id}-{sequence}`. This avoids coll
 {
   "repo": "my-project",
   "timestamp": "2026-04-10T08:30:00Z",
+  "base_sha": "<40-hex commit the audit read>",
   "mode": "standard",
   "rounds": 1,
   "agents": 10,

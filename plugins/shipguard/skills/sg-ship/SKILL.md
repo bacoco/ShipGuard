@@ -131,7 +131,7 @@ For a change affecting user actions or adding or changing tests of those actions
 `user_rules` as `pending` with reason `awaiting Phase 1 user-rule review`. Record any explicit
 user exclusion as `skipped` with the reason.
 
-3. **Freshness check (audit reuse).** The audit is the most expensive lane. If `visual-tests/_results/audit-results.json` already exists and is **newer than the last commit touching the scoped files**, offer to reuse it instead of re-running Phase 1. Never reuse silently — say what is being reused and why it is still fresh.
+3. **Freshness check (audit reuse).** The audit is the most expensive lane. If `visual-tests/_results/audit-results.json` already exists and is **newer than the last commit touching the scoped files**, offer to reuse it instead of re-running Phase 1. Never reuse silently — say what is being reused and why it is still fresh. A reused report without `base_sha` cannot count as current coverage when `run.json` declares `scope.head_sha`: the dashboard keeps its findings as historical.
 4. **Ask at most one scope question.** Present the concrete scope and planned checks in plain
    language, including any Logic Audit candidate or reason it does not apply. Example:
 

@@ -169,6 +169,34 @@ try {
   assert.equal(histMulti.audit_lifecycle.historical, true);
   assert.equal(histMulti.audit_lifecycle.head_sha, shaA);
 
+  // #255: audit:ran but the artifact carries no SHA while run.json has one → provenance unknown, kept as historical.
+  const auditCase = (scope, artifact) => {
+    writeFileSync(join(work, '_results/run.json'), JSON.stringify({
+      schema_version: '1.0', ...(scope ? { scope } : {}),
+      lanes: { audit: { status: 'ran', results: '_results/audit-results.json' } },
+    }));
+    writeFileSync(join(work, '_results/audit-results.json'), JSON.stringify(artifact));
+    rmSync(join(work, '_results/logic-results.json'), { force: true });
+    const r = spawnSync(process.execPath, [join(work, 'build-review.mjs')], { cwd: work, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    return JSON.parse(readFileSync(join(work, '_results/findings.json'), 'utf8'));
+  };
+  const oneBug = [{ id: 'A-9', title: 'Unattributed bug', severity: 'high', file: 'a.js', line: 1 }];
+  const runScope = { type: 'diff', value: 'main', head_sha: shaA };
+  const noShaEmpty = auditCase(runScope, { bugs: [] });
+  assert.equal(noShaEmpty.lane_loaded.audit, false);
+  assert.equal(runEmptyState({ lanes: { audit: { status: 'ran' } } }, noShaEmpty.findings, noShaEmpty).title, 'No findings data.');
+  const noShaBug = auditCase(runScope, { bugs: oneBug });
+  assert.equal(noShaBug.lane_loaded.audit, false);
+  assert.equal(noShaBug.findings[0].source, 'audit-historical');
+  assert.equal(noShaBug.findings[0].origin.historical, true);
+  const matching = auditCase(runScope, { base_sha: shaA, bugs: oneBug });
+  assert.equal(matching.lane_loaded.audit, true);
+  assert.equal(matching.findings[0].source, 'audit');
+  const legacy = auditCase(null, { bugs: oneBug });
+  assert.equal(legacy.lane_loaded.audit, true);
+  assert.equal(legacy.findings[0].source, 'audit');
+
   // visual:error during the current run (declares results, same SHA) must NOT be mislabeled as historical.
   writeFileSync(join(work, '_results/run.json'), JSON.stringify({
     schema_version: '1.0',
