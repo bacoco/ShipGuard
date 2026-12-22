@@ -65,9 +65,10 @@
   "sql-language": "function body in {language} is not covered",
   "sql-unclear": "sql: {reason} at line {line}",
   "python-syntax": "python syntax: {error}",
-  "pyyaml-missing": "PyYAML is not installed for python3",
+  "pyyaml-missing": "PyYAML is not installed in the analyzer package: run node install-python.mjs in it",
   "yaml-syntax": "yaml syntax: {error}",
   "yaml-outside": "text outside YAML tokens at line {line}",
   "yaml-root": "a YAML document is not a mapping or a sequence of parameters",
-  "too-nested": "nesting too deep for the parser"
+  "too-nested": "nesting too deep for the parser",
+  "herestring-reader": "here-string run by {command}: its code is not analyzed"
 }

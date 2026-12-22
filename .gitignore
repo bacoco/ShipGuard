@@ -6,3 +6,4 @@ visual-tests/_results/
 graphify-out/
 
 plugins/shipguard/analyzers/pdd-analyzers/node_modules/
+plugins/shipguard/analyzers/pdd-analyzers/python_modules/

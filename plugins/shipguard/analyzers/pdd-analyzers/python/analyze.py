@@ -28,6 +28,7 @@ def located(lines, rule, node):
 
 
 PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(PACKAGE, "python_modules"))
 with open(os.path.join(PACKAGE, "parameters.json"), encoding="utf-8") as handle:
     NAMES = json.load(handle)["python"]
 DOC_ATTRIBUTES = tuple(NAMES["documentation_attributes"])
@@ -145,6 +146,8 @@ def yaml_check(text):
     try:
         import yaml
     except ImportError:
+        return {"status": "unavailable", "reason": say("pyyaml-missing")}
+    if os.path.dirname(os.path.realpath(yaml.__file__)) != os.path.realpath(os.path.join(PACKAGE, "python_modules", "yaml")):
         return {"status": "unavailable", "reason": say("pyyaml-missing")}
     try:
         tokens = list(yaml.scan(text, Loader=yaml.SafeLoader))

@@ -2,11 +2,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathS
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { enabled } from './lib/dialogue-check.mjs';
 
 export const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'apply_patch', 'Bash', 'shell', 'exec_command', 'local_shell'];
 export const SHELL_TOOLS = ['Bash', 'shell', 'exec_command', 'local_shell'];
+export const CHECKED_BEFORE = ['Write', 'Edit', 'MultiEdit', 'apply_patch'];
 export const LIMITS = { entries: 200000, files: 400, commits: 50, day: 86400000 };
 const PATCH = '*** Begin Patch';
 const SCHEMA = 'shipguard/zero-comment-gate/1';
@@ -186,13 +187,163 @@ function respond(event, text) {
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
 }
 
+function deny(text) {
+  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: text } })}\n`);
+}
+
+function block(text) {
+  process.stdout.write(`${JSON.stringify({ decision: 'block', reason: text })}\n`);
+}
+
+export function refuses(report) {
+  if (report.exit === 2) return 'failed';
+  return (report.files ?? []).some(file => file.findings?.length) ? 'refused' : null;
+}
+
+function replaced(text, from, to, all) {
+  if (typeof from !== 'string' || typeof to !== 'string' || from === '') return null;
+  if (all) return text.includes(from) ? text.split(from).join(to) : null;
+  const at = text.indexOf(from);
+  return at < 0 ? null : text.slice(0, at) + to + text.slice(at + from.length);
+}
+
+function patched(text, lines) {
+  let result = text;
+  const hunks = [];
+  for (const line of lines) {
+    if (line.startsWith('@@')) { hunks.push({ before: [], after: [] }); continue; }
+    if (!hunks.length) hunks.push({ before: [], after: [] });
+    const hunk = hunks.at(-1);
+    if (line.startsWith('-')) hunk.before.push(line.slice(1));
+    else if (line.startsWith('+')) hunk.after.push(line.slice(1));
+    else if (line.startsWith(' ') || line === '') { hunk.before.push(line.slice(1)); hunk.after.push(line.slice(1)); }
+    else return null;
+  }
+  for (const { before, after } of hunks) {
+    if (!before.length) return null;
+    const from = `${before.join('\n')}\n`;
+    if (result.indexOf(from) < 0 || result.indexOf(from) !== result.lastIndexOf(from)) return null;
+    result = replaced(result, from, `${after.join('\n')}\n`, false);
+  }
+  return result;
+}
+
+export function proposedFiles(input) {
+  const tool = input.tool_input ?? {};
+  const cwd = input.cwd || process.cwd();
+  const current = path => { try { return readFileSync(path, 'utf8'); } catch { return null; } };
+  const target = path => resolve(cwd, path);
+  if (input.tool_name === 'Write') return typeof tool.file_path === 'string' && typeof tool.content === 'string' ? [{ path: target(tool.file_path), text: tool.content }] : null;
+  if (input.tool_name === 'Edit' || input.tool_name === 'MultiEdit') {
+    if (typeof tool.file_path !== 'string') return null;
+    const path = target(tool.file_path);
+    let text = current(path);
+    let edits = input.tool_name === 'Edit' ? [tool] : Array.isArray(tool.edits) ? tool.edits : null;
+    if (!edits) return null;
+    if (text === null && edits[0]?.old_string === '' && typeof edits[0].new_string === 'string') {
+      text = edits[0].new_string;
+      edits = edits.slice(1);
+    }
+    if (text === null) return null;
+    for (const edit of edits) {
+      text = replaced(text, edit?.old_string, edit?.new_string, edit?.replace_all === true);
+      if (text === null) return null;
+    }
+    return [{ path, text }];
+  }
+  if (input.tool_name !== 'apply_patch') return null;
+  const patch = [tool, ...Object.values(tool)].find(value => typeof value === 'string' && value.includes(PATCH));
+  if (!patch) return null;
+  const results = new Map();
+  let section = null;
+  const finish = () => {
+    if (!section) return true;
+    if (section.action === 'Add File') results.set(section.path, section.lines.map(line => line.slice(1)).join('\n') + (section.lines.length ? '\n' : ''));
+    if (section.action === 'Update File') {
+      const text = results.has(section.source) ? results.get(section.source) : current(target(section.source));
+      const updated = text === null ? null : patched(text, section.lines);
+      if (updated === null) return false;
+      if (section.path !== section.source) results.delete(section.source);
+      results.set(section.path, updated);
+    }
+    if (section.action === 'Delete File') results.delete(section.path);
+    return true;
+  };
+  for (const line of patch.split('\n')) {
+    const [, action, path] = /^\*\*\* (Add File|Update File|Move to|Delete File): (.+)$/.exec(line) ?? [];
+    if (action === 'Move to' && section?.action === 'Update File') { section.path = path; continue; }
+    if (action) {
+      if (!finish()) return null;
+      section = { action, path, source: path, lines: [] };
+      continue;
+    }
+    if (line === '*** End Patch') {
+      if (!finish()) return null;
+      section = null;
+      continue;
+    }
+    if (line === '*** Begin Patch' || line === '*** End of File') continue;
+    if (!section) continue;
+    if (section.action === 'Add File' && !line.startsWith('+')) { if (line === '') continue; return null; }
+    section.lines.push(line);
+  }
+  if (!finish()) return null;
+  return [...results].map(([path, text]) => ({ path: target(path), text }));
+}
+
+function gate(files) {
+  const run = spawnSync(process.execPath, [gatePath, ...files], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 280000 });
+  let report;
+  try { report = JSON.parse(run.stdout); } catch { report = null; }
+  if (report?.schema !== SCHEMA || report.exit !== run.status) {
+    report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || say('incomplete', { status: run.status ?? run.signal }) };
+  }
+  return report;
+}
+
+function precheck(input, cwd) {
+  const proposed = proposedFiles(input);
+  if (!proposed) return false;
+  if (!proposed.length) return true;
+  const scratch = mkdtempSync(join(tmpdir(), 'shipguard-write-gate-before-'));
+  try {
+    const labels = new Map();
+    const copies = proposed.slice(0, LIMITS.files).map(({ path, text }, index) => {
+      const copy = join(scratch, String(index), basename(path));
+      mkdirSync(dirname(copy), { recursive: true });
+      writeFileSync(copy, text);
+      let mode = 0o644;
+      try { mode = statSync(path).mode & 0o777; } catch {}
+      chmodSync(copy, mode);
+      labels.set(copy, relative(cwd, path) || path);
+      return copy;
+    });
+    const report = gate(copies);
+    if (proposed.length > LIMITS.files) report.exit = report.exit || 3;
+    const refusal = refuses(report);
+    if (refusal) deny(`${say(`${refusal}-before`)}\n${message(report, cwd, [], labels)}`);
+    else if (report.exit) respond('PreToolUse', message(report, cwd, [], labels));
+    return true;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+const seen = { event: null, tool: null };
+
 function main() {
   if (!enabled(process.env.SHIPGUARD_WRITE_GATE)) return;
   const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
+  seen.event = input.hook_event_name ?? null;
+  seen.tool = input.tool_name ?? null;
   if (input.tool_name && !WRITE_TOOLS.includes(input.tool_name)) return;
   const event = input.hook_event_name;
   if (event === 'PreToolUse') {
     if (SHELL_TOOLS.includes(input.tool_name)) snapshot(input);
+    else if (CHECKED_BEFORE.includes(input.tool_name)) {
+      const cwd = realpathSync(input.cwd || process.cwd());
+      if (!precheck({ ...input, cwd }, cwd)) respond('PreToolUse', say('unchecked-before'));
+    }
     return;
   }
   if (event !== 'PostToolUse' && event !== 'PostToolUseFailure') return;
@@ -207,14 +358,11 @@ function main() {
       if (notes.length) respond(event, message({ exit: 3 }, cwd, notes));
       return;
     }
-    const run = spawnSync(process.execPath, [gatePath, ...unique.slice(0, LIMITS.files)], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 280000 });
-    let report;
-    try { report = JSON.parse(run.stdout); } catch { report = null; }
-    if (report?.schema !== SCHEMA || report.exit !== run.status) {
-      report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || say('incomplete', { status: run.status ?? run.signal }) };
-    }
+    const report = gate(unique.slice(0, LIMITS.files));
+    const refused = refuses(report);
     if (notes.length && !report.exit) report.exit = 3;
-    if (report.exit) respond(event, message(report, cwd, notes, labels));
+    if (refused && event === 'PostToolUse') block(`${say(`${refused}-after`)}\n${message(report, cwd, notes, labels)}`);
+    else if (report.exit) respond(event, message(report, cwd, notes, labels));
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -222,5 +370,12 @@ function main() {
 
 const real = path => { try { return realpathSync(path); } catch { return null; } };
 if (process.argv[1] && real(process.argv[1]) === real(import.meta.filename)) {
-  try { main(); } catch (error) { respond('PostToolUse', say('crash', { error: error.message })); }
+  try {
+    main();
+  } catch (error) {
+    const text = say('crash', { error: error.message });
+    if (seen.event === 'PreToolUse' && CHECKED_BEFORE.includes(seen.tool)) deny(`${say('failed-before')}\n${text}`);
+    else if (seen.event === 'PostToolUse') block(`${say('failed-after')}\n${text}`);
+    else respond(seen.event ?? 'PostToolUse', text);
+  }
 }

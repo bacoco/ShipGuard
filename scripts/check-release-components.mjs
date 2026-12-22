@@ -6,10 +6,9 @@ mkdirSync('probe')
 copyFileSync(new URL('./release-rule.cjs', import.meta.url), 'probe/rule')
 const gate = '../plugins/shipguard/cli/zero-comment-gate.mjs'
 const digest = process.argv[2]
-const file = 'sample.mjs'
 const { version } = JSON.parse(readFileSync('analyzers/package.json', 'utf8'))
 
-function check(source, expected, hash = digest) {
+function check(source, expected, hash = digest, file = 'sample.mjs') {
   writeFileSync('probe/' + file, source)
   const result = spawnSync(process.execPath, [
     gate, '--pdd', process.execPath, '--analyzers', '../analyzers', '--rule-sha256', hash, '--', file
@@ -30,3 +29,7 @@ function check(source, expected, hash = digest) {
 check('export const answer = 42\n', 0)
 check('export const answer = 42 ' + '/'.repeat(2) + ' note\n', 1)
 check('export const answer = 42\n', 3, '0'.repeat(64))
+check('answer: 42\n', 0, digest, 'sample.yaml')
+check('answer: 42 # note\n', 1, digest, 'sample.yaml')
+check('Answer.\n', 0, digest, 'sample.md')
+check('```python\nanswer = 42  # note\n```\n', 1, digest, 'sample.md')

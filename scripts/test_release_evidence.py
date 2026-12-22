@@ -49,7 +49,12 @@ def test_members():
 
 def test_dependencies(tree, inputs):
     def install(args, *, cwd, check):
-        assert args[:2] == ["npm", "ci"] and check
+        assert check
+        if args[0] == "node":
+            assert args[1] == cwd / "install-python.mjs"
+            write(cwd / "python_modules/yaml/__init__.py", "loaded = True")
+            return
+        assert args[:2] == ["npm", "ci"]
         path = cwd / "node_modules/example/index.js"
         if linked:
             path.parent.mkdir(parents=True)
@@ -62,6 +67,16 @@ def test_dependencies(tree, inputs):
         files = tree.copy()
         release.dependencies(files, inputs)
         assert files["analyzers/node_modules/example/index.js"] == (0o644, b"export default 1")
+        assert "analyzers/python_modules/yaml/__init__.py" not in files
+        python = {**tree, "analyzers/python-dependencies.json": (0o644, b"{}"),
+                  "analyzers/install-python.mjs": (0o644, b"")}
+        pinned = {**inputs, "analyzers": {**inputs["analyzers"],
+                                          "source_sha256": release.fingerprint(python, "analyzers")}}
+        release.dependencies(python, pinned)
+        assert python["analyzers/python_modules/yaml/__init__.py"] == (0o644, b"loaded = True")
+        partial = {key: value for key, value in python.items() if not key.endswith("install-python.mjs")}
+        pinned["analyzers"]["source_sha256"] = release.fingerprint(partial, "analyzers")
+        expect(ValueError, lambda: release.dependencies(partial, pinned))
         linked = True
         expect(ValueError, lambda: release.dependencies(tree.copy(), inputs))
 
@@ -113,7 +128,7 @@ const hash = execFileSync(command, ['rule', '--sha256'], {encoding: 'utf8'}).tri
 if (!execFileSync(command, ['rule']).equals(readFileSync('../rule/rule.md'))) process.exit(2)
 if (!available || args[args.indexOf('--analyzers') + 1] !== '../analyzers') process.exit(2)
 const mismatch = !args.includes(hash)
-const violation = readFileSync(args.at(-1), 'utf8').includes('//')
+const violation = /\/\/|#/.test(readFileSync(args.at(-1), 'utf8'))
 const code = mismatch ? 3 : violation ? 1 : 0
 console.log(JSON.stringify({
   schema: 'shipguard/zero-comment-gate/1', exit: code,

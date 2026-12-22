@@ -117,10 +117,17 @@ def dependencies(files, inputs):
         files[f"{ANALYZERS}/package.json"] = (0o644, (json.dumps(metadata, indent=2) + "\n").encode())
         subprocess.run(["npm", "ci", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts",
                         "--no-bin-links", "--cache", root / "cache"], cwd=root, check=True)
-        for file in (root / "node_modules").rglob("*"):
-            require(not file.is_symlink(), MESSAGES["linked_dependency"])
-            if file.is_file() and file.name != ".package-lock.json":
-                files[f"{ANALYZERS}/{file.relative_to(root)}"] = (0o644, file.read_bytes())
+        if f"{ANALYZERS}/python-dependencies.json" in files:
+            for name in ("install-python.mjs", "python-dependencies.json"):
+                path = f"{ANALYZERS}/{name}"
+                require(path in files, MESSAGES["missing_analyzer"].format(name=name))
+                (root / name).write_bytes(files[path][1])
+            subprocess.run(["node", root / "install-python.mjs"], cwd=root, check=True)
+        for folder in ("node_modules", "python_modules"):
+            for file in (root / folder).rglob("*"):
+                require(not file.is_symlink(), MESSAGES["linked_dependency"])
+                if file.is_file() and file.name != ".package-lock.json":
+                    files[f"{ANALYZERS}/{file.relative_to(root)}"] = (0o644, file.read_bytes())
 
 
 def build(root, pdd, output, tag, commit):
