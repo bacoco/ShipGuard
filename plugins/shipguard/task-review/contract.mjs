@@ -57,9 +57,12 @@ export const VALID_WITHHELD_REASONS = new Set([
   'egm_inventory',
 ]);
 
-const ALLOWED_WITHHELD_EXTENSIONS = new Set(['.md', '.markdown', '.json']);
+const ALLOWED_WITHHELD_EXTENSIONS = new Set(['.md', '.markdown']);
 const ALLOWED_WITHHELD_PREFIXES = ['docs/decisions/', 'docs/pdd/', '.pdd/'];
-const ALLOWED_WITHHELD_ROOT_FILES = new Set(['docs-decision.json', 'docs-decision.md']);
+const ALLOWED_WITHHELD_ROOT_FILES = new Set(['docs-decision.md']);
+const AGENT_INSTRUCTION_FILES = new Set(['skill.md', 'agents.md', 'agents.override.md', 'claude.md', 'claude.local.md', 'gemini.md', 'copilot-instructions.md']);
+const MARKDOWN_FENCE = /^ {0,3}(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+)*(?:`{3,}|~{3,})/m;
+const MARKDOWN_INDENTED_CODE = /^(?: {4}|\t)[ \t]*(?!(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))\S/m;
 
 function normalizePosixPath(value) {
   let out = normalizeString(value).replaceAll('\\', '/');
@@ -73,11 +76,11 @@ function isAllowedWithheldPath(rawPath) {
   const parts = path.split('/');
   if (parts.some((p) => !p || p === '.' || p === '..')) return false;
   const base = basename(path).toLowerCase();
-  if (base === 'skill.md') return false;
+  if (AGENT_INSTRUCTION_FILES.has(base)) return false;
   const ext = extname(base);
   if (!ALLOWED_WITHHELD_EXTENSIONS.has(ext)) return false;
   if (parts.length === 1) {
-    return ALLOWED_WITHHELD_ROOT_FILES.has(base) || base.endsWith('.decision.json') || base.endsWith('.decision.md');
+    return ALLOWED_WITHHELD_ROOT_FILES.has(base) || base.endsWith('.decision.md');
   }
   const lowerPath = path.toLowerCase();
   if (ALLOWED_WITHHELD_PREFIXES.some((prefix) => lowerPath.startsWith(prefix))) {
@@ -1418,7 +1421,7 @@ function validateChangedCoverage(snapshot) {
       }
       if ((status === 'M' || status === 'D' || status === 'R') && (oldPath || path)) {
         const refPath = oldPath || path;
-        if (!oldPaths.has(refPath) && !withheldPaths.has(refPath) && !withheldPaths.has(path)) {
+        if (!oldPaths.has(refPath) && !withheldPaths.has(refPath) && !(withheldPaths.has(path) && isAllowedWithheldPath(refPath))) {
           errors.push({ code: 'missing_old_code_entry_coverage', field: refPath });
         }
       }
@@ -1833,6 +1836,9 @@ export function validateGateResult(gateResult, snapshot, prefix = '', options = 
   const errors = [];
   const tag = (code) => (prefix ? `${prefix}${code}` : code);
   const field = prefix ? 'current_snapshot.gate_result' : 'gate_result';
+  if (gateResult === null || gateResult === undefined) {
+    if (collectChangedLivePaths(snapshot).length === 0) return { ok: true, errors: [] };
+  }
   if (!gateResult || typeof gateResult !== 'object' || Array.isArray(gateResult)) {
     return { ok: false, errors: [{ code: tag('missing_gate_result'), field }] };
   }
@@ -2143,7 +2149,9 @@ export function evaluateReviewState(state, options = {}) {
             ? 'withheld_file_executable'
             : mismatch?.kind === 'withheld_file_shebang'
               ? 'withheld_file_shebang'
-              : 'new_code_entry_tree_mismatch';
+              : mismatch?.kind === 'withheld_file_code'
+                ? 'withheld_file_contains_code'
+                : 'new_code_entry_tree_mismatch';
       errors.push({
         code,
         field: normalizeString(mismatch?.path) || 'code_entries',
@@ -2643,6 +2651,11 @@ export function snapshotFromWorktree(options) {
     const rawBytes = readFileSync(absPath);
     if (rawBytes.length >= 2 && rawBytes[0] === 0x23 && rawBytes[1] === 0x21) {
       codeEntryMismatches.push({ kind: 'withheld_file_shebang', path: entry.path });
+      continue;
+    }
+    const withheldText = rawBytes.toString('utf8');
+    if (MARKDOWN_FENCE.test(withheldText) || MARKDOWN_INDENTED_CODE.test(withheldText)) {
+      codeEntryMismatches.push({ kind: 'withheld_file_code', path: entry.path });
       continue;
     }
     const actualSha = sha256Hex(rawBytes);

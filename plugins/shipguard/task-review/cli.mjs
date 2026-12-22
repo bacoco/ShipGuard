@@ -11,6 +11,7 @@ import {
   detectLeak,
   evaluateReviewState,
   sealAnalysis,
+  sha256Hex,
   snapshotFromWorktree,
   verifySpecialistOutput,
 } from './contract.mjs';
@@ -112,7 +113,7 @@ function collectGateTargetFiles(snapshot, repoPath) {
 }
 
 function runGateCli(gateCliPath, repoPath, targetFiles, expectedRuleSha256) {
-  if (!existsSync(gateCliPath) || targetFiles.length === 0) {
+  if (!existsSync(gateCliPath)) {
     return null;
   }
   const args = [gateCliPath];
@@ -309,6 +310,12 @@ function main() {
       const liveMeta = flags['live-meta'] ? readJsonFile(flags['live-meta']) : {};
       const gateResultArg = flags['gate-result'] ? readJsonFile(flags['gate-result']) : undefined;
       const hasProp = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+      const suppliedGateResult = gateResultArg !== undefined || hasProp(liveMeta, 'gate_result');
+      const runGate = runGateFlag || Boolean(flags['gate-cli']);
+      if (runGate && suppliedGateResult) {
+        fail(3, 'conflicting_gate_inputs');
+        return;
+      }
       let effectiveGateResult = gateResultArg !== undefined
         ? gateResultArg
         : (hasProp(liveMeta, 'gate_result') ? liveMeta.gate_result : (state.gate_result ?? state.snapshot?.gate_result ?? null));
@@ -336,10 +343,14 @@ function main() {
         issue_pr_context: hasProp(liveMeta, 'issue_pr_context') ? liveMeta.issue_pr_context : (state.snapshot?.issue_pr_context ?? null),
         generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
       });
-      if (gateResultArg === undefined && !hasProp(liveMeta, 'gate_result') && (runGateFlag || flags['gate-cli'])) {
+      const targetFiles = collectGateTargetFiles(state.current_snapshot, resolve(flags.repo));
+      const gateRun = { ran_by_verify: false, files: targetFiles.length, gate_cli: null, gate_cli_sha256: null };
+      if (runGate) {
         const gateCliPath = resolve(flags['gate-cli'] ?? resolve(import.meta.dirname, '../cli/zero-comment-gate.mjs'));
-        const targetFiles = collectGateTargetFiles(state.current_snapshot, resolve(flags.repo));
-        const liveReport = runGateCli(gateCliPath, resolve(flags.repo), targetFiles, expectedRuleSha256 ?? state.snapshot?.tool_binding?.rule_sha256);
+        const liveReport = targetFiles.length === 0 ? null : runGateCli(gateCliPath, resolve(flags.repo), targetFiles, expectedRuleSha256 ?? state.snapshot?.tool_binding?.rule_sha256);
+        gateRun.ran_by_verify = targetFiles.length > 0;
+        gateRun.gate_cli = gateCliPath;
+        gateRun.gate_cli_sha256 = existsSync(gateCliPath) ? sha256Hex(readFileSync(gateCliPath)) : null;
         effectiveGateResult = liveReport;
         state.current_snapshot = snapshotFromWorktree({
           repoPath: flags.repo,
@@ -373,6 +384,14 @@ function main() {
         expectedRuleSha256,
         repoPath: flags.repo,
       });
+      evaluation.gate_run = gateRun;
+      if (targetFiles.length > 0 && !gateRun.ran_by_verify) {
+        evaluation.errors = [...(Array.isArray(evaluation.errors) ? evaluation.errors : []), { code: 'gate_not_run_by_verify', field: '--run-gate' }];
+        if (evaluation.approved) evaluation.status = 'blocked';
+        evaluation.approved = false;
+        evaluation.real_approval = false;
+        evaluation.blocked = true;
+      }
       writeJsonOut(evaluation, flags.out);
       process.exitCode = evaluation.approved ? 0 : 1;
       return;

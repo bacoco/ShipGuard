@@ -147,3 +147,30 @@ Starting from `origin/main` at `c198d4bf`, issue `#289` requests two task-specif
 - `plugins/shipguard/task-review/` validates the deterministic contract and inputs supplied by a caller/orchestrator; it does not by itself launch isolated model sessions or enforce OS-level filesystem sandboxing across external agents.
 - Real multi-model pilot measurements (latency, cost, detection rate, false alarms) for the four optional specialists remain unmeasured and are documented as a separate evaluation step.
 - Zero comments, headers, and shebangs are enforced on the three `.mjs` files under `plugins/shipguard/task-review/`; `cli.mjs` is invoked explicitly via `node plugins/shipguard/task-review/cli.mjs`.
+
+### 14. Corrections from the reviews A and B of `2d44bb39`
+
+The `2d44bb39` column records the reviews' observations, confirmed by the mutation checks below and by the junction replay recorded on the PR. The smoke test carries every case of the "Now" column, with fictional content.
+
+| Case | `2d44bb39` | Now |
+|---|---|---|
+| `src/guard.mjs` renamed to `docs/decisions/guard.md`, only the new path withheld (A1) | approved; B never sees `src/guard.mjs` | `missing_old_code_entry_coverage` for `src/guard.mjs` |
+| Rename inside `docs/decisions/`, new path withheld | approved | unchanged: approved |
+| `docs/pdd/AGENTS.md`, `docs/decisions/CLAUDE.md` withheld (A2) | approved | `withheld_path_not_allowlisted` |
+| `docs/pdd/limites.json`, `docs-decision.json`, `*.decision.json` withheld (A2, B1) | approved | `withheld_path_not_allowlisted` |
+| Withheld Markdown holding a fenced (```` ``` ````, `~~~`) or indented code block (B1) | approved; the block is absent from the blind bundle | `withheld_file_contains_code` |
+| Withheld Markdown with lists, nested lists and inline code | approved | unchanged: approved |
+| `--run-gate=true` with `--gate-result`, or with `gate_result` in `--live-meta` (A3, B2) | the supplied report wins, the gate does not run | exit 3, `conflicting_gate_inputs` |
+| Report supplied by the caller, gate not run by `verify` (B2) | `approved`, `real_approval: true` | `gate_not_run_by_verify`, not approved |
+| `--run-gate=true`, the gate run reports a violation while the state holds a clean report | not tested | refused with the gate's violation |
+| Change that only deletes files, old code shown (A4) | refused: no report possible | approved without a gate run; refused if the old code is missing |
+| Report from an older analyzer version than the one bound | not tested | `gate_analyzer_versions_mismatch` |
+
+- **Renames.** Choice: the old path of a rename must be in `old_code_entries` unless the old path itself passes the withheld allowlist. Rejected: keeping the exemption on the new path, which hid deleted code.
+- **What may be withheld.** Choice: Markdown only, under `docs/decisions/`, `docs/pdd/`, `.pdd/`, or `docs-decision.md` and `*.decision.md` at the root; never an agent instruction file (`SKILL.md`, `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `copilot-instructions.md`). JSON is no longer withheld: no decision-record JSON format exists in ShipGuard, PDD or Skills, and a JSON file can be read at run time. Rejected: a JSON schema of "recognised decision records", which does not exist yet and would be invented here.
+- **Code inside a withheld Markdown.** Choice: block withholding when the file has a fence (```` ``` ```` or `~~~`, also inside quotes and list items) or a line indented by four spaces or a tab that is not a list item. The author then shows the file to B or moves the code out. Rejected: projecting the code fragments into the blind bundle, which needs a CommonMark parser in a module that has no dependency, and still leaves the prose lines; reusing the gate report, whose schema does not list Markdown code regions. The check is deliberately wider than CommonMark: a deeply nested list item continued by an indented paragraph is also refused for withholding, never for review.
+- **Gate provenance.** Choice: `verify` runs the gate itself on every remaining changed file before a real approval, and reports `gate_run` (`ran_by_verify`, file count, `gate_cli` path and its SHA-256). A supplied report alone yields `gate_not_run_by_verify`. Supplying a report and asking for a run is contradictory and exits 3. Rejected: preferring the supplied report (the bypass both reviews found); silently ignoring it, which hides a caller error. `--gate-cli` stays: the path and the SHA-256 of the program used are in the output, but this binds bytes and does not authenticate the gate.
+- **Deletions.** Choice: with no remaining changed file, the gate has nothing to read, so no report is required; old-code coverage still applies.
+- **Tests and mutation checks.** In a throwaway copy, reverting each rule made `task-review-smoke-test.mjs` fail: rename exemption, JSON allowed, `SKILL.md`-only exclusion, fence check, indented-code check, deletion exemption, contradiction check, run requirement, run replaced by the supplied report, analyzer version check (10 of 10). The unmodified copy passes.
+- **Not changed, decision for the requester.** Review A asked for an explicit, recorded examination when the gate returns 3 (`uncovered`, `indeterminate`, `invalid`), never for `violations`. Today that is a final refusal, and the only way through is to change the content. The PDD rule says an unanalysable format is never green by default and forbids any exemption or emergency path. A recorded human examination would be a new exception path; it is left for the requester to decide. Options: keep the refusal (current); a recorded examination that never yields `real_approval` but lets a human finish; extend analyzer coverage (`.toml`, `Dockerfile`, multi-line YAML) in `pdd-analyzers`.
+- **Limits.** A withheld Markdown prose line can still be read by code at run time; only B's reading of the exposed code can find such a reader. The gate's `inventory` entries are not yet carried into the verdict. One Mac, Node 22.22.0, no real model session; verdicts, seals and proofs are fixtures.

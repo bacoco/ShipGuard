@@ -845,12 +845,58 @@ const missingOldCoverageSnap = makeBaseSnapshot({
 });
 assert.ok(evaluateReviewState(makeValidState(missingOldCoverageSnap)).errors.some((e) => e.code === 'missing_old_code_entry_coverage'));
 
+const renamedIntoWithheldSnap = makeBaseSnapshot({
+  effective_changes: [
+    { status: 'M', path: 'src/notify.mjs', mode_before: '100644', mode_after: '100644', oid_before: 'a', oid_after: 'b' },
+    { status: 'R', path: 'docs/decisions/guard.md', old_path: 'src/guard.mjs', mode_before: '100644', mode_after: '100644', oid_before: 'c', oid_after: 'd' },
+  ],
+  withheld_from_blind: [{ path: 'docs/decisions/guard.md', sha256: sha256Hex('guard'), reason: 'decision_log' }],
+});
+assert.ok(evaluateReviewState(makeValidState(renamedIntoWithheldSnap)).errors.some((e) => e.code === 'missing_old_code_entry_coverage' && e.field === 'src/guard.mjs'));
+const renamedWithinWithheldSnap = makeBaseSnapshot({
+  effective_changes: [
+    { status: 'M', path: 'src/notify.mjs', mode_before: '100644', mode_after: '100644', oid_before: 'a', oid_after: 'b' },
+    { status: 'R', path: 'docs/decisions/guard.md', old_path: 'docs/decisions/old-guard.md', mode_before: '100644', mode_after: '100644', oid_before: 'c', oid_after: 'd' },
+  ],
+  withheld_from_blind: [{ path: 'docs/decisions/guard.md', sha256: sha256Hex('guard'), reason: 'decision_log' }],
+});
+assert.ok(!evaluateReviewState(makeValidState(renamedWithinWithheldSnap)).errors.some((e) => e.code === 'missing_old_code_entry_coverage'));
+
+const deletionOnlySnap = makeBaseSnapshot({
+  repo_state: { tracked_modified: [], staged: [], untracked: [], deleted: [{ path: 'src/legacy.mjs', status: 'D' }], renamed: [], generated: [] },
+  files: [{ path: 'src/legacy.mjs', role: 'code', mode: '644', sha256: sha256Hex('legacy'), change_kind: 'deleted' }],
+  effective_changes: [{ status: 'D', path: 'src/legacy.mjs', mode_before: '100644', mode_after: '000000', oid_before: 'a', oid_after: '' }],
+  old_code_entries: [{ path: 'src/legacy.mjs', content: 'export const legacy = true;\n' }],
+  new_code_entries: [],
+  parameters: [],
+  resources: [],
+  gate_result: null,
+});
+const deletionOnlyEval = evaluateReviewState(makeValidState(deletionOnlySnap, { gate_result: null }));
+assert.equal(deletionOnlyEval.status, 'approved', JSON.stringify(deletionOnlyEval.errors));
+const deletionWithoutOldSnap = makeBaseSnapshot({
+  repo_state: { tracked_modified: [], staged: [], untracked: [], deleted: [{ path: 'src/legacy.mjs', status: 'D' }], renamed: [], generated: [] },
+  files: [{ path: 'src/legacy.mjs', role: 'code', mode: '644', sha256: sha256Hex('legacy'), change_kind: 'deleted' }],
+  effective_changes: [{ status: 'D', path: 'src/legacy.mjs', mode_before: '100644', mode_after: '000000', oid_before: 'a', oid_after: '' }],
+  old_code_entries: [],
+  new_code_entries: [],
+  parameters: [],
+  resources: [],
+  gate_result: null,
+});
+assert.ok(evaluateReviewState(makeValidState(deletionWithoutOldSnap, { gate_result: null })).errors.some((e) => e.code === 'missing_old_code_entry_coverage'));
+const oldAnalyzerSnap = makeBaseSnapshot();
+const oldAnalyzerReport = { ...oldAnalyzerSnap.gate_result, analyzers: { ...oldAnalyzerSnap.gate_result.analyzers, version: '0.3.0' } };
+assert.ok(evaluateReviewState(makeValidState(oldAnalyzerSnap, { gate_result: oldAnalyzerReport })).errors.some((e) => e.code === 'gate_analyzer_versions_mismatch'));
+const modifiedWithoutGateSnap = makeBaseSnapshot({ gate_result: null });
+assert.ok(evaluateReviewState(makeValidState(modifiedWithoutGateSnap, { gate_result: null })).errors.some((e) => e.code === 'missing_gate_result'));
+
 const withheldCodeSnap = makeBaseSnapshot({
   withheld_from_blind: [{ path: 'src/notify.mjs', sha256: sha256Hex('c'), reason: 'decision_log' }],
 });
 assert.ok(evaluateReviewState(makeValidState(withheldCodeSnap)).errors.some((e) => e.code === 'withheld_path_not_allowlisted'));
 
-for (const badPath of ['src/limits.json', 'bin/tool', '.github/workflows/ci.yml', 'config.yaml', 'SKILL.md', 'docs/decisions/SKILL.md']) {
+for (const badPath of ['src/limits.json', 'bin/tool', '.github/workflows/ci.yml', 'config.yaml', 'SKILL.md', 'docs/decisions/SKILL.md', 'docs/pdd/AGENTS.md', 'docs/decisions/CLAUDE.md', 'docs/pdd/limites.json', 'docs-decision.json', 'docs/decisions/adr.decision.json']) {
   const badSnap = makeBaseSnapshot({
     withheld_from_blind: [{ path: badPath, sha256: sha256Hex('c'), reason: 'decision_log' }],
   });
@@ -858,7 +904,7 @@ for (const badPath of ['src/limits.json', 'bin/tool', '.github/workflows/ci.yml'
 }
 
 const withheldContentSnap = makeBaseSnapshot({
-  withheld_from_blind: [{ path: 'docs-decision.json', sha256: sha256Hex('c'), reason: 'decision_log', content: '{"why":"leak"}' }],
+  withheld_from_blind: [{ path: 'docs-decision.md', sha256: sha256Hex('c'), reason: 'decision_log', content: '{"why":"leak"}' }],
 });
 assert.ok(evaluateReviewState(makeValidState(withheldContentSnap)).errors.some((e) => e.code === 'withheld_entry_must_not_embed_content'));
 
@@ -1014,6 +1060,14 @@ try {
   };
   const metaPath = resolve(fixtureRoot, 'meta.json');
   writeFileSync(metaPath, JSON.stringify(metaBase));
+  const { gate_result: cliGateReport, ...metaNoGate } = metaBase;
+  const metaNoGatePath = resolve(fixtureRoot, 'meta-no-gate.json');
+  writeFileSync(metaNoGatePath, JSON.stringify(metaNoGate));
+  const gateReportPath = resolve(fixtureRoot, 'gate-report.json');
+  writeFileSync(gateReportPath, JSON.stringify(cliGateReport));
+  const fakeGatePath = resolve(fixtureRoot, 'gate-fixture.mjs');
+  writeFileSync(fakeGatePath, "import { readFileSync } from 'node:fs';\nprocess.stdout.write(readFileSync(new URL('./gate-report.json', import.meta.url)));\n");
+  const runGateArgs = ['--live-meta', metaNoGatePath, '--run-gate=true', '--gate-cli', fakeGatePath];
 
   const snapPath = resolve(fixtureRoot, 'snapshot.json');
   const snapRun = spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', metaPath, '--expected-rule-sha256', RULE_SHA, '--out', snapPath], { encoding: 'utf8' });
@@ -1052,11 +1106,39 @@ try {
   const verifyBadBool = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--require-distinct-families=yes'], { encoding: 'utf8' });
   assert.equal(verifyBadBool.status, 3);
 
-  const verifyOk = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8' });
+  const verifyOk = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, ...runGateArgs, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8' });
   assert.equal(verifyOk.status, 0, verifyOk.stdout);
   assert.equal(JSON.parse(verifyOk.stdout).status, 'approved');
+  assert.equal(JSON.parse(verifyOk.stdout).gate_run.ran_by_verify, true);
+  assert.equal(JSON.parse(verifyOk.stdout).gate_run.gate_cli_sha256, sha256Hex(readFileSync(fakeGatePath)));
 
-  const verifyAliasOk = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--rule-sha256', RULE_SHA], { encoding: 'utf8' });
+  const verifySuppliedOnly = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8' });
+  assert.equal(verifySuppliedOnly.status, 1, verifySuppliedOnly.stdout);
+  const suppliedOnlyJson = JSON.parse(verifySuppliedOnly.stdout);
+  assert.equal(suppliedOnlyJson.approved, false);
+  assert.equal(suppliedOnlyJson.real_approval, false);
+  assert.ok(suppliedOnlyJson.errors.some((e) => e.code === 'gate_not_run_by_verify'));
+
+  const verifyRunWithReport = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, ...runGateArgs, '--gate-result', gateReportPath], { encoding: 'utf8' });
+  assert.equal(verifyRunWithReport.status, 3);
+  const verifyRunWithMetaReport = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--run-gate=true', '--gate-cli', fakeGatePath], { encoding: 'utf8' });
+  assert.equal(verifyRunWithMetaReport.status, 3);
+
+  const dirtyGateReport = {
+    ...cliGateReport,
+    exit: 1,
+    summary: { ...cliGateReport.summary, clean: cliGateReport.files.length - 1, violations: 1, findings: 1 },
+    files: cliGateReport.files.map((f, idx) => (idx === 0 ? { ...f, status: 'violations', exit: 1, findings: [{ line: 1, column: 25, rule: 'comment', length: 7 }] } : f)),
+  };
+  const dirtyGateDir = mkdtempSync(resolve(tmpdir(), 'shipguard-dirty-gate-'));
+  writeFileSync(resolve(dirtyGateDir, 'gate-report.json'), JSON.stringify(dirtyGateReport));
+  writeFileSync(resolve(dirtyGateDir, 'gate-fixture.mjs'), readFileSync(fakeGatePath));
+  const verifyRunsDirtyGate = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaNoGatePath, '--run-gate=true', '--gate-cli', resolve(dirtyGateDir, 'gate-fixture.mjs')], { encoding: 'utf8' });
+  rmSync(dirtyGateDir, { recursive: true, force: true });
+  assert.equal(verifyRunsDirtyGate.status, 1, verifyRunsDirtyGate.stdout);
+  assert.ok(JSON.parse(verifyRunsDirtyGate.stdout).errors.some((e) => e.code === 'current_gate_violations_present' || e.code === 'gate_violations_present'));
+
+  const verifyAliasOk = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, ...runGateArgs, '--rule-sha256', RULE_SHA], { encoding: 'utf8' });
   assert.equal(verifyAliasOk.status, 0, verifyAliasOk.stdout);
   assert.equal(JSON.parse(verifyAliasOk.stdout).status, 'approved');
 
@@ -1124,15 +1206,15 @@ try {
   assert.ok(badParamSnap.code_entry_mismatches.some((m) => m.kind === 'new_code_entry_mismatch' && m.path === 'src/params.json'));
   unlinkSync(resolve(repoDir, 'src/params.json'));
 
-  const decisionContent = '{"why":"stakeholder choice"}\n';
-  writeFileSync(resolve(repoDir, 'docs-decision.json'), decisionContent);
+  const decisionContent = '# Decision\n\n- stakeholder choice\n  - keep `retry` bounded\n';
+  writeFileSync(resolve(repoDir, 'docs-decision.md'), decisionContent);
   const decisionSha = sha256Hex(decisionContent);
   const rawWithDecision = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
   const gateWithDecision = makeGateResult({
     base_sha: initialHead,
     tool_binding: baseSnap.tool_binding,
     new_code_entries: metaBase.new_code_entries,
-    withheld_from_blind: [{ path: 'docs-decision.json', sha256: decisionSha, reason: 'decision_log' }],
+    withheld_from_blind: [{ path: 'docs-decision.md', sha256: decisionSha, reason: 'decision_log' }],
   });
   const withoutWithheld = snapshotFromWorktree({
     ...metaBase,
@@ -1142,12 +1224,12 @@ try {
     gate_result: gateWithDecision,
     consumer_proofs: [makeProof({ base_sha: initialHead, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid })],
   });
-  assert.ok(evaluateReviewState(makeValidState(withoutWithheld)).errors.some((e) => e.code === 'missing_new_code_entry_coverage' && e.field === 'docs-decision.json'));
+  assert.ok(evaluateReviewState(makeValidState(withoutWithheld)).errors.some((e) => e.code === 'missing_new_code_entry_coverage' && e.field === 'docs-decision.md'));
   const withWithheld = snapshotFromWorktree({
     ...metaBase,
     repoPath: repoDir,
     baseRef: initialHead,
-    withheld_from_blind: [{ path: 'docs-decision.json', sha256: decisionSha, reason: 'decision_log' }],
+    withheld_from_blind: [{ path: 'docs-decision.md', sha256: decisionSha, reason: 'decision_log' }],
     write_tracking: { ...metaBase.write_tracking, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid },
     gate_result: gateWithDecision,
     consumer_proofs: [makeProof({ base_sha: initialHead, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid })],
@@ -1159,28 +1241,44 @@ try {
     ...metaBase,
     repoPath: repoDir,
     baseRef: initialHead,
-    withheld_from_blind: [{ path: 'docs-decision.json', sha256: sha256Hex('wrong'), reason: 'decision_log' }],
+    withheld_from_blind: [{ path: 'docs-decision.md', sha256: sha256Hex('wrong'), reason: 'decision_log' }],
   });
-  assert.ok(wrongWithheldSha.code_entry_mismatches.some((m) => m.kind === 'withheld_file_mismatch' && m.path === 'docs-decision.json'));
-  chmodSync(resolve(repoDir, 'docs-decision.json'), 0o755);
+  assert.ok(wrongWithheldSha.code_entry_mismatches.some((m) => m.kind === 'withheld_file_mismatch' && m.path === 'docs-decision.md'));
+  chmodSync(resolve(repoDir, 'docs-decision.md'), 0o755);
   const execWithheld = snapshotFromWorktree({
     ...metaBase,
     repoPath: repoDir,
     baseRef: initialHead,
-    withheld_from_blind: [{ path: 'docs-decision.json', sha256: decisionSha, reason: 'decision_log' }],
+    withheld_from_blind: [{ path: 'docs-decision.md', sha256: decisionSha, reason: 'decision_log' }],
   });
-  assert.ok(execWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_executable' && m.path === 'docs-decision.json'));
-  chmodSync(resolve(repoDir, 'docs-decision.json'), 0o644);
-  const shebangContent = '#!/usr/bin/env node\n{"why":"exec"}\n';
-  writeFileSync(resolve(repoDir, 'docs-decision.json'), shebangContent);
+  assert.ok(execWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_executable' && m.path === 'docs-decision.md'));
+  chmodSync(resolve(repoDir, 'docs-decision.md'), 0o644);
+  const shebangContent = '#!/usr/bin/env node\n# Decision\n';
+  writeFileSync(resolve(repoDir, 'docs-decision.md'), shebangContent);
   const shebangWithheld = snapshotFromWorktree({
     ...metaBase,
     repoPath: repoDir,
     baseRef: initialHead,
-    withheld_from_blind: [{ path: 'docs-decision.json', sha256: sha256Hex(shebangContent), reason: 'decision_log' }],
+    withheld_from_blind: [{ path: 'docs-decision.md', sha256: sha256Hex(shebangContent), reason: 'decision_log' }],
   });
-  assert.ok(shebangWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_shebang' && m.path === 'docs-decision.json'));
-  unlinkSync(resolve(repoDir, 'docs-decision.json'));
+  assert.ok(shebangWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_shebang' && m.path === 'docs-decision.md'));
+  unlinkSync(resolve(repoDir, 'docs-decision.md'));
+  for (const [label, codeDoc] of [
+    ['fenced', '# Demo\n\nWhy.\n\n```js\nexport const hiddenCode = 42\n```\n'],
+    ['tilde', '# Demo\n\n> ~~~\n> run()\n> ~~~\n'],
+    ['indented', '# Demo\n\nWhy.\n\n    export const hiddenCode = 42\n'],
+  ]) {
+    writeFileSync(resolve(repoDir, 'docs-decision.md'), codeDoc);
+    const codeWithheld = snapshotFromWorktree({
+      ...metaBase,
+      repoPath: repoDir,
+      baseRef: initialHead,
+      withheld_from_blind: [{ path: 'docs-decision.md', sha256: sha256Hex(codeDoc), reason: 'decision_log' }],
+    });
+    assert.ok(codeWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_code' && m.path === 'docs-decision.md'), label);
+    assert.ok(evaluateReviewState(makeValidState(codeWithheld)).errors.some((e) => e.code === 'withheld_file_contains_code' && e.field === 'docs-decision.md'), label);
+  }
+  unlinkSync(resolve(repoDir, 'docs-decision.md'));
 
   const largeRepo = mkdtempSync(resolve(tmpdir(), 'shipguard-large-'));
   try {
@@ -1223,13 +1321,13 @@ try {
   const stagedSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
   assert.equal(stagedSnap.git_tree_oid, cliSnap.git_tree_oid);
   assert.equal(stagedSnap.tree_digest, cliSnap.tree_digest);
-  assert.equal(spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, ...runGateArgs], { encoding: 'utf8' }).status, 0);
 
   execFileSync('git', ['-C', repoDir, 'commit', '-m', 'same content committed']);
   const committedSameSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
   assert.equal(committedSameSnap.git_tree_oid, cliSnap.git_tree_oid);
   assert.equal(committedSameSnap.tree_digest, cliSnap.tree_digest);
-  assert.equal(spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, ...runGateArgs], { encoding: 'utf8' }).status, 0);
 
   const stateLeakPath = resolve(fixtureRoot, 'state-leak.json');
   writeFileSync(stateLeakPath, JSON.stringify({
