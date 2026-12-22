@@ -272,6 +272,15 @@ try {
   clean('call.js', 'console.log("a b");\n');
   violations('cfg-attr.rs', '#[cfg_attr(all(), doc = "Notice")]\npub fn f() {}\n', ['doc-reinjection@1:1']);
   clean('derive.rs', '#[derive(Debug)]\npub struct S;\n');
+  clean('cfg-doc.rs', '#[cfg(doc)]\npub struct Shown;\n#[cfg(any(doc, test))]\npub struct Both;\n');
+  violations('doc-hidden.rs', '#[cfg_attr(all(), doc(hidden))]\npub struct S;\n', ['doc-reinjection@1:1']);
+  violations('tuple.py', '"Explain", "why"\nx = 1\n', ['inert-string@1:1']);
+  violations('plus.js', "'Explain ' + 'why';\nexport const a = 1;\n", ['inert-string@1:1']);
+  const level = (depth, body) => depth ? `bash <<'L${depth}'\n${level(depth - 1, body)}L${depth}\n` : body;
+  const deep = `# T\n\n\`\`\`bash\n${level(4, 'echo a\n')}\`\`\`\n`;
+  hidden('deep.md', deep, /embedded code nested more than four levels deep/);
+  const shallow = `# T\n\n\`\`\`bash\n${level(2, 'echo a # why\n')}\`\`\`\n`;
+  violations('shallow.md', shallow, [`comment@${where(shallow, '# why')}`]);
 
   const batch = analyze([write('empty.mjs', ''), write('empty.sh', ''), write('filled.py', 'x = 1  # why\n')]);
   assert.deepEqual(batch.report.files.map(item => item.status), ['clean', 'clean', 'violations'], 'an empty file must not hide the findings of the batch');

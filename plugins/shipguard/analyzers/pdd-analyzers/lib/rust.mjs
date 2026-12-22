@@ -134,7 +134,7 @@ export function analyze(text) {
     for (let m = k; m < tokens.length; m++) {
       if (tokens[m].value === '[') level++;
       if (tokens[m].value === ']' && --level === 0) break;
-      if (tokens[m].type === 'ident' && tokens[m].value === 'doc') {
+      if (tokens[m].type === 'ident' && tokens[m].value === 'doc' && (m === k + 1 || ['=', '('].includes(tokens[m + 1]?.value))) {
         findings.push(finding(at, 'doc-reinjection', tokens[t].start, tokens[m].start + 3));
         break;
       }
