@@ -108,11 +108,16 @@ Exception: `grill-goal` contains only `SKILL.md`, with all behavioral instructio
 
 ## Tests
 
-Smoke tests are standalone Node scripts (no test framework, no package.json):
+Smoke tests are standalone Node scripts (no test framework, no package.json outside the
+separately versioned analyzer package). Install that package's pinned dependency once per checkout,
+then run the suite:
 
 ```bash
+npm ci --prefix plugins/shipguard/analyzers/pdd-analyzers
 node scripts/run-smoke-suite.mjs
 ```
+
+Without it, the analyzer smoke test fails and prints that `npm ci` command.
 
 The launcher discovers every `*-smoke-test*.mjs` file dynamically, runs them serially, and reports each status and duration plus a final summary. Run the full suite after touching a skill's scripts or templates.
 
@@ -157,6 +162,9 @@ For a Codex or Claude plugin update, use a coordinated window:
 5. In a resumed session, verify that a plugin hook actually executes.
 
 Never link or copy files into the plugin cache. Do not purge plugin caches globally.
+The analyzer dependency is therefore not installed inside the plugin cache: install a copy of
+`plugins/shipguard/analyzers/pdd-analyzers` from the same release outside the cache, run `npm ci`
+there, and point `SHIPGUARD_ANALYZERS` at it (see `plugins/shipguard/docs/zero-comment-gate.md`).
 
 To return an installed host to the previous version, clone the previous tag reported by the script
 into a persistent local directory, then replace the existing `shipguard` marketplace source with

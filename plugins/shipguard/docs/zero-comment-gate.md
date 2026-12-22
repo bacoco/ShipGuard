@@ -11,13 +11,25 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Analyzer package `pdd-analyzers` (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
-Install the analyzer dependency once per checkout or installation:
+Install the analyzer dependency before running tests or the gate.
+
+In a source checkout, before `node scripts/run-smoke-suite.mjs`:
 
 ```bash
 npm ci --prefix plugins/shipguard/analyzers/pdd-analyzers
 ```
 
-A missing dependency is reported as `unavailable` (exit 2) for the affected files, never as clean.
+For an installed plugin, the plugin cache is never written to. Copy
+`plugins/shipguard/analyzers/pdd-analyzers` from the same release to a stable directory outside the
+cache, without `node_modules`. Install it there and point the gate and the hook at it:
+
+```bash
+npm ci --prefix /stable/path/pdd-analyzers
+export SHIPGUARD_ANALYZERS=/stable/path/pdd-analyzers
+```
+
+`npm ci` installs exactly the version and integrity recorded in `package-lock.json`. A missing
+dependency is reported as `unavailable` (exit 2) for the affected files, never as clean.
 
 ## Gate command
 
