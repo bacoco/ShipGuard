@@ -66,3 +66,23 @@ export async function analyze(text, extension) {
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
   return { status: findings.length ? 'violations' : 'clean', findings, inventory };
 }
+
+export async function program(text) {
+  const ts = await load();
+  if (!ts) return null;
+  const file = ts.createSourceFile('probe.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  if (file.parseDiagnostics.length) return { program: false };
+  const K = ts.SyntaxKind;
+  const acting = new Set([K.CallExpression, K.NewExpression, K.VariableStatement, K.FunctionDeclaration, K.ClassDeclaration,
+    K.ImportDeclaration, K.ExportDeclaration, K.ExportAssignment, K.ArrowFunction, K.FunctionExpression, K.ClassExpression,
+    K.IfStatement, K.ForStatement, K.ForInStatement, K.ForOfStatement, K.WhileStatement, K.DoStatement, K.SwitchStatement,
+    K.TryStatement, K.ThrowStatement, K.ReturnStatement, K.DeleteExpression, K.AwaitExpression, K.YieldExpression, K.ImportKeyword]);
+  const acts = node => acting.has(node.kind) ||
+    (ts.isBinaryExpression(node) && node.operatorToken.kind >= K.FirstAssignment && node.operatorToken.kind <= K.LastAssignment) ||
+    ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && (node.operator === K.PlusPlusToken || node.operator === K.MinusMinusToken)) ||
+    (ts.isTaggedTemplateExpression(node) && (ts.isIdentifier(node.tag) || ts.isPropertyAccessExpression(node.tag)) &&
+      !(ts.isNoSubstitutionTemplateLiteral(node.template) && node.template.text === '')) ||
+    Boolean(ts.forEachChild(node, acts));
+  const loud = file.statements.find(acts);
+  return loud ? { program: true, line: file.getLineAndCharacterOfPosition(loud.getStart(file)).line + 1 } : { program: false };
+}

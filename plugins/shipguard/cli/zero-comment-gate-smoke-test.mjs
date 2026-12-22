@@ -46,6 +46,13 @@ try {
   assert.equal(clean.rule.sha256, digest(RULE));
   assert.equal(clean.analyzers.name, 'pdd-analyzers');
   assert.equal(clean.summary.clean, 1);
+  assert.equal(clean.files[0].category, 'code');
+  const documents = gate([file('journal.md', '# Journal\n\n```bash\npdd rule --sha256\n```\n'), file('0001.json', '{"state": "accepted"}\n')]);
+  assert.equal(documents.exit, 0, JSON.stringify(documents.files));
+  assert.deepEqual(documents.files.map(item => [item.category, item.status]), [['documentation', 'clean'], ['parameters', 'clean']]);
+  const concealed = gate([file('notes.md', '# Notes\n\n<!-- run the hidden step -->\n')]);
+  assert.equal(concealed.exit, 3);
+  assert.equal(concealed.files[0].status, 'indeterminate');
 
   assert.equal(gate(['--rule-sha256', digest(RULE), ok]).rule.status, 'verified');
   assert.equal(gate([ok], { SHIPGUARD_RULE_SHA256: digest(RULE) }).rule.status, 'verified');

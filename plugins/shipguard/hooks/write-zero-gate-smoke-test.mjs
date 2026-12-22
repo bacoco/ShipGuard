@@ -54,6 +54,9 @@ try {
   assert.match(run(post('Edit', { file_path: 'commented.py' })).additionalContext, /commented\.py/, 'relative paths resolve from the session cwd');
   assert.equal(run(post('Write', { file_path: join(repo, 'base.py') })), null, 'a conforming write is silent');
   assert.equal(run(post('Read', { file_path: commented })), null, 'reads are not writes');
+  assert.equal(run(post('Write', { file_path: write('journal.md', '# Journal\n\n- decision recorded\n') })), null, 'proven documentation is silent');
+  const hiddenNote = run(post('Write', { file_path: write('hidden.md', '# Notes\n\n<script>run()</script>\n') })).additionalContext;
+  assert.match(hiddenNote, /hidden\.md: indeterminate \(markdown: raw HTML at line 3\)/);
 
   write('added.py', '# added\n');
   write('moved.py', 'y = 2  # moved\n');

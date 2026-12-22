@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.2.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -50,7 +50,7 @@ fingerprint is given, that fingerprint too. `rule.status` is `verified` (pinned 
 
 Output: one JSON object on stdout, schema `shipguard/zero-comment-gate/1`, with `exit`, `rule`,
 `analyzers` (name, version, path), `summary` and `files`. Each file carries `path`, `sha256`,
-`language`, `status`, `findings` (`rule`, `line`, `column`, `length`), `inventory`, `stale` and an
+`language`, `category`, `status`, `findings` (`rule`, `line`, `column`, `length`), `inventory`, `stale` and an
 optional `reason`. Positions are 1-based; columns and lengths count Unicode code points. No file
 content is copied into the report.
 
@@ -95,12 +95,45 @@ its consumers.
 | Rust | `.rs` | lexer (nested comments, raw strings, lifetimes) |
 | SQL | `.sql` | ANSI/PostgreSQL lexer |
 | JSON | `.json` | `JSON.parse` and string scan |
+| Markdown | `.md`, `.markdown` | `markdown-it` CommonMark token stream, embedded blocks analyzed as above |
 
-Everything else is `uncovered` (exit 3), including mixed formats (HTML, Vue, Markdown, notebooks),
-JSONC, Makefiles, zsh and files that are not UTF-8. Dialect-dependent constructs are
+Everything else is `uncovered` (exit 3), including HTML (`.html`, `.htm`), other mixed formats
+(Vue, MDX, notebooks), JSONC, plain text, Makefiles, zsh and files that are not UTF-8. HTML is
+refused rather than analyzed: its script, style, event-handler and comment regions would need a
+full HTML tokenizer, which this package does not provide. Dialect-dependent constructs are Dialect-dependent constructs are
 `indeterminate`: `#` or a backslash in a standard SQL string, nested SQL block comments, a `case`
 statement inside a nested shell command, `#` at a word start inside `(( ))`, and command
 substitutions containing `#` inside an expanding here-document.
+
+### Categories
+
+Every covered file gets a `category`; uncovered, missing or unreadable files get `null`. The category
+never relaxes the exit code: `clean` still means exit 0 and `violations` exit 1.
+
+| Category | Formats | Accepted when |
+|---|---|---|
+| `code` | Python, JS/TS, shell, Rust, SQL | No finding |
+| `parameters` | JSON, YAML | Every document is an object/mapping or an array/sequence, no text value spans several lines (block scalars `\|` and `>`, multi-line plain or quoted scalars, JSON strings containing a line break), no comment, no interpreter line, no executable permission |
+| `documentation` | Markdown | Proven non-executable, see below |
+
+A Markdown file is `documentation` and `clean` only when all of these hold:
+
+- No raw HTML, inline or block, including HTML comments.
+- No link or image whose destination scheme is other than `http`, `https` or `mailto`, after entity decoding (`javascript:`, `vbscript:`, `data:`, `file:` are refused).
+- Every fenced block is either inert (no info string, `text`, `txt`, `plain`, `plaintext`, `console`, `output`, `log`) or written in a covered language (`python`/`py`, `javascript`/`js`/`mjs`/`cjs`/`jsx`, `typescript`/`ts`/`tsx`, `sh`/`bash`/`shell`, `yaml`/`yml`, `json`, `rust`/`rs`, `sql`). Covered blocks are analyzed as code or parameters. Their findings are reported at their position in the Markdown file, and an unparsable block makes the file `invalid`. Any other info string (`html`, `css`, `mermaid`, `markdown`, `diff`...) is `indeterminate`.
+- A leading `---` front matter is analyzed as YAML parameters.
+- The whole file is not also a valid Python or JavaScript program containing an acting statement: a call, import, declaration, assignment, control statement or tagged template call.
+- No interpreter line (`#!`) and no executable permission bit.
+
+Indented code blocks are displayed text, so they are treated as inert. Refusals are reported as
+`indeterminate` (exit 3) with the first reason and line. Findings from embedded blocks are still
+listed.
+
+Limits: shell commands cannot be told apart from prose, so a shell script saved as `.md` without a
+`#!` line or executable bit is accepted as documentation. A string value in parameters may still be
+executed by its consumer; single-line values are listed in `inventory` for review. The permission
+check reads the file that is analyzed: a caller that copies a write to a temporary file must give the
+copy the captured mode.
 
 ## Write hook
 

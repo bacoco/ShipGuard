@@ -7,17 +7,20 @@ import * as rust from './lib/rust.mjs';
 import * as shell from './lib/shell.mjs';
 import * as sql from './lib/sql.mjs';
 import * as json from './lib/json.mjs';
+import * as markdown from './lib/markdown.mjs';
 
 const here = import.meta.dirname;
 const manifest = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
 const MAX_BYTES = 8 * 1024 * 1024;
 const languages = {
   '.py': 'python', '.pyi': 'python', '.yaml': 'yaml', '.yml': 'yaml', '.sh': 'shell', '.bash': 'shell',
-  '.rs': 'rust', '.sql': 'sql', '.json': 'json',
+  '.rs': 'rust', '.sql': 'sql', '.json': 'json', '.md': 'markdown', '.markdown': 'markdown',
   ...Object.fromEntries(javascript.extensions.map(extension => [extension, 'javascript'])),
 };
+const categories = { python: 'code', javascript: 'code', shell: 'code', rust: 'code', sql: 'code', yaml: 'parameters', json: 'parameters', markdown: 'documentation' };
 const interpreters = { python: 'python', python3: 'python', node: 'javascript', sh: 'shell', bash: 'shell', dash: 'shell' };
 const precedence = { failed: 5, unavailable: 5, missing: 4, invalid: 4, indeterminate: 4, uncovered: 4, violations: 2, clean: 1 };
+const rank = status => precedence[status] ?? 5;
 
 function interpreter(text) {
   if (!text.startsWith('#!')) return null;
@@ -28,57 +31,110 @@ function interpreter(text) {
 }
 
 function inspect(path) {
-  let bytes;
+  let bytes, mode;
   try {
     const stat = statSync(path);
-    if (!stat.isFile()) return { path, status: 'uncovered', reason: 'not a regular file' };
-    if (stat.size > MAX_BYTES) return { path, status: 'uncovered', reason: `larger than ${MAX_BYTES} bytes` };
+    if (!stat.isFile()) return { path, category: null, status: 'uncovered', reason: 'not a regular file' };
+    if (stat.size > MAX_BYTES) return { path, category: null, status: 'uncovered', reason: `larger than ${MAX_BYTES} bytes` };
+    mode = stat.mode;
     bytes = readFileSync(path);
   } catch (error) {
-    return { path, status: error.code === 'ENOENT' ? 'missing' : 'failed', reason: error.code ?? error.message };
+    return { path, category: null, status: error.code === 'ENOENT' ? 'missing' : 'failed', reason: error.code ?? error.message };
   }
   const entry = { path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
-    return { ...entry, language: null, status: 'uncovered', reason: 'not valid UTF-8 text' };
+    return { ...entry, language: null, category: null, status: 'uncovered', reason: 'not valid UTF-8 text' };
   }
   const extension = extname(path).toLowerCase();
   const language = languages[extension] ?? (extension === '' ? interpreter(text) : null);
-  if (!language) return { ...entry, language: null, status: 'uncovered', reason: `no analyzer for ${extension || 'files without extension'}` };
-  return { ...entry, language, extension: languages[extension] ? extension : '.js', text };
+  if (!language) return { ...entry, language: null, category: null, status: 'uncovered', reason: `no analyzer for ${extension || 'files without extension'}` };
+  const category = categories[language];
+  if (category !== 'code' && text.startsWith('#!')) return { ...entry, language, category, status: 'indeterminate', reason: `interpreter line in a ${category} file` };
+  if (category !== 'code' && mode & 0o111) return { ...entry, language, category, status: 'indeterminate', reason: `executable permission on a ${category} file` };
+  return { ...entry, language, category, extension: languages[extension] ? extension : '.js', text };
 }
 
-function python(entries) {
+function python(units) {
+  if (!units.length) return [];
   const run = spawnSync('python3', ['-E', join(here, 'python', 'analyze.py')], {
-    input: JSON.stringify(entries.map(({ language, text }) => ({ language, text }))),
+    input: JSON.stringify(units.map(({ language, text }) => ({ language, text }))),
     encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000,
   });
-  if (run.error?.code === 'ENOENT') return entries.map(() => ({ status: 'unavailable', reason: 'python3 is not installed' }));
-  if (run.error || run.status !== 0) return entries.map(() => ({ status: 'failed', reason: `python analyzer: ${(run.error?.message ?? run.stderr).trim().split('\n').pop()}` }));
+  if (run.error?.code === 'ENOENT') return units.map(() => ({ status: 'unavailable', reason: 'python3 is not installed' }));
+  if (run.error || run.status !== 0) return units.map(() => ({ status: 'failed', reason: `python analyzer: ${(run.error?.message ?? run.stderr).trim().split('\n').pop()}` }));
   return JSON.parse(run.stdout);
+}
+
+async function single(unit) {
+  try {
+    if (unit.language === 'javascript') return await javascript.analyze(unit.text, unit.extension);
+    if (unit.language === 'javascript-program') return (await javascript.program(unit.text)) ?? { status: 'unavailable', reason: 'the typescript dependency of pdd-analyzers is not installed' };
+    if (unit.language === 'markdown') return await markdown.analyze(unit.text);
+    if (unit.language === 'rust') return rust.analyze(unit.text);
+    if (unit.language === 'shell') return shell.analyze(unit.text);
+    if (unit.language === 'sql') return sql.analyze(unit.text);
+    if (unit.language === 'json') return json.analyze(unit.text);
+  } catch (error) {
+    return { status: 'failed', reason: `${unit.language} analyzer: ${error.message}` };
+  }
+  return { status: 'failed', reason: `no analyzer for ${unit.language}` };
+}
+
+async function analyzeUnits(units) {
+  const native = units.filter(unit => ['python', 'yaml', 'python-program'].includes(unit.language));
+  const results = new Map(python(native).map((result, index) => [native[index], result]));
+  for (const unit of units) if (!results.has(unit)) results.set(unit, await single(unit));
+  return units.map(unit => results.get(unit));
+}
+
+function merge(entry, part, label, region = null) {
+  const shift = item => {
+    if (!region) return item;
+    return { ...item, line: item.line + region.line - 1, column: item.column + (region.offsets[item.line - 1] ?? 0) };
+  };
+  entry.findings.push(...(part.findings ?? []).map(shift));
+  entry.inventory.push(...(part.inventory ?? []).map(shift));
+  if (rank(part.status) > rank(entry.status)) {
+    entry.status = part.status;
+    entry.reason = part.reason ? `${label}${part.reason}` : undefined;
+  }
 }
 
 async function run(args) {
   const identity = { name: manifest.name, version: manifest.version };
   if (!args.length || args.some(arg => arg.startsWith('-'))) return { code: 3, report: { schema: 'pdd-analyzers/1', analyzer: identity, error: 'usage: analyze.mjs <file>...' } };
-  const entries = args.map(inspect);
-  const native = entries.filter(entry => entry.language === 'python' || entry.language === 'yaml');
-  const nativeResults = native.length ? python(native) : [];
-  native.forEach((entry, index) => Object.assign(entry, nativeResults[index]));
-  for (const entry of entries) {
-    if (!entry.text || native.includes(entry)) continue;
-    try {
-      if (entry.language === 'javascript') Object.assign(entry, await javascript.analyze(entry.text, entry.extension));
-      if (entry.language === 'rust') Object.assign(entry, rust.analyze(entry.text));
-      if (entry.language === 'shell') Object.assign(entry, shell.analyze(entry.text));
-      if (entry.language === 'sql') Object.assign(entry, sql.analyze(entry.text));
-      if (entry.language === 'json') Object.assign(entry, json.analyze(entry.text));
-    } catch (error) {
-      Object.assign(entry, { status: 'failed', reason: `${entry.language} analyzer: ${error.message}` });
+  const entries = args.map(inspect).map(entry => ({ findings: [], inventory: [], ...entry }));
+  const pending = entries.filter(entry => entry.text !== undefined);
+  const results = await analyzeUnits(pending);
+  const documents = [];
+  pending.forEach((entry, index) => {
+    const { regions = [], ...result } = results[index];
+    entry.status = 'clean';
+    merge(entry, result, '');
+    if (entry.language === 'markdown') documents.push({ entry, regions });
+  });
+  const probes = documents.flatMap(({ entry }) => ['python-program', 'javascript-program'].map(language => ({ entry, language, text: entry.text })));
+  const embedded = documents.flatMap(({ entry, regions }) => regions.map(region => ({ entry, region, ...region })));
+  const units = [...probes, ...embedded];
+  const outcomes = await analyzeUnits(units);
+  units.forEach((unit, index) => {
+    const outcome = outcomes[index];
+    if (unit.region) {
+      merge(unit.entry, outcome, `embedded ${unit.language} block at line ${unit.region.line}: `, unit.region);
+    } else if (outcome.program) {
+      const kind = unit.language === 'python-program' ? 'Python' : 'JavaScript';
+      merge(unit.entry, { status: 'indeterminate', reason: `the content is also a valid ${kind} program (statement at line ${outcome.line}); the extension may be misleading` }, '');
+    } else if (outcome.status) {
+      merge(unit.entry, outcome, '');
     }
+  });
+  for (const entry of entries) {
+    entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
+    if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';
   }
-  const files = entries.map(({ text, extension, ...entry }) => ({ findings: [], inventory: [], ...entry }));
-  const worst = Math.max(...files.map(file => precedence[file.status] ?? 5));
+  const files = entries.map(({ text, extension, ...entry }) => entry);
+  const worst = Math.max(...files.map(file => rank(file.status)));
   return { code: worst === 5 ? 2 : worst === 4 ? 3 : worst === 2 ? 1 : 0, report: { schema: 'pdd-analyzers/1', analyzer: identity, files } };
 }
 

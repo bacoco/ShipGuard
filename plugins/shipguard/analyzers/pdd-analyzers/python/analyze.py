@@ -72,7 +72,7 @@ def yaml_check(text):
         return {"status": "unavailable", "reason": "PyYAML is not installed for python3"}
     try:
         tokens = list(yaml.scan(text, Loader=yaml.SafeLoader))
-        list(yaml.compose_all(text, Loader=yaml.SafeLoader))
+        documents = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
     except yaml.YAMLError as error:
         return {"status": "invalid", "reason": "yaml syntax: " + str(error).splitlines()[0]}
     findings = []
@@ -110,18 +110,50 @@ def yaml_check(text):
                 index += 1
 
     cursor = 0
+    embedded = []
     for token in tokens:
         start = token.start_mark.index
         if start > cursor:
             gap(cursor, start)
         cursor = max(cursor, token.end_mark.index)
-        if isinstance(token, yaml.ScalarToken) and has_space(token.value):
-            inventory.append(dict(kind="literal", length=token.end_mark.index - start, **at(start)))
+        if isinstance(token, yaml.ScalarToken):
+            if token.style in ("|", ">") or token.start_mark.line != token.end_mark.line:
+                embedded.append(at(start))
+            if has_space(token.value):
+                inventory.append(dict(kind="literal", length=token.end_mark.index - start, **at(start)))
     gap(cursor, len(text))
     if unclear:
         return {"status": "indeterminate", "reason": "text outside YAML tokens at line %d" % unclear[0]["line"],
                 "findings": findings, "inventory": inventory}
+    if any(not isinstance(document, (yaml.MappingNode, yaml.SequenceNode)) for document in documents):
+        return {"status": "indeterminate", "reason": "a YAML document is not a mapping or a sequence of parameters",
+                "findings": findings, "inventory": inventory}
+    if embedded:
+        return {"status": "indeterminate", "findings": findings, "inventory": inventory,
+                "reason": "multi-line text value at line %d: whether it is executed depends on its consumer" % embedded[0]["line"]}
     return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory}
+
+
+ACTING = (ast.Call, ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign,
+          ast.AugAssign, ast.NamedExpr, ast.Delete, ast.Global, ast.Nonlocal, ast.Raise, ast.With, ast.AsyncWith,
+          ast.For, ast.AsyncFor, ast.While, ast.If, ast.Try, ast.Return, ast.Yield, ast.YieldFrom, ast.Await, ast.Lambda)
+
+
+def acts(node):
+    if isinstance(node, ACTING) or (isinstance(node, ast.AnnAssign) and node.value is not None):
+        return True
+    return any(acts(child) for child in ast.iter_child_nodes(node))
+
+
+def python_program(text):
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return {"program": False}
+    for statement in tree.body:
+        if acts(statement):
+            return {"program": True, "line": statement.lineno}
+    return {"program": False}
 
 
 def main():
@@ -131,6 +163,8 @@ def main():
         try:
             if request["language"] == "python":
                 results.append(python(request["text"]))
+            elif request["language"] == "python-program":
+                results.append(python_program(request["text"]))
             else:
                 results.append(yaml_check(request["text"]))
         except RecursionError:

@@ -106,6 +106,49 @@ Each entry lists the constraint, the options, the choice, the reasons and the ev
 - Choice: set `process.exitCode`. A gate test with 3000 findings fails on the old code and passes on
   the new one.
 
+## D9. Documentation and parameters categories
+
+- Observation: the pilot could not use the gate on a complete task. Markdown written by the rule
+  provider itself was refused as an uncovered format (exit 3). Decision records are JSON and were
+  already covered.
+- Constraint: classify proven non-executable documentation and legitimate parameters. Embedded code,
+  misleading extensions and unclassified formats must not pass. No exemption by path or by
+  extension alone. Keep the report schema and the meaning of `clean` and `violations`, because callers
+  check `status` against the exit code.
+- Options:
+  - (a) Exempt `.md` by extension. Rejected: it is an exemption by extension, and it lets embedded
+    code and raw HTML through.
+  - (b) A hand-written Markdown reader. Rejected: CommonMark block and inline rules (raw HTML, code
+    spans, fences in containers) would be guessed.
+  - (c) `markdown-it` 14.1.0, a CommonMark parser pinned with lockfile integrity. Its token stream
+    decides raw HTML, fences, links and positions.
+  - Version: 15.2.0 was published the day before this change. 14.1.0 has been the stable release since
+    March 2024, so I kept it to limit supply-chain risk.
+- Choice: (c). The new field `category` takes `code`, `parameters` or `documentation`. Schemas stay
+  at version 1 because the change is additive. The package goes to 0.2.0.
+- Concealment rules:
+  - Raw HTML (HTML comments included), links with an unsupported scheme and fenced blocks in an
+    unsupported language make a document `indeterminate`. An interpreter line or an executable bit on documentation or parameters does
+    the same.
+  - A Markdown file that is also a valid Python or JavaScript program containing an acting
+    statement is `indeterminate`.
+  - Parameters must have an object or sequence at the root and no multi-line text value.
+- Behavior change from `0437260b`, YAML: block scalars and multi-line scalars were `clean` and are
+  now `indeterminate`, because a workflow step or command stored as multi-line text cannot be proven
+  inert. Root-level scalars are also refused, in YAML and in JSON.
+- Program probes: the first version counted any statement as a program. That flagged `- item`
+  followed by a fence, which JavaScript reads as a tagged template on an empty template, and plain
+  Markdown lists, which Python reads as unary expressions. Only acting statements now count, and an
+  empty tagged template no longer does.
+- Evidence:
+  - Pilot recipe on the public rule provider: at `60c98271`, 23 documents and 3 parameters are
+    clean; on its decision-journal branch, 24 documents and 24 decision records are clean.
+  - The smoke tests include a fictional journal, map and decision record (exit 0), plus 22
+    concealment cases.
+  - Mutation checks: disabling raw HTML detection, fence analysis, either program probe, multi-line
+    YAML detection, the JSON root check, the permission check or the link check each fails the
+    analyzer test.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
