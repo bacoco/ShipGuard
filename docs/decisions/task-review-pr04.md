@@ -123,7 +123,26 @@ Starting from `origin/main` at `c198d4bf`, issue `#289` requests two task-specif
 - `simulated` must be absent or strictly boolean `false` everywhere.
 - Multiple specialists must each use a unique `identity_id` and `session_id`.
 
-### 12. Limits and remaining checks
+### 12. Hardening from round-4 reviews A and B (real gate report, allowlist, raw field preservation)
+
+- **Consume real `shipguard/zero-comment-gate/1` reports (review A D1, review B):**
+  - **Before:** `validateGateResult` validated a custom self-declared receipt (`status`, `exit_code`, `verdict_origin`, `tree_digest`), which could approve a file containing `// note` while rejecting a real `zero-comment-gate` report.
+  - **Options considered:** (1) Keep both custom and gate schemas, or (2) require the real `shipguard/zero-comment-gate/1` schema exclusively, checking `exit === 0`, pinned `rule.sha256` (and `rule.status === "verified"` when pinned), `analyzers.name === "pdd-analyzers"` with `status === "ran"`, zero violations/uncovered/stale counts in `summary`, and every changed non-deleted file present in `files` with a `sha256` equal to current bytes on disk.
+  - **Chosen:** Option 2. Option 1 would preserve a hand-crafted receipt bypass. `cli.mjs verify` accepts `--gate-result <file>`, optional `--run-gate` / `--gate-cli <path>`, and `--rule-sha256` as an alias for `--expected-rule-sha256` (rejecting conflicting values).
+- **Allowlist for `withheld_from_blind` (review A D2):**
+  - **Before:** Extension blacklist allowed withholding `src/limits.json`, extensionless executable `bin/tool`, `.yaml`, workflows, and `SKILL.md`.
+  - **Chosen:** Strict allowlist (`docs/decisions/`, `docs/pdd/`, `.pdd/` with `.md`/`.markdown`/`.json`, or root `docs-decision.{json,md}` / `*.decision.{json,md}`, always excluding `SKILL.md`). Rejects any executable mode (`0o111` on disk or in Git tree) and any `#!` shebang header.
+- **Preserve raw provenance fields before validation (review B):**
+  - `normalizeWriteTracking` now preserves `simulated`, `verdict_origin`, and raw `replay_proof` entries instead of stripping them, preventing `--live-meta` with `simulated: true` / `verdict_origin: "trial"` from passing.
+  - `validateWriteTracking` checks every entry of `replay_proof.versions[]` for `simulated` (`simulated_replay_proof_version`) and non-`live` `verdict_origin` (`non_live_replay_proof_version`).
+  - `validateGateResult` rejects `stale` flags at top level, summary, and file level (`stale_gate_result`).
+  - `evaluateReviewState` rejects empty or non-substantive `snapshot.decisions[]` entries (`invalid_decision_entry`).
+- **Non-blocking items from review A:**
+  - All read-only `git` commands in `snapshotFromWorktree` (`rev-parse`, `status`, `show`) now run with `GIT_OPTIONAL_LOCKS=0`.
+  - Added dedicated negative tests for `duplicate_specialist_session` and `replay_proof_revision_mismatch`.
+  - Added `--rule-sha256` alias on `snapshot` and `verify`.
+
+### 13. Limits and remaining checks
 
 - `plugins/shipguard/task-review/` validates the deterministic contract and inputs supplied by a caller/orchestrator; it does not by itself launch isolated model sessions or enforce OS-level filesystem sandboxing across external agents.
 - Real multi-model pilot measurements (latency, cost, detection rate, false alarms) for the four optional specialists remain unmeasured and are documented as a separate evaluation step.

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, extname, relative, resolve } from 'node:path';
+import { isAbsolute, basename, extname, relative, resolve } from 'node:path';
 
 export const SCHEMA_VERSION = '1.0.0';
+export const GATE_SCHEMA = 'shipguard/zero-comment-gate/1';
 export const TOOL_NAME = 'shipguard-task-review';
 export const DEFAULT_TOOL_VERSION = '1.0.0';
 export const DEFAULT_MAX_CYCLES = 2;
@@ -56,12 +57,46 @@ export const VALID_WITHHELD_REASONS = new Set([
   'egm_inventory',
 ]);
 
-const CODE_EXTENSIONS_NO_WITHHOLD = new Set([
-  '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
-  '.py', '.rs', '.go', '.java', '.kt',
-  '.c', '.cc', '.cpp', '.h', '.hpp',
-  '.sh', '.bash', '.zsh', '.sql', '.rb', '.php', '.swift', '.cs',
-]);
+const ALLOWED_WITHHELD_EXTENSIONS = new Set(['.md', '.markdown', '.json']);
+const ALLOWED_WITHHELD_PREFIXES = ['docs/decisions/', 'docs/pdd/', '.pdd/'];
+const ALLOWED_WITHHELD_ROOT_FILES = new Set(['docs-decision.json', 'docs-decision.md']);
+
+function normalizePosixPath(value) {
+  let out = normalizeString(value).replaceAll('\\', '/');
+  while (out.startsWith('./')) out = out.slice(2);
+  return out;
+}
+
+function isAllowedWithheldPath(rawPath) {
+  const path = normalizePosixPath(rawPath);
+  if (!path || path.startsWith('/') || /^[a-zA-Z]:/.test(path)) return false;
+  const parts = path.split('/');
+  if (parts.some((p) => !p || p === '.' || p === '..')) return false;
+  const base = basename(path).toLowerCase();
+  if (base === 'skill.md') return false;
+  const ext = extname(base);
+  if (!ALLOWED_WITHHELD_EXTENSIONS.has(ext)) return false;
+  if (parts.length === 1) {
+    return ALLOWED_WITHHELD_ROOT_FILES.has(base) || base.endsWith('.decision.json') || base.endsWith('.decision.md');
+  }
+  const lowerPath = path.toLowerCase();
+  if (ALLOWED_WITHHELD_PREFIXES.some((prefix) => lowerPath.startsWith(prefix))) {
+    return true;
+  }
+  return false;
+}
+
+function isModeExecutable(mode) {
+  const text = normalizeString(mode);
+  if (!text || text === '0') return false;
+  const parsed = Number.parseInt(text, 8);
+  if (Number.isNaN(parsed)) return false;
+  return (parsed & 0o111) !== 0;
+}
+
+function isStaleFlag(obj) {
+  return obj !== null && typeof obj === 'object' && obj.stale !== undefined && obj.stale !== false;
+}
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
@@ -279,9 +314,18 @@ function validateWithheldFromBlind(snapshot) {
     (Array.isArray(snapshot.new_code_entries) ? snapshot.new_code_entries : [])
       .concat(Array.isArray(snapshot.parameters) ? snapshot.parameters : [])
       .concat(Array.isArray(snapshot.resources) ? snapshot.resources : [])
-      .map((entry) => normalizeString(entry?.path))
+      .map((entry) => normalizePosixPath(entry?.path))
       .filter(Boolean),
   );
+  const modeByPath = new Map();
+  for (const change of (Array.isArray(snapshot.effective_changes) ? snapshot.effective_changes : [])) {
+    const p = normalizePosixPath(change?.path);
+    if (p) modeByPath.set(p, normalizeString(change?.mode_after));
+  }
+  for (const file of (Array.isArray(snapshot.files) ? snapshot.files : [])) {
+    const p = normalizePosixPath(file?.path);
+    if (p && !modeByPath.has(p)) modeByPath.set(p, normalizeString(file?.mode));
+  }
   const seen = new Set();
   for (const entry of entries) {
     if (entry.invalid || !entry.path) {
@@ -292,14 +336,18 @@ function validateWithheldFromBlind(snapshot) {
       errors.push({ code: 'withheld_entry_must_not_embed_content', field: entry.path });
       continue;
     }
-    if (seen.has(entry.path)) {
+    const normPath = normalizePosixPath(entry.path);
+    if (seen.has(normPath)) {
       errors.push({ code: 'duplicate_withheld_path', field: entry.path });
       continue;
     }
-    seen.add(entry.path);
-    const ext = extname(entry.path).toLowerCase();
-    if (CODE_EXTENSIONS_NO_WITHHOLD.has(ext)) {
-      errors.push({ code: 'code_file_cannot_be_withheld', field: entry.path });
+    seen.add(normPath);
+    if (!isAllowedWithheldPath(normPath)) {
+      errors.push({ code: 'withheld_path_not_allowlisted', field: entry.path });
+      continue;
+    }
+    if (isModeExecutable(modeByPath.get(normPath))) {
+      errors.push({ code: 'withheld_file_executable', field: entry.path });
       continue;
     }
     if (!VALID_WITHHELD_REASONS.has(entry.reason)) {
@@ -310,7 +358,7 @@ function validateWithheldFromBlind(snapshot) {
       errors.push({ code: 'invalid_withheld_sha256', field: entry.path });
       continue;
     }
-    if (exposedPaths.has(entry.path)) {
+    if (exposedPaths.has(normPath)) {
       errors.push({ code: 'withheld_path_also_exposed', field: entry.path });
     }
   }
@@ -433,7 +481,7 @@ function normalizeWriteTracking(writeTracking) {
   const missingVersions = writeTracking.missing_versions === undefined
     ? []
     : writeTracking.missing_versions;
-  return {
+  const out = {
     status: VALID_WRITE_TRACKING_STATUSES.has(status) ? status : 'unknown',
     sequence_count: Number.isInteger(writeTracking.sequence_count) && writeTracking.sequence_count >= 0
       ? writeTracking.sequence_count
@@ -449,6 +497,13 @@ function normalizeWriteTracking(writeTracking) {
     snapshot_digest: normalizeString(writeTracking.snapshot_digest),
     revision: normalizeString(writeTracking.revision),
   };
+  if (Object.prototype.hasOwnProperty.call(writeTracking, 'simulated')) {
+    out.simulated = writeTracking.simulated;
+  }
+  if (Object.prototype.hasOwnProperty.call(writeTracking, 'verdict_origin')) {
+    out.verdict_origin = writeTracking.verdict_origin;
+  }
+  return out;
 }
 
 function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
@@ -612,8 +667,18 @@ function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
       const versions = Array.isArray(rp.versions) ? rp.versions : [];
       const seenVersionIds = new Set();
       let duplicateVersion = false;
+      let simulatedVersion = false;
+      let nonLiveVersion = false;
       const versionsValid = versions.length >= 2 && versions.every((v) => {
         if (!v || typeof v !== 'object') return false;
+        if (isSimulatedFlag(v)) {
+          simulatedVersion = true;
+          return false;
+        }
+        if (v.verdict_origin !== undefined && normalizeString(v.verdict_origin) !== 'live') {
+          nonLiveVersion = true;
+          return false;
+        }
         const vid = normalizeString(v.version);
         if (!vid || !isNonTrivialHexSha256(v.sha256)) return false;
         if (seenVersionIds.has(vid)) {
@@ -623,13 +688,27 @@ function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
         seenVersionIds.add(vid);
         return true;
       });
+      if (simulatedVersion) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('simulated_replay_proof_version'),
+          field: `${field}.replay_proof.versions`,
+        });
+      }
+      if (nonLiveVersion) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('non_live_replay_proof_version'),
+          field: `${field}.replay_proof.versions`,
+        });
+      }
       if (duplicateVersion) {
         retroactiveForbidden = true;
         errors.push({
           code: tag('duplicate_replay_proof_versions'),
           field: `${field}.replay_proof.versions`,
         });
-      } else if (!versionsValid) {
+      } else if (!versionsValid && !simulatedVersion && !nonLiveVersion) {
         retroactiveForbidden = true;
         errors.push({
           code: tag('invalid_replay_proof_versions'),
@@ -1324,8 +1403,8 @@ function validateChangedCoverage(snapshot) {
 
   const withheldPaths = new Set(
     (Array.isArray(snapshot.withheld_from_blind) ? snapshot.withheld_from_blind : [])
-      .filter((entry) => entry && !entry.invalid && !entry.has_content && VALID_WITHHELD_REASONS.has(entry.reason) && isNonTrivialHexSha256(entry.sha256) && !CODE_EXTENSIONS_NO_WITHHOLD.has(extname(entry.path).toLowerCase()))
-      .map((entry) => normalizeString(entry.path))
+      .filter((entry) => entry && !entry.invalid && !entry.has_content && VALID_WITHHELD_REASONS.has(entry.reason) && isNonTrivialHexSha256(entry.sha256) && isAllowedWithheldPath(entry.path))
+      .map((entry) => normalizePosixPath(entry.path))
       .filter(Boolean),
   );
 
@@ -1707,7 +1786,50 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
   return { ok: errors.length === 0, errors };
 }
 
-export function validateGateResult(gateResult, snapshot, prefix = '') {
+function resolveReportPath(entryPath, repoPath) {
+  const raw = normalizeString(entryPath);
+  if (!raw) return '';
+  if (!repoPath) return normalizePosixPath(raw);
+  const absRepo = (() => {
+    try { return realpathSync(repoPath); } catch { return resolve(repoPath); }
+  })();
+  const candidate = isAbsolute(raw) ? raw : resolve(absRepo, raw);
+  const realCandidate = (() => {
+    try { return realpathSync(candidate); } catch { return resolve(candidate); }
+  })();
+  const rel = relative(absRepo, realCandidate);
+  if (rel.startsWith('..') || isAbsolute(rel)) return '';
+  return normalizePosixPath(rel);
+}
+
+function collectChangedLivePaths(snapshot) {
+  const paths = new Set();
+  const effective = Array.isArray(snapshot.effective_changes) ? snapshot.effective_changes : [];
+  if (effective.length > 0) {
+    for (const change of effective) {
+      const status = normalizeString(change?.status);
+      const p = normalizePosixPath(change?.path);
+      if (status !== 'D' && p) paths.add(p);
+    }
+    return [...paths].sort();
+  }
+  const files = Array.isArray(snapshot.files) ? snapshot.files : [];
+  for (const file of files) {
+    const kind = normalizeString(file?.change_kind);
+    const p = normalizePosixPath(file?.path);
+    if (kind !== 'deleted' && p) paths.add(p);
+  }
+  if (paths.size > 0) return [...paths].sort();
+  for (const entries of [snapshot.new_code_entries, snapshot.parameters, snapshot.resources]) {
+    for (const entry of (Array.isArray(entries) ? entries : [])) {
+      const p = normalizePosixPath(entry?.path);
+      if (p) paths.add(p);
+    }
+  }
+  return [...paths].sort();
+}
+
+export function validateGateResult(gateResult, snapshot, prefix = '', options = {}) {
   const errors = [];
   const tag = (code) => (prefix ? `${prefix}${code}` : code);
   const field = prefix ? 'current_snapshot.gate_result' : 'gate_result';
@@ -1717,41 +1839,167 @@ export function validateGateResult(gateResult, snapshot, prefix = '') {
   if (isSimulatedFlag(gateResult)) {
     errors.push({ code: tag('simulated_gate_result'), field: `${field}.simulated` });
   }
-  const origin = normalizeString(gateResult.verdict_origin);
-  if (origin !== 'live') {
-    errors.push({ code: tag(origin ? 'non_live_gate_result' : 'gate_result_missing_origin'), field: `${field}.verdict_origin` });
+  if (isStaleFlag(gateResult)) {
+    errors.push({ code: tag('stale_gate_result'), field: `${field}.stale` });
   }
-  const status = normalizeString(gateResult.status).toLowerCase();
-  if ((status !== 'clean' && status !== 'pass') || gateResult.exit_code !== 0) {
-    errors.push({ code: tag('gate_not_clean'), field });
+  if (gateResult.verdict_origin !== undefined && normalizeString(gateResult.verdict_origin) !== 'live') {
+    errors.push({ code: tag('non_live_gate_result'), field: `${field}.verdict_origin` });
   }
-  if (!Array.isArray(gateResult.violations)) {
-    errors.push({ code: tag('invalid_gate_violations'), field: `${field}.violations` });
-  } else if (gateResult.violations.length > 0) {
-    errors.push({ code: tag('gate_violations_present'), field: `${field}.violations` });
+  if (gateResult.schema !== GATE_SCHEMA) {
+    errors.push({ code: tag('invalid_gate_schema'), field: `${field}.schema` });
   }
-  if (gateResult.uncovered !== undefined) {
-    if (!Array.isArray(gateResult.uncovered)) {
-      errors.push({ code: tag('invalid_gate_uncovered'), field: `${field}.uncovered` });
-    } else if (gateResult.uncovered.length > 0) {
-      errors.push({ code: tag('gate_uncovered_present'), field: `${field}.uncovered` });
+  if (gateResult.exit !== 0) {
+    errors.push({ code: tag('gate_not_clean'), field: `${field}.exit` });
+  }
+
+  const rule = gateResult.rule;
+  const expectedRule = normalizeString(options.expectedRuleSha256);
+  const boundRule = normalizeString(snapshot.tool_binding?.rule_sha256);
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    errors.push({ code: tag('gate_rule_missing'), field: `${field}.rule` });
+  } else {
+    if (isSimulatedFlag(rule)) {
+      errors.push({ code: tag('simulated_gate_result'), field: `${field}.rule.simulated` });
+    }
+    const ruleStatus = normalizeString(rule.status);
+    if (rule.exit !== 0 || (ruleStatus !== 'verified' && ruleStatus !== 'consistent')) {
+      errors.push({ code: tag('gate_rule_invalid'), field: `${field}.rule` });
+    }
+    const ruleSha = normalizeString(rule.sha256);
+    if (!isNonTrivialHexSha256(ruleSha) || ruleSha !== boundRule) {
+      errors.push({ code: tag('gate_rule_sha256_mismatch'), field: `${field}.rule.sha256` });
+    }
+    if (rule.expected !== undefined && rule.expected !== null && normalizeString(rule.expected) !== boundRule) {
+      errors.push({ code: tag('gate_rule_sha256_mismatch'), field: `${field}.rule.expected` });
+    }
+    if (expectedRule) {
+      if (ruleSha !== expectedRule) {
+        errors.push({ code: tag('gate_rule_sha256_mismatch'), field: `${field}.rule.sha256` });
+      }
+      if (ruleStatus !== 'verified') {
+        errors.push({ code: tag('gate_rule_unverified'), field: `${field}.rule.status` });
+      }
     }
   }
-  if (gateResult.base_sha !== snapshot.base_sha) {
-    errors.push({ code: tag('gate_revision_mismatch'), field: `${field}.base_sha` });
+
+  const analyzers = gateResult.analyzers;
+  if (!analyzers || typeof analyzers !== 'object' || Array.isArray(analyzers)) {
+    errors.push({ code: tag('gate_analyzers_missing'), field: `${field}.analyzers` });
+  } else {
+    if (isSimulatedFlag(analyzers)) {
+      errors.push({ code: tag('simulated_gate_result'), field: `${field}.analyzers.simulated` });
+    }
+    if (analyzers.name !== 'pdd-analyzers' || analyzers.status !== 'ran' || analyzers.exit !== 0 || !normalizeString(analyzers.version)) {
+      errors.push({ code: tag('gate_analyzers_invalid'), field: `${field}.analyzers` });
+    }
+    const boundVersion = snapshot.tool_binding?.analyzer_versions?.['pdd-analyzers'];
+    if (boundVersion !== undefined && normalizeString(boundVersion) !== normalizeString(analyzers.version)) {
+      errors.push({ code: tag('gate_analyzer_versions_mismatch'), field: `${field}.analyzers.version` });
+    }
   }
-  if (gateResult.tree_digest !== snapshot.tree_digest) {
-    errors.push({ code: tag('gate_tree_mismatch'), field: `${field}.tree_digest` });
+
+  const reportFiles = Array.isArray(gateResult.files) ? gateResult.files : null;
+  if (!reportFiles) {
+    errors.push({ code: tag('invalid_gate_files'), field: `${field}.files` });
   }
-  if ((snapshot.git_tree_oid || gateResult.git_tree_oid) && normalizeString(gateResult.git_tree_oid) !== (snapshot.git_tree_oid ?? '')) {
-    errors.push({ code: tag('gate_git_tree_oid_mismatch'), field: `${field}.git_tree_oid` });
+
+  const summary = gateResult.summary;
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
+    errors.push({ code: tag('gate_summary_missing'), field: `${field}.summary` });
+  } else {
+    if (isSimulatedFlag(summary)) {
+      errors.push({ code: tag('simulated_gate_result'), field: `${field}.summary.simulated` });
+    }
+    if (summary.stale !== 0) {
+      errors.push({ code: tag('stale_gate_result'), field: `${field}.summary.stale` });
+    }
+    if (summary.violations !== 0 || summary.findings !== 0) {
+      errors.push({ code: tag('gate_violations_present'), field: `${field}.summary.violations` });
+    }
+    for (const key of ['uncovered', 'indeterminate', 'invalid', 'missing', 'unavailable', 'failed']) {
+      if (summary[key] !== 0) {
+        errors.push({ code: tag('gate_uncovered_present'), field: `${field}.summary.${key}` });
+      }
+    }
+    if (reportFiles && summary.files !== reportFiles.length) {
+      errors.push({ code: tag('gate_summary_invalid'), field: `${field}.summary.files` });
+    }
   }
-  if (normalizeString(gateResult.rule_sha256) !== normalizeString(snapshot.tool_binding?.rule_sha256)) {
-    errors.push({ code: tag('gate_rule_sha256_mismatch'), field: `${field}.rule_sha256` });
+
+  const repoPath = options.repoPath ? resolve(options.repoPath) : '';
+  const reportByPath = new Map();
+  if (reportFiles) {
+    for (let idx = 0; idx < reportFiles.length; idx += 1) {
+      const entry = reportFiles[idx];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        errors.push({ code: tag('invalid_gate_files'), field: `${field}.files[${idx}]` });
+        continue;
+      }
+      if (isSimulatedFlag(entry)) {
+        errors.push({ code: tag('simulated_gate_result'), field: `${field}.files[${idx}].simulated` });
+      }
+      if (isStaleFlag(entry)) {
+        errors.push({ code: tag('stale_gate_result'), field: `${field}.files[${idx}].stale` });
+      }
+      const normPath = resolveReportPath(entry.path, repoPath);
+      if (!normPath) {
+        errors.push({ code: tag('invalid_gate_files'), field: `${field}.files[${idx}].path` });
+        continue;
+      }
+      if (entry.status === 'violations' || (Array.isArray(entry.findings) && entry.findings.length > 0)) {
+        errors.push({ code: tag('gate_violations_present'), field: normPath });
+      } else if (entry.status !== 'clean' || entry.exit !== 0 || !Array.isArray(entry.findings)) {
+        errors.push({ code: tag('gate_not_clean'), field: normPath });
+      }
+      if (!isNonTrivialHexSha256(entry.sha256)) {
+        errors.push({ code: tag('gate_file_sha256_mismatch'), field: normPath });
+      }
+      reportByPath.set(normPath, entry);
+    }
   }
-  if (canonicalJson(gateResult.analyzer_versions ?? {}) !== canonicalJson(snapshot.tool_binding?.analyzer_versions ?? {})) {
-    errors.push({ code: tag('gate_analyzer_versions_mismatch'), field: `${field}.analyzer_versions` });
+
+  const contentShaByPath = new Map();
+  for (const entries of [snapshot.new_code_entries, snapshot.parameters, snapshot.resources]) {
+    for (const item of (Array.isArray(entries) ? entries : [])) {
+      const p = normalizePosixPath(item?.path);
+      if (p && typeof item.content === 'string') {
+        contentShaByPath.set(p, sha256Hex(Buffer.from(item.content, 'utf8')));
+      }
+    }
   }
+  for (const item of (Array.isArray(snapshot.withheld_from_blind) ? snapshot.withheld_from_blind : [])) {
+    const p = normalizePosixPath(item?.path);
+    if (p && isNonTrivialHexSha256(item.sha256)) {
+      contentShaByPath.set(p, item.sha256);
+    }
+  }
+
+  const requiredPaths = collectChangedLivePaths(snapshot);
+  for (const reqPath of requiredPaths) {
+    const reportEntry = reportByPath.get(reqPath);
+    if (!reportEntry) {
+      errors.push({ code: tag('gate_missing_changed_file'), field: reqPath });
+      continue;
+    }
+    if (repoPath) {
+      const absRepo = (() => {
+        try { return realpathSync(repoPath); } catch { return resolve(repoPath); }
+      })();
+      const absFile = resolve(absRepo, reqPath);
+      const rel = relative(absRepo, absFile);
+      if (rel.startsWith('..') || isAbsolute(rel) || !existsSync(absFile) || !lstatSync(absFile).isFile()) {
+        errors.push({ code: tag('gate_file_sha256_mismatch'), field: reqPath });
+        continue;
+      }
+      const actualSha = sha256Hex(readFileSync(absFile));
+      if (actualSha !== reportEntry.sha256) {
+        errors.push({ code: tag('gate_file_sha256_mismatch'), field: reqPath });
+      }
+    } else if (contentShaByPath.has(reqPath) && contentShaByPath.get(reqPath) !== reportEntry.sha256) {
+      errors.push({ code: tag('gate_file_sha256_mismatch'), field: reqPath });
+    }
+  }
+
   return { ok: errors.length === 0, errors };
 }
 
@@ -1891,7 +2139,11 @@ export function evaluateReviewState(state, options = {}) {
         ? 'old_code_entry_base_mismatch'
         : mismatch?.kind === 'withheld_file_mismatch'
           ? 'withheld_file_digest_mismatch'
-          : 'new_code_entry_tree_mismatch';
+          : mismatch?.kind === 'withheld_file_executable'
+            ? 'withheld_file_executable'
+            : mismatch?.kind === 'withheld_file_shebang'
+              ? 'withheld_file_shebang'
+              : 'new_code_entry_tree_mismatch';
       errors.push({
         code,
         field: normalizeString(mismatch?.path) || 'code_entries',
@@ -1905,9 +2157,23 @@ export function evaluateReviewState(state, options = {}) {
 
   if (!Array.isArray(snapshot.decisions) || snapshot.decisions.length === 0) {
     errors.push({ code: 'missing_decisions', field: 'snapshot.decisions' });
+  } else {
+    for (let idx = 0; idx < snapshot.decisions.length; idx += 1) {
+      const d = snapshot.decisions[idx];
+      const hasBody = d && typeof d === 'object' && !Array.isArray(d)
+        && normalizeString(d.id).length > 0
+        && (normalizeString(d.summary).length > 0
+          || normalizeString(d.rationale).length > 0
+          || normalizeString(d.decision).length > 0
+          || normalizeString(d.title).length > 0);
+      if (!hasBody) {
+        errors.push({ code: 'invalid_decision_entry', field: `snapshot.decisions[${idx}]` });
+      }
+    }
   }
 
-  const gateCheck = validateGateResult(state.gate_result ?? snapshot.gate_result, snapshot, '');
+  const gateOptions = { expectedRuleSha256, repoPath: options.repoPath ?? '' };
+  const gateCheck = validateGateResult(state.gate_result ?? snapshot.gate_result, snapshot, '', gateOptions);
   if (!gateCheck.ok) {
     errors.push(...gateCheck.errors);
   }
@@ -1937,6 +2203,7 @@ export function evaluateReviewState(state, options = {}) {
       state.current_snapshot.gate_result ?? state.gate_result,
       state.current_snapshot,
       'current_',
+      gateOptions,
     );
     if (!currentGateCheck.ok) {
       errors.push(...currentGateCheck.errors);
@@ -2189,8 +2456,15 @@ export function snapshotFromWorktree(options) {
   const repoPath = resolve(options.repoPath);
   const baseRef = normalizeString(options.baseRef) || 'HEAD';
   const gitBaseArgs = ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.filemode=true', '-C', repoPath];
-  const baseSha = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`], { encoding: 'utf8' }).trim();
-  const realObjects = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--path-format=absolute', '--git-path', 'objects'], { encoding: 'utf8' }).trim();
+  const readOnlyGitEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith('GIT_') && value !== undefined) {
+      readOnlyGitEnv[key] = value;
+    }
+  }
+  readOnlyGitEnv.GIT_OPTIONAL_LOCKS = '0';
+  const baseSha = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`], { env: readOnlyGitEnv, encoding: 'utf8' }).trim();
+  const realObjects = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--path-format=absolute', '--git-path', 'objects'], { env: readOnlyGitEnv, encoding: 'utf8' }).trim();
 
   const tempDir = mkdtempSync(resolve(tmpdir(), 'shipguard-snapshot-'));
   let gitTreeOid = '';
@@ -2292,7 +2566,7 @@ export function snapshotFromWorktree(options) {
   const statusOutput = execFileSync(
     'git',
     [...gitBaseArgs, 'status', '--porcelain=v1', '-z', '-uall'],
-    { encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER },
+    { env: readOnlyGitEnv, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER },
   );
   const tokens = statusOutput.split('\0').filter((t) => t.length > 0);
   const readInfo = (relPath) => {
@@ -2361,7 +2635,17 @@ export function snapshotFromWorktree(options) {
       codeEntryMismatches.push({ kind: 'withheld_file_mismatch', path: entry.path });
       continue;
     }
-    const actualSha = sha256Hex(readFileSync(absPath));
+    const st = lstatSync(absPath);
+    if ((st.mode & 0o111) !== 0) {
+      codeEntryMismatches.push({ kind: 'withheld_file_executable', path: entry.path });
+      continue;
+    }
+    const rawBytes = readFileSync(absPath);
+    if (rawBytes.length >= 2 && rawBytes[0] === 0x23 && rawBytes[1] === 0x21) {
+      codeEntryMismatches.push({ kind: 'withheld_file_shebang', path: entry.path });
+      continue;
+    }
+    const actualSha = sha256Hex(rawBytes);
     if (actualSha !== entry.sha256) {
       codeEntryMismatches.push({ kind: 'withheld_file_mismatch', path: entry.path });
     }
@@ -2392,7 +2676,7 @@ export function snapshotFromWorktree(options) {
       continue;
     }
     try {
-      const actual = execFileSync('git', [...gitBaseArgs, 'show', `${baseSha}:${entry.path}`], { encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
+      const actual = execFileSync('git', [...gitBaseArgs, 'show', `${baseSha}:${entry.path}`], { env: readOnlyGitEnv, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
       if (actual !== entry.content) {
         codeEntryMismatches.push({ kind: 'old_code_entry_mismatch', path: entry.path });
       }

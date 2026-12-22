@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import {
   BLIND_CODE_CONTENT_PATHS,
@@ -82,6 +83,59 @@ function mergeSentinels(flagSentinels, stateSentinels) {
   return [...merged];
 }
 
+function resolveExpectedRuleFlag(flags) {
+  const expected = flags['expected-rule-sha256'];
+  const alias = flags['rule-sha256'];
+  if (expected !== undefined && alias !== undefined && expected !== alias) {
+    throw new TypeError('conflicting_rule_sha256_flags');
+  }
+  return expected ?? alias;
+}
+
+function collectGateTargetFiles(snapshot, repoPath) {
+  const paths = new Set();
+  const effective = Array.isArray(snapshot?.effective_changes) ? snapshot.effective_changes : [];
+  if (effective.length > 0) {
+    for (const change of effective) {
+      if (change?.status !== 'D' && typeof change?.path === 'string' && change.path.length > 0) {
+        paths.add(change.path);
+      }
+    }
+  } else {
+    for (const file of (Array.isArray(snapshot?.files) ? snapshot.files : [])) {
+      if (file?.change_kind !== 'deleted' && typeof file?.path === 'string' && file.path.length > 0) {
+        paths.add(file.path);
+      }
+    }
+  }
+  return [...paths].sort().map((relPath) => resolve(repoPath, relPath));
+}
+
+function runGateCli(gateCliPath, repoPath, targetFiles, expectedRuleSha256) {
+  if (!existsSync(gateCliPath) || targetFiles.length === 0) {
+    return null;
+  }
+  const args = [gateCliPath];
+  if (expectedRuleSha256) {
+    args.push('--rule-sha256', expectedRuleSha256);
+  }
+  args.push(...targetFiles);
+  const run = spawnSync(process.execPath, args, {
+    cwd: repoPath,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 120000,
+  });
+  if (!run.stdout) {
+    return null;
+  }
+  try {
+    return JSON.parse(run.stdout);
+  } catch {
+    return null;
+  }
+}
+
 function fail(code, errorCode) {
   process.stdout.write(`${JSON.stringify({
     schema_version: SCHEMA_VERSION,
@@ -116,7 +170,8 @@ function main() {
         decisions,
         rules,
       });
-      if (flags['expected-rule-sha256'] && snap.tool_binding.rule_sha256 !== flags['expected-rule-sha256']) {
+      const expectedRuleSha256 = resolveExpectedRuleFlag(flags);
+      if (expectedRuleSha256 && snap.tool_binding.rule_sha256 !== expectedRuleSha256) {
         writeJsonOut({ schema_version: SCHEMA_VERSION, ok: false, error: 'unexpected_rule_sha256' }, flags.out);
         process.exitCode = 1;
         return;
@@ -246,16 +301,17 @@ function main() {
         return;
       }
       const requireDistinctModelFamilies = parseOptionalBooleanFlag(flags['require-distinct-families'], 'require-distinct-families');
+      const runGateFlag = parseOptionalBooleanFlag(flags['run-gate'], 'run-gate') ?? false;
+      const expectedRuleSha256 = resolveExpectedRuleFlag(flags);
       const state = readJsonFile(flags.state);
       const sentinels = mergeSentinels(loadSentinels(flags.sentinels), state?.sentinels);
       const baseRef = flags.base ?? state.snapshot?.base_sha ?? 'HEAD';
       const liveMeta = flags['live-meta'] ? readJsonFile(flags['live-meta']) : {};
       const gateResultArg = flags['gate-result'] ? readJsonFile(flags['gate-result']) : undefined;
       const hasProp = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-      const effectiveGateResult = gateResultArg !== undefined
+      let effectiveGateResult = gateResultArg !== undefined
         ? gateResultArg
         : (hasProp(liveMeta, 'gate_result') ? liveMeta.gate_result : (state.gate_result ?? state.snapshot?.gate_result ?? null));
-      state.gate_result = effectiveGateResult;
       state.current_snapshot = snapshotFromWorktree({
         repoPath: flags.repo,
         baseRef,
@@ -280,10 +336,42 @@ function main() {
         issue_pr_context: hasProp(liveMeta, 'issue_pr_context') ? liveMeta.issue_pr_context : (state.snapshot?.issue_pr_context ?? null),
         generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
       });
+      if (gateResultArg === undefined && !hasProp(liveMeta, 'gate_result') && (runGateFlag || flags['gate-cli'])) {
+        const gateCliPath = resolve(flags['gate-cli'] ?? resolve(import.meta.dirname, '../cli/zero-comment-gate.mjs'));
+        const targetFiles = collectGateTargetFiles(state.current_snapshot, resolve(flags.repo));
+        const liveReport = runGateCli(gateCliPath, resolve(flags.repo), targetFiles, expectedRuleSha256 ?? state.snapshot?.tool_binding?.rule_sha256);
+        effectiveGateResult = liveReport;
+        state.current_snapshot = snapshotFromWorktree({
+          repoPath: flags.repo,
+          baseRef,
+          decisions: hasProp(liveMeta, 'decisions') ? liveMeta.decisions : (state.snapshot?.decisions ?? []),
+          rules: hasProp(liveMeta, 'rules') ? liveMeta.rules : (state.snapshot?.rules ?? {}),
+          tool_binding: hasProp(liveMeta, 'tool_binding') ? liveMeta.tool_binding : (state.snapshot?.tool_binding ?? {}),
+          write_tracking: hasProp(liveMeta, 'write_tracking') ? liveMeta.write_tracking : state.snapshot?.write_tracking,
+          gate_result: effectiveGateResult,
+          author: hasProp(liveMeta, 'author') ? liveMeta.author : (state.snapshot?.author ?? state.author ?? null),
+          problem_statement: hasProp(liveMeta, 'problem_statement') ? liveMeta.problem_statement : (state.snapshot?.problem_statement ?? ''),
+          old_code_entries: hasProp(liveMeta, 'old_code_entries') ? liveMeta.old_code_entries : (state.snapshot?.old_code_entries ?? []),
+          new_code_entries: hasProp(liveMeta, 'new_code_entries') ? liveMeta.new_code_entries : (state.snapshot?.new_code_entries ?? []),
+          parameters: hasProp(liveMeta, 'parameters') ? liveMeta.parameters : (state.snapshot?.parameters ?? []),
+          resources: hasProp(liveMeta, 'resources') ? liveMeta.resources : (state.snapshot?.resources ?? []),
+          withheld_from_blind: hasProp(liveMeta, 'withheld_from_blind') ? liveMeta.withheld_from_blind : (state.snapshot?.withheld_from_blind ?? []),
+          tests: hasProp(liveMeta, 'tests') ? liveMeta.tests : (state.snapshot?.tests ?? []),
+          contracts: hasProp(liveMeta, 'contracts') ? liveMeta.contracts : (state.snapshot?.contracts ?? []),
+          dependencies: hasProp(liveMeta, 'dependencies') ? liveMeta.dependencies : (state.snapshot?.dependencies ?? []),
+          manifest: hasProp(liveMeta, 'manifest') ? liveMeta.manifest : (state.snapshot?.manifest ?? {}),
+          consumer_proofs: hasProp(liveMeta, 'consumer_proofs') ? liveMeta.consumer_proofs : (state.snapshot?.consumer_proofs ?? []),
+          author_egm_inventory: hasProp(liveMeta, 'author_egm_inventory') ? liveMeta.author_egm_inventory : (state.snapshot?.author_egm_inventory ?? null),
+          issue_pr_context: hasProp(liveMeta, 'issue_pr_context') ? liveMeta.issue_pr_context : (state.snapshot?.issue_pr_context ?? null),
+          generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
+        });
+      }
+      state.gate_result = effectiveGateResult;
       const evaluation = evaluateReviewState(state, {
         sentinels,
         requireDistinctModelFamilies,
-        expectedRuleSha256: flags['expected-rule-sha256'],
+        expectedRuleSha256,
+        repoPath: flags.repo,
       });
       writeJsonOut(evaluation, flags.out);
       process.exitCode = evaluation.approved ? 0 : 1;
