@@ -59,6 +59,10 @@ n° 1, and must never suppress security or bug findings.
 
 {Activated language checklists from references/checklists.md — only the detected languages}
 
+## Code, Parameters, and Resources Separation (all languages)
+
+{Code, Parameters, and Resources Separation section from references/checklists.md — always include for every zone and every round, regardless of detected languages or test files}
+
 {IF the zone contains test files}
 ## Changed Tests
 

@@ -69,7 +69,7 @@ Find what R1+R2 missed. Think like a security auditor + QA tester.
 ## Shell Checklist (`.sh`, `.bash`, `.zsh`)
 
 - Read the complete file before judging it. Distinguish an executed script from a sourced library; a sourced library must not unconditionally change the caller's shell options, and neither requires a shebang inside source code (direct execution can be preserved via an external launcher or entrypoint).
-- Detect strict mode wherever it appears, not only in the first 15 lines: `set -e`, `set -u`, `set -o pipefail`, and combined forms such as `set -euo pipefail`. A helper prelude before strict mode is valid for strict-mode detection, without endorsing comments, license headers, or shebang directives in source code (keep those outside source and flag them under the zero-comment rule when applicable).
+- Detect strict mode wherever it appears, not only in the first 15 lines: `set -e`, `set -u`, `set -o pipefail`, and combined forms such as `set -euo pipefail`. A helper prelude before strict mode is valid for strict-mode detection, without endorsing comments, license headers, or shebang directives in source code (keep those outside source and flag them when the repository applies a zero-comment source rule).
 - Do not claim "unchecked exit" merely because a command is bare. Account for `errexit`, `if`/`while`/`until` tests, `&&`/`||` lists, negation, command substitutions, and callers that deliberately inspect `$?`.
 - For pipelines, determine whether `pipefail` is active at that exact point. Without `pipefail`, an early-stage failure may be hidden; with it, do not report the same pipeline as unchecked without contrary evidence.
 - Treat output capture as deliberate when the value or exit status is checked later. Trace assignments, command substitutions, redirections, and deferred status checks before reporting swallowed output or failure.
@@ -108,7 +108,7 @@ Find what R1+R2 missed. Think like a security auditor + QA tester.
 ## Rust Checklist
 
 - `.unwrap()` on Result/Option in library code (should propagate with ?)
-- `unsafe` blocks without a linked invariant contract and proof recorded in the external decision log (PDD) — do not require comments or headers inside source code
+- `unsafe` blocks without an invariant contract and proof recorded in the external decision log (PDD), where the PDD record designates the source file and function/symbol (never add references, comments, or headers inside source code). Always confront the recorded contract and proof against the current `unsafe` block and its current callers: verify that every precondition still holds today, and flag stale or undecidable proofs (for example, a caller that no longer guarantees a minimum buffer length even though the old PDD link still exists). In repositories without a PDD record yet, existing `unsafe` comments should be transferred to the external record rather than deleted silently.
 - `.clone()` on large data where borrow would suffice
 - Missing error context (use `.context()` or `.map_err()`)
 - Deadlock: multiple mutex locks acquired in inconsistent order
