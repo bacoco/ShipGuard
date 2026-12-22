@@ -54,6 +54,11 @@ Output: one JSON object on stdout, schema `shipguard/zero-comment-gate/1`, with 
 optional `reason`. Positions are 1-based; columns and lengths count Unicode code points. No file
 content is copied into the report.
 
+Callers must read this report, not the exit code alone: a run without a complete JSON report with
+this schema and an `exit` equal to the process exit code counts as exit 2. The gate runs the same
+when it is started through a symbolic link or a directory alias; the hook applies the same rule to
+the gate it calls.
+
 ### Exit codes
 
 Precedence when several apply: 2 > 3 > 1 > 0.

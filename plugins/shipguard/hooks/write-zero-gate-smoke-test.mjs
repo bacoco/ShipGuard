@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,8 +15,8 @@ chmodSync(pdd, 0o755);
 const env = { ...process.env, SHIPGUARD_WRITE_GATE: '1', SHIPGUARD_PDD: pdd };
 delete env.SHIPGUARD_RULE_SHA256;
 delete env.SHIPGUARD_ANALYZERS;
-const run = (input, overrides = {}) => {
-  const result = spawnSync(process.execPath, [hook], { input: JSON.stringify(input), encoding: 'utf8', env: { ...env, ...overrides } });
+const run = (input, overrides = {}, script = hook) => {
+  const result = spawnSync(process.execPath, [script], { input: JSON.stringify(input), encoding: 'utf8', env: { ...env, ...overrides } });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : null;
 };
@@ -127,6 +127,20 @@ try {
   run(loose);
   writeFileSync(join(outside, 'loose.sh'), 'echo a # c\n');
   assert.match(run({ ...loose, hook_event_name: 'PostToolUse' }).additionalContext, /loose\.sh: violations/, 'writes outside a Git work tree are checked under the session directory');
+
+  const alias = join(temp, 'plugin-alias');
+  symlinkSync(join(import.meta.dirname, '..'), alias);
+  assert.match(run(post('Write', { file_path: commented }), {}, join(alias, 'hooks', 'write-zero-gate.mjs')).additionalContext, /commented\.py: violations/, 'a hook path through a directory alias still runs');
+  const fakeRoot = join(temp, 'fake-plugin');
+  mkdirSync(join(fakeRoot, 'cli'), { recursive: true });
+  cpSync(import.meta.dirname, join(fakeRoot, 'hooks'), { recursive: true });
+  const fakeHook = join(fakeRoot, 'hooks', 'write-zero-gate.mjs');
+  for (const [name, body] of [['silent', ''], ['contradicting', 'process.stdout.write(JSON.stringify({ schema: "shipguard/zero-comment-gate/1", exit: 0, files: [] }) + "\\n"); process.exitCode = 1;\n'], ['foreign', 'process.stdout.write(JSON.stringify({ exit: 0 }) + "\\n");\n']]) {
+    writeFileSync(join(fakeRoot, 'cli', 'zero-comment-gate.mjs'), body);
+    const refused = run(post('Write', { file_path: commented }), {}, fakeHook);
+    assert.ok(refused, `${name}: a gate without a complete JSON report is never silent`);
+    assert.match(refused.additionalContext, /exit 2/, name);
+  }
 
   const missing = run(post('Write', { file_path: join(repo, 'base.py') }), { SHIPGUARD_PDD: join(temp, 'absent') }).additionalContext;
   assert.match(missing, /exit 2/);

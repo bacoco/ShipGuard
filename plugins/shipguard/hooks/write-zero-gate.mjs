@@ -9,6 +9,7 @@ export const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'apply
 export const SHELL_TOOLS = ['Bash', 'shell', 'exec_command', 'local_shell'];
 export const LIMITS = { entries: 200000, files: 400, commits: 50, day: 86400000 };
 const PATCH = '*** Begin Patch';
+const SCHEMA = 'shipguard/zero-comment-gate/1';
 const gatePath = resolve(import.meta.dirname, '../cli/zero-comment-gate.mjs');
 const texts = JSON.parse(readFileSync(join(import.meta.dirname, 'write-zero-gate-messages.json'), 'utf8'));
 const say = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (_, name) => String(values[name]));
@@ -200,7 +201,10 @@ function main() {
     }
     const run = spawnSync(process.execPath, [gatePath, ...unique.slice(0, LIMITS.files)], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 280000 });
     let report;
-    try { report = JSON.parse(run.stdout); } catch { report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || say('no-report') }; }
+    try { report = JSON.parse(run.stdout); } catch { report = null; }
+    if (report?.schema !== SCHEMA || report.exit !== run.status) {
+      report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || say('incomplete', { status: run.status ?? run.signal }) };
+    }
     if (notes.length && !report.exit) report.exit = 3;
     if (report.exit) respond(event, message(report, cwd, notes, labels));
   } finally {
@@ -208,6 +212,7 @@ function main() {
   }
 }
 
-if (resolve(process.argv[1] ?? '') === resolve(import.meta.filename)) {
+const real = path => { try { return realpathSync(path); } catch { return null; } };
+if (process.argv[1] && real(process.argv[1]) === real(import.meta.filename)) {
   try { main(); } catch (error) { respond('PostToolUse', say('crash', { error: error.message })); }
 }

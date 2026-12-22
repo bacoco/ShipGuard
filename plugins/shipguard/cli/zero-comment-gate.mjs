@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -107,7 +107,8 @@ export function gate(chosen) {
   return { schema: SCHEMA, exit, rule, analyzers, summary, files };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+const real = path => { try { return realpathSync(path); } catch { return null; } };
+if (process.argv[1] && real(process.argv[1]) === real(import.meta.filename)) {
   let report;
   try {
     report = gate(options(process.argv.slice(2)));

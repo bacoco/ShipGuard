@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,8 +15,8 @@ chmodSync(pdd, 0o755);
 const base = { ...process.env, SHIPGUARD_PDD: pdd, FAKE_RULE: RULE, FAKE_DIGEST: digest(RULE) };
 delete base.SHIPGUARD_RULE_SHA256;
 delete base.SHIPGUARD_ANALYZERS;
-const gate = (args, env = {}) => {
-  const run = spawnSync(process.execPath, [gatePath, ...args], { encoding: 'utf8', env: { ...base, ...env } });
+const gate = (args, env = {}, script = gatePath) => {
+  const run = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { ...base, ...env } });
   const report = JSON.parse(run.stdout);
   assert.equal(report.schema, 'shipguard/zero-comment-gate/1');
   assert.equal(run.status, report.exit, 'process exit code must equal the reported exit');
@@ -132,7 +132,12 @@ try {
   assert.ok(imports.length && imports.every(name => name.startsWith('node:')), `the gate core must import only Node built-ins: ${imports}`);
   const self = gate([gatePath, join(import.meta.dirname, 'zero-comment-gate-smoke-test.mjs')]);
   assert.equal(self.exit, 0, `gate sources must pass the gate: ${JSON.stringify(self.files.map(item => [item.path, item.findings]))}`);
-  console.log('zero-comment-gate smoke: passed (rule fingerprint, analyzer contract, stale input, exit precedence, no file mutation)');
+  const alias = join(temp, 'alias');
+  symlinkSync(join(import.meta.dirname, '..'), alias);
+  const throughAlias = gate([bad], {}, join(alias, 'cli', 'zero-comment-gate.mjs'));
+  assert.equal(throughAlias.exit, 1, 'a path through a directory alias runs the gate and reports');
+  assert.equal(throughAlias.files[0].findings[0].rule, 'comment');
+  console.log('zero-comment-gate smoke: passed (rule fingerprint, analyzer contract, stale input, exit precedence, directory alias, no file mutation)');
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

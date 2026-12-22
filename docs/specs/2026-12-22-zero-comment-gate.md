@@ -167,6 +167,7 @@ Two reviews refused `0437260b`. Every case they gave was replayed on `cb9f3a93` 
 | `Write` citing `*** Begin Patch`, patch deleting then adding a file | silent | reported |
 | Pre-command check | rewrote `.git/index` | reads only |
 | Unlabeled, `text` or indented Markdown block hiding a comment (requested with the reviews) | `clean` | `indeterminate` |
+| Gate or hook started through a directory alias (found during a trial installation of `1af2ce1d`) | gate exit 0 with no output, hook silent | runs normally; the hook treats a gate run without a complete, consistent JSON report as exit 2 |
 
 - Shell writes: the hook now records a start time and compares file change times (`ctime`) under
   the work tree, which a command cannot set back. Options considered: a `git status` snapshot with
