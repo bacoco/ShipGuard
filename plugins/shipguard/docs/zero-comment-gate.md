@@ -82,8 +82,8 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 | `comment` | Any comment, including documentation comments and directives written as comments (`# type:`, `// @ts-ignore`, encoding cookies) |
 | `shebang` | Interpreter line at the top of the file |
 | `docstring` | Python module, class or function docstring |
-| `inert-string` | String expression statement with no effect: Python strings and f-strings; JS/TS strings, parenthesized strings and template literals, including prologue strings that are not a known directive |
-| `doc-reinjection` | Python: `__doc__`, `getdoc` or `getcomments` as a name, attribute, string or import. Rust: `doc` anywhere inside an attribute, `cfg_attr` included |
+| `inert-string` | Expression statement with no effect that holds text: an expression made only of literals and operators without side effects, for example `'a' + 'b'`, `'a', 'b'`, `void 'a'`, f-strings and template literals; JS/TS prologue strings that are not a known directive |
+| `doc-reinjection` | Python: `__doc__` as a name, an attribute, or any string the analyzer can compute from literals (`'__do' + 'c__'`, `'_' * 2 + 'doc__'`, constant f-strings, `str.join` of literals); `getdoc` or `getcomments` as a name, attribute or import. Rust: `doc = ...`, `doc(...)` or `#[doc]` inside an attribute, `cfg_attr` included; `#[cfg(doc)]` is clean |
 
 `inventory` lists literals that contain whitespace, here-documents that feed no interpreter, and JS
 directives, with their positions. Known directives (`parameters.json`): `use strict`, `use asm`,
@@ -166,6 +166,7 @@ What the gate cannot decide is either refused or listed here.
 - A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.
+- A string built at run time from values the analyzer cannot compute (variables, calls other than `str.join` of literals) is not folded: `setattr(f, name, text)` with a computed `name` is not a finding.
 - The permission check reads the file that is analyzed: a caller that copies a write to a temporary file must give the copy the captured mode.
 
 ## Write hook
@@ -187,20 +188,22 @@ anything and is silent when the gate returns 0.
 | `apply_patch` | Files added, updated or moved to, in patch order; a file deleted then added again is checked |
 | Shell tools | Every file under the Git work tree, or under the session directory outside Git, whose change time (`ctime`) is newer than the `PreToolUse` snapshot, nested repositories included and `.git` skipped except `.git/hooks`; and every file of each commit created during the command, as committed |
 
-The `PreToolUse` snapshot of a shell command holds only the start time and the commits already
-known. It runs no `git status` and writes nothing in the repository. It is a temporary file keyed
+The `PreToolUse` snapshot of a shell command holds only the start time, the work tree and the
+commits already known. The recorded work tree is walked even if the command changed directory. It runs no `git status` and writes nothing in the repository. It is a temporary file keyed
 by session and tool-use id, removed after use; snapshots older than a day are removed. The change
 time cannot be set back without changing the system clock, so a copy that keeps an old modification time is still seen.
 
 Reported as coverage unknown (exit 3), not silently skipped:
 
+- every shell command that wrote files: only the final and committed versions are checked, intermediate versions are not observed;
+- a shell command run in the background (`run_in_background`), whose later writes come after the event;
 - files ignored by Git that the command wrote (count and examples);
 - a shell command without a snapshot;
 - more than 200,000 entries under the walked directory, more than 400 written files, or more than 50 new commits.
 
 Limits: writes outside the walked directory (for example `/tmp` or a parent directory), writes by
 MCP tools, and intermediate versions that were overwritten before the command ended without being
-committed are not observed. Commits are found through the reflog with a committer time not older
+committed are not observed; the last case is announced as coverage unknown. Commits are found through the reflog with a committer time not older
 than the command: a commit with a forged committer date or created without updating any ref is not
 checked. A complete write journal belongs to the caller.
 

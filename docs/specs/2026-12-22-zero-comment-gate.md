@@ -168,6 +168,10 @@ Two reviews refused `0437260b`. Every case they gave was replayed on `cb9f3a93` 
 | Pre-command check | rewrote `.git/index` | reads only |
 | Unlabeled, `text` or indented Markdown block hiding a comment (requested with the reviews) | `clean` | `indeterminate` |
 | Gate or hook started through a directory alias (found during a trial installation of `1af2ce1d`) | gate exit 0 with no output, hook silent | runs normally; the hook treats a gate run without a complete, consistent JSON report as exit 2 |
+| `setattr(f, '__do' + 'c__', '...')`, `'a' + 'b'`, `'a', 'b'`, `void 'a'` (reviews of `1af2ce1d`) | `clean` | `violations` |
+| `{'getdoc': 1}['getdoc']`, `#[cfg(doc)]` | `violations` | `clean` |
+| Shell command writing a file twice, or run in the background | silent | coverage unknown, exit 3 |
+| Shell command that changes directory to another repository | starting tree not walked | starting tree walked |
 
 - Shell writes: the hook now records a start time and compares file change times (`ctime`) under
   the work tree, which a command cannot set back. Options considered: a `git status` snapshot with
