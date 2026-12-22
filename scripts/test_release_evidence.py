@@ -77,6 +77,7 @@ def test(work):
     os.environ.setdefault("PYTHONPATH", str(work / "foreign"))
     write(pdd / "src/pdd/__init__.py", "")
     write(pdd / "src/pdd/resources/rule.md", rule)
+    write(pdd / "src/pdd/resources/rule.json", {"version": identity["version"]})
     contract = {**identity, "schema": "pdd.rule.v1", "bytes": len(rule), "text": rule}
     write(pdd / "src/pdd/cli.py", f"print({json.dumps(contract)!r})\n")
     identity["commit"] = commit(pdd)
@@ -123,6 +124,23 @@ console.log(JSON.stringify({
 process.exitCode = code
 """)
     head = commit(source)
+
+    def prepare(revision, expected="", producer=identity["commit"]):
+        run = subprocess.run([sys.executable, "-B", ROOT / "scripts/prepare_release_inputs.py",
+                              source, revision, pdd, producer], text=True, capture_output=True)
+        if expected:
+            assert run.returncode == 1 and not run.stdout and expected in run.stderr, run
+            return
+        assert run.returncode == 0, run.stderr
+        oid = release.git(source, "rev-parse", revision + ":" + release.ANALYZER_SOURCE).decode().strip()
+        assert json.loads(run.stderr) == {"shipguard": revision, "analyzer_tree": oid, "pdd": producer}
+        return json.loads(run.stdout)
+
+    reference = inputs.read_bytes()
+    assert prepare(head) == json.loads(reference)
+    prepare("HEAD", "expected a full source commit")
+    prepare(head, "expected a full source commit", identity["commit"][:8])
+    assert inputs.read_bytes() == reference
 
     def build(dest, expected, revision=head, version=tag):
         run = subprocess.run([sys.executable, source / "scripts/release_evidence.py",
@@ -194,18 +212,25 @@ process.exitCode = code
     build(failed, "incompatible analyzer rule", commit(source))
     write(inputs, {"rule": identity, "analyzers": declared})
     write(analyzer / "index.mjs", "export const available = false\n")
-    build(failed, "stale analyzer sources", commit(source))
+    changed = commit(source)
+    build(failed, "stale analyzer sources", changed)
+    assert prepare(changed)["analyzers"]["source_sha256"] != declared["source_sha256"]
     write(analyzer / "index.mjs", "export const available = true\n")
     write(gate, "process.exit(0)\n")
     build(failed, "dirty source checkout", release.git(source, "rev-parse", "HEAD").decode().strip())
     build(failed, "check-release-components.mjs", commit(source))
     write(analyzer / "package.json", {**package, "rule": {"sha256": "0" * 64}})
-    build(failed, "incompatible analyzer rule", commit(source))
+    conflict = commit(source)
+    build(failed, "incompatible analyzer rule", conflict)
+    prepare(conflict, "incompatible analyzer rule")
     write(analyzer / "package.json", {**package, "version": "1.0.0"})
-    build(failed, "stale analyzer package", commit(source))
+    mismatch = commit(source)
+    build(failed, "stale analyzer package", mismatch)
+    prepare(mismatch, "stale analyzer package")
     (analyzer / "package.json").unlink()
     build(failed, "missing analyzer package.json", commit(source))
     write(pdd / "src/pdd/resources/rule.md", "out of date")
+    assert prepare(head) == json.loads(reference)
     build(failed, "dirty source checkout", release.git(source, "rev-parse", "HEAD").decode().strip())
     identity["commit"] = commit(pdd)
     write(inputs, {"rule": identity, "analyzers": declared})

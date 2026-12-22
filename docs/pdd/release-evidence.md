@@ -231,3 +231,40 @@ reproduced the previous bundle digest. The installed gh 2.62.0 rejected
 `--signer-digest`. Keep publication blocked until the accepted integrated
 revision has both reviews and the hosted attestation passes verification
 with a compatible client.
+
+### Prepare a pair for review, 2026-12-22
+
+At `57885ed6` staging can reject stale inputs, but obtaining the candidate
+fingerprint requires reimplementing its path and byte ordering by hand.
+The combined rehearsal rejected the old package version, then rejected
+the old fingerprint when only the version changed. Keep both checks.
+Compute the proposed pair independently of the current declaration.
+Never refresh the declaration automatically during staging.
+
+Use trusted local Git repositories and full commit IDs independently
+confirmed against the official repositories and the reviewed revisions.
+Set `SHIPGUARD` and `PDD` to the repository roots. Use the reviewed
+analyzer lot for `SHIPGUARD_COMMIT` and the approved rule producer for
+`PDD_COMMIT`. Run from the trusted ShipGuard tooling checkout.
+
+```sh
+python3 -B scripts/prepare_release_inputs.py "$SHIPGUARD" "$SHIPGUARD_COMMIT" "$PDD" "$PDD_COMMIT"
+```
+
+The command reads committed objects only, without replacement refs,
+checkout files, installed modules or execution of the candidates. It
+prints the proposed JSON to stdout and the two source commits and
+analyzer tree ID to stderr. Keep those IDs with the review. Repeat
+against the integrated commit and compare the analyzer tree ID and
+candidate JSON. A changed tree or rule source requires a new pairing
+decision. The analyzer package may have no prior rule declaration.
+In that case the output proposes compatibility for testing. A conflicting
+declaration must fail. Review the diff against `release/inputs.json` only
+after both sources are frozen. Never redirect output to the tracked file.
+
+Preparation reads the version from the producer's rule metadata and
+hashes the corresponding Markdown blob. The build still runs the producer
+and compares the complete JSON contract with those bytes, installs locked
+dependencies and probes the package. Only the tagged workflow and the
+existing consumer checks can establish hosted provenance. A local Git
+object ID does not authenticate a repository, reviewer or release.
