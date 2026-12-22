@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.8.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.9.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -150,11 +150,11 @@ the outer file, up to four levels deep:
 
 | Carrier | Analyzed as | Refused (`indeterminate`) |
 |---|---|---|
-| Shell here-document on a command, or a pipeline continued after a final `|` on the next lines, whose command word (after `env`, `exec`, `command`, `sudo`, `nice`, `nohup`, `time` and similar prefixes) is `python*`, `pypy*`, `node`, `bash`, `sh`, `dash`, `source`, `.` or `eval` | That language, when the delimiter is quoted or the body has no `$`, backquote or backslash | Expanding body; `ruby`, `perl`, `php`, `lua`, `Rscript`, `osascript`, `psql`, `sqlite3`, `mysql`, `deno`, `bun`, `tsx`, `ts-node`, `zsh`, `ksh`, `fish`, `pwsh`, `tclsh`, `expect`; more than one interpreter; a command word that is not literal; a backslash inside a word is read as the escaped letter; an interpreter name passed as an argument to a command other than `cat`, `grep`, `egrep`, `fgrep`, `rg`, `sed`, `awk`, `tr`, `cut`, `sort`, `uniq`, `head`, `tail`, `wc`, `tee`, `printf`, `echo`, `diff` or `cmp` (for example `timeout 5 python3`, `xargs node`) |
+| Shell here-document, read on the standard input of its pipeline stage. Each stage is split into its command word and its arguments; quotes are removed from literal words, and a word holding `$` or a backquote is dynamic. Keywords, assignments, `time`, and `env` (with `-i`, `-`, `--` and assignments), `exec`, `command`, `builtin`, `nohup`, `sudo`, `doas` and `nice` followed by a literal command word are skipped | Code in that language, when the delimiter is quoted or the body has no `$`, backquote or backslash: `python*`/`pypy*` or `node`/`nodejs` with no operand or `-`; `bash`, `sh` or `dash` with no operand, `-` or `-s`; `source /dev/stdin`. Followed unchanged through `cat`, `cat -` and `tee` to the next stage when standard output is not redirected | A dynamic command word; a wrapper followed by an option or a dynamic word (`sudo -u bob`, `nice -n 5`); code reached through a transforming reader (`sort`, `grep`, `sed`, `awk` and the others in the analyzer list); `ruby`, `perl`, `php`, `lua`, `Rscript`, `osascript`, `psql`, `sqlite3`, `mysql`, `deno`, `bun`, `tsx`, `ts-node`, `zsh`, `ksh`, `fish`, `pwsh`, `tclsh`, `expect`; an expanding body read as code; a command the analyzer does not know (`timeout`, `ssh`, `xargs`) when the body holds `#`, `//`, `--` or `/*` after a blank or at line start |
 | SQL `AS $$...$$`, `DO $$...$$` or `DO LANGUAGE name $$...$$`, the name plain or as a lower-case quoted identifier (`"plpgsql"`) | `sql`/`plpgsql` as SQL, `plpython3u` as Python, `plv8` as JavaScript (`DO` defaults to `plpgsql`) | Other languages, no declared language, a body written as a quoted string |
 | Markdown fence in a covered language, front matter | That language | See Categories |
 
-Other here-documents are data and go to `inventory`.
+Other here-documents are data and go to `inventory`: the program given to `-c`, `-m`, `-e`, `-p`, `--eval` or `--print`, or a script operand (`node app.js`), reads the body as its input; `eval`, `:`, `true`, `false`, `echo` and `printf` ignore it; a stage whose standard output is redirected (`> notes.txt`) or that ends the pipeline keeps it.
 
 ### Categories
 
@@ -189,8 +189,10 @@ What the gate cannot decide is either refused or listed here.
 
 - Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
 - Code passed as an argument (`python3 -c`, `node -e`, `bash -c`), stored in a variable then run by `eval`, or written to a file executed later is a literal: it goes to `inventory`, it is not analyzed.
-- Here-documents read by a command outside the interpreter list above are treated as data.
+- A here-document read by a command outside the lists above is data when its body holds no comment marker, even if that command runs it (`ssh host` with `ls`).
+- A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
+- A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`; inside a block or a function nested in the invocation it is code and reported.
 - A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.

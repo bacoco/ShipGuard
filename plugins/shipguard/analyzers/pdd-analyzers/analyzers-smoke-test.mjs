@@ -314,6 +314,35 @@ try {
   violations('nested-note.rs', 'fn main() {\n    if true { "inside if block note"; }\n}\n', ['inert-string@2:15']);
   violations('do-quoted-language.sql', 'DO LANGUAGE "plpgsql" $$ BEGIN\n-- body comment\nRAISE NOTICE \'hello\';\nEND $$;\n', ['comment@2:1']);
   status('do-quoted-other.sql', 'DO LANGUAGE "PlPgSql" $$ BEGIN\n-- body comment\nEND $$;\n', 'indeterminate', 3);
+  for (const [name, text] of [
+    ['stdin-for-program.sh', "python3 -c 'print(input())' <<'DATA'\n# Order accepted\nDATA\n"],
+    ['stdin-plain-data.sh', "python3 -c 'print(input())' <<'DATA'\nOrder accepted\nDATA\n"],
+    ['stdin-for-bash-c.sh', "bash -c 'read x; echo $x' <<'EOF'\n# shown\nEOF\n"],
+    ['stdin-for-script.sh', "node app.js <<'EOF'\n// data line\nEOF\n"],
+    ['stdout-to-file.sh', 'cat <<EOF > notes.txt | python3\nhello # world\nEOF\n'],
+    ['mail-body.sh', "mail -s hi me <<'EOF'\nHello there\nEOF\n"],
+  ]) assert.equal(clean(name, text).inventory.length > 0, true, name);
+  violations('stdin-dash.sh', "python3 - <<'PY'\nprint(42) # body comment\nPY\n", ['comment@2:11']);
+  violations('env-quoted.sh', "cat <<'PY' |\nprint(42) # body comment\nPY\nenv -i 'python3'\n", ['comment@2:11']);
+  violations('env-assignment.sh', "x=1 env python3 <<'EOF'\nprint(1) # c\nEOF\n", ['comment@2:10']);
+  for (const [name, text, reader] of [
+    ['timeout-quoted.sh', "cat <<'PY' |\nprint(42) # body comment\nPY\ntimeout 5 'python3'\n", 'timeout'],
+    ['timeout-variable.sh', "cmd=python3\ncat <<'PY' |\nprint(42) # body comment\nPY\ntimeout 5 \"$cmd\"\n", 'timeout'],
+    ['ssh-body.sh', "ssh host <<'EOF'\nls # list\nEOF\n", 'ssh'],
+    ['sorted-code.sh', "cat <<'X' | sort | python3\nprint(1) # c\nX\n", 'sort | python3'],
+    ['sudo-user.sh', "sudo -u bob python3 <<'EOF'\nprint(1) # c\nEOF\n", 'sudo'],
+  ]) assert.match(status(name, text, 'indeterminate', 3).reason, new RegExp(`read through ${reader.replace('|', '\\|')}, which may run it`), name);
+  violations('literal-underscore.sh', ": 'literal $_'\necho ok\n", ['inert-string@1:3']);
+  violations('underscore-later.sh', ': "This explains why the next step runs twice"\necho step\ntrue; v="$_"\necho "$v"\n', ['inert-string@1:3']);
+  assert.match(status('underscore-nested.sh', ': "Order accepted"\nx=$(printf "%s" "$_")\necho "$x"\n', 'indeterminate', 3).reason, /may be read later through \$_/);
+  for (const [name, text] of [
+    ['piped-program-option.sh', "cat <<'X' |\n# data line\nX\npython3 -c 'import sys; print(sys.stdin.read(), end=\"\")'\n"],
+    ['piped-script.sh', "cat <<'X' |\n# data line\nX\npython3 tool.py\n"],
+    ['direct-program-option.sh', "python3 -c 'import sys; print(sys.stdin.read(), end=\"\")' <<'X'\n# data line\nX\n"],
+  ]) assert.equal(clean(name, text).inventory.some(item => item.line === 2), true, name);
+  violations('wrapped-program.rs', 'macro_rules! wrap { ($($t:tt)*) => { $($t)* } }\nwrap! {\n    fn main() {\n        "this explains why we print x";\n        println!("x");\n    }\n}\n', ['inert-string@4:9']);
+  violations('not-ready.rs', 'fn main() {\n    let ready = false;\n    if !ready { "this explains the next line"; println!("done"); }\n}\n', ['inert-string@3:17']);
+  violations('function-named-language.sql', 'CREATE FUNCTION "language"() RETURNS int AS $$ SELECT 1; -- why $$ LANGUAGE sql;\n', ['comment@1:58']);
   assert.deepEqual(clean('rust-values.rs', 'fn main() { let s = "keep this text"; println!("{}", s); let a = ["x y"; 2]; let f = || "x y"; }\nfn g() -> &\'static str { "tail value here" }\n').inventory.length, 4);
   const level = (depth, body) => depth ? `bash <<'L${depth}'\n${level(depth - 1, body)}L${depth}\n` : body;
   const deep = `# T\n\n\`\`\`bash\n${level(4, 'echo a\n')}\`\`\`\n`;

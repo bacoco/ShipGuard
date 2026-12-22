@@ -6,44 +6,109 @@ class Broken extends Error {}
 
 const breaks = new Set([' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>']);
 const separators = new Set([';', '&', '|', '(', ')', '\n']);
-const prefixes = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time', 'env', 'exec', 'command', 'builtin', 'sudo', 'doas', 'nice', 'nohup']);
+const keywords = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time']);
 const others = new Set(['ruby', 'perl', 'php', 'lua', 'luajit', 'Rscript', 'R', 'osascript', 'psql', 'sqlite3', 'mysql', 'deno', 'bun', 'tsx', 'ts-node', 'zsh', 'ksh', 'mksh', 'fish', 'pwsh', 'tclsh', 'expect']);
 const extensionOf = { python: '.py', javascript: '.js', shell: '.sh' };
-const readers = new Set(['cat', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'tee', 'printf', 'echo', 'diff', 'cmp']);
+const passing = new Set(['tee']);
+const transforming = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'base64', 'rev', 'fold', 'nl', 'expand', 'unexpand', 'iconv']);
+const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
+const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice']);
+const markers = /(^|[ \t])(#|\/\/|--|\/\*)/m;
 
-function runner(word) {
-  const name = word.slice(word.lastIndexOf('/') + 1);
+const base = value => value.slice(value.lastIndexOf('/') + 1);
+
+function language(name) {
   if (/^(python|pypy)[0-9.]*$/.test(name)) return 'python';
   if (name === 'node' || name === 'nodejs') return 'javascript';
-  if (['bash', 'sh', 'dash', 'source', '.', 'eval'].includes(name)) return 'shell';
-  return others.has(name) ? name : null;
+  if (['bash', 'sh', 'dash'].includes(name)) return 'shell';
+  return null;
+}
+
+function resolve(words) {
+  let k = 0;
+  while (k < words.length && words[k].literal && (keywords.has(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))) k++;
+  while (k < words.length && words[k].literal && wrappers.has(words[k].value)) {
+    const wrapper = words[k].value;
+    k++;
+    while (k < words.length && wrapper === 'env' && words[k].literal && (['-i', '-', '--', '--ignore-environment'].includes(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))) k++;
+    if (k < words.length && (!words[k].literal || /^[-+]/.test(words[k].value))) return { unresolved: wrapper };
+  }
+  if (k >= words.length) return { name: null, args: [] };
+  if (!words[k].literal) return { unresolved: 'dynamic' };
+  return { name: base(words[k].value), args: words.slice(k + 1) };
+}
+
+function stdin(name, args) {
+  const kind = language(name);
+  const valueAt = index => args[index]?.literal ? args[index].value : null;
+  if (kind === 'python' || kind === 'javascript' || kind === 'shell') {
+    const program = kind === 'python' ? /^-[A-Za-z]*[cm]/ : kind === 'javascript' ? /^(-[A-Za-z]*[ep]|--eval|--print)/ : /^-[A-Za-z]*c/;
+    const reading = kind === 'shell' ? /^-[A-Za-z]*s/ : null;
+    const valued = kind === 'python' ? /^-[WX]$/ : kind === 'javascript' ? /^(-r|--require|--import|--loader|-C|--conditions|--input-type)$/ : /^[-+][oO]$/;
+    for (let k = 0; k < args.length; k++) {
+      const value = valueAt(k);
+      if (value === null) return { role: 'unknown', reason: name };
+      if (value === '-' || (reading && reading.test(value))) return { role: 'code', language: kind };
+      if (program.test(value)) return { role: 'data' };
+      if (value === '--') return valueAt(k + 1) === '-' || k + 1 >= args.length ? { role: 'code', language: kind } : { role: 'data' };
+      if (valued.test(value)) { k++; continue; }
+      if (/^[-+]/.test(value)) continue;
+      return { role: 'data' };
+    }
+    return { role: 'code', language: kind };
+  }
+  if (name === 'source' || name === '.') return valueAt(0) === '/dev/stdin' ? { role: 'code', language: 'shell' } : args[0] && !args[0].literal ? { role: 'unknown', reason: name } : { role: 'data' };
+  if (name === 'eval' || ignoring.has(name)) return { role: 'data' };
+  if (others.has(name)) return { role: 'other', interpreter: name };
+  if (name === 'cat') return args.every(item => item.literal && item.value === '-') ? { role: 'pass', exact: true } : args.some(item => !item.literal) ? { role: 'unknown', reason: name } : { role: 'data' };
+  if (passing.has(name)) return { role: 'pass', exact: true };
+  if (transforming.has(name)) return { role: 'pass', exact: false };
+  return { role: 'unknown', reason: name };
+}
+
+function follow(pipeline, index, via = null) {
+  const stage = pipeline.stages[index];
+  const command = resolve(stage.words);
+  if (command.unresolved) return { role: 'unknown', reason: command.unresolved };
+  if (!command.name) return { role: 'data' };
+  const use = stdin(command.name, command.args);
+  if (use.role === 'code' && via) return { role: 'unknown', reason: `${via} | ${command.name}` };
+  if (use.role !== 'pass') return use;
+  if (!stage.stdout || index + 1 >= pipeline.stages.length) return { role: 'data' };
+  return follow(pipeline, index + 1, via ?? (use.exact ? null : command.name));
 }
 
 export function analyze(text) {
   const at = locator(text);
   const findings = [], inventory = [], pending = [], regions = [];
   const n = text.length;
-  const redefined = /(^|[\s;&|(])(function[ \t]+:|:[ \t]*\(\s*\)|alias[ \t]+:=)/m.test(text) || /\$\{?_(?![A-Za-z0-9_])/.test(text);
+  const redefined = /(^|[\s;&|(])(function[ \t]+:|:[ \t]*\(\s*\)|alias[ \t]+:=)/m.test(text);
+  const notes = [], reads = [];
+  let sequence = 0, completed = 0, nesting = 0;
+  const readLast = () => reads.push(nesting ? null : completed);
   const unclear = (reason, index) => { throw new Unclear(say('at-line', { reason, line: at(index).line })); };
   const broken = (reason, index) => { throw new Broken(say('at-line', { reason, line: at(index).line })); };
 
-  const settle = ({ content, lines, offsets, body, stop, expand, opened, consumer }) => {
+  const settle = ({ content, lines, offsets, body, stop, expand, opened, pipeline, stage, step }) => {
     if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
-    if (consumer.unknown) unclear(say('heredoc-unknown'), opened);
-    const languages = [...new Set(consumer.commands.map(runner).filter(Boolean))];
-    const passed = consumer.args.find(item => runner(item.word) && !readers.has(item.stage.slice(item.stage.lastIndexOf('/') + 1)));
-    if (passed) unclear(say('heredoc-argument', { command: passed.stage, interpreter: passed.word }), opened);
-    if (languages.length > 1 || languages.some(language => !extensionOf[language])) unclear(say('heredoc-other', { interpreters: languages.join(', ') }), opened);
-    if (languages.length && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: languages[0] }), opened);
-    if (languages.length) regions.push({ language: languages[0], extension: extensionOf[languages[0]], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets });
-    else if (!redefined && !consumer.redirect && consumer.words.length === 1 && consumer.words[0] === ':' && hasSpace(content) && !(expand && /[$`]/.test(content))) findings.push(finding(at, 'inert-string', opened, stop));
-    else if (hasSpace(content)) inventory.push(literal(at, body, stop));
+    if (expand && /\$\{?_(?![A-Za-z0-9_])/.test(content)) reads.push(null);
+    const use = follow(pipeline, stage);
+    if (use.role === 'other') unclear(say('heredoc-other', { interpreters: use.interpreter }), opened);
+    if (use.role === 'unknown' && use.reason === 'dynamic') unclear(say('heredoc-unknown'), opened);
+    if (use.role === 'unknown' && markers.test(content)) unclear(say('heredoc-reader', { command: use.reason }), opened);
+    if (use.role === 'code' && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: use.language }), opened);
+    if (use.role === 'code') { regions.push({ language: use.language, extension: extensionOf[use.language], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets }); return; }
+    const command = resolve(pipeline.stages[stage].words);
+    const quiet = pipeline.stages.length === 1 && !pipeline.stages[stage].redirect && command.name === ':' && command.args.length === 0;
+    const item = hasSpace(content) ? literal(at, body, stop) : null;
+    if (item) inventory.push(item);
+    if (quiet && !redefined && item && !(expand && /[$`]/.test(content))) notes.push({ start: opened, end: stop, items: [item], step });
   };
 
   const heredocs = (start, waiting) => {
     let i = start;
     while (pending.length) {
-      const { delimiter, strip, expand, opened, consumer } = pending.shift();
+      const { delimiter, strip, expand, opened, pipeline, stage, step } = pending.shift();
       let found = false, stop = n;
       const body = i, lines = [], offsets = [];
       while (i < n) {
@@ -55,7 +120,7 @@ export function analyze(text) {
         offsets.push(raw.length - line.length);
         i = Math.min(end + 1, n);
       }
-      waiting.push({ content: text.slice(body, stop), lines, offsets, body, stop, expand, opened, consumer });
+      waiting.push({ content: text.slice(body, stop), lines, offsets, body, stop, expand, opened, pipeline, stage, step });
       if (!found && i >= n) break;
     }
     return i;
@@ -122,6 +187,8 @@ export function analyze(text) {
     const next = text[i + 1];
     if (next === '(' && text[i + 2] === '(') return arithmetic(i + 3);
     if (next === '(') return command(i + 2, ')');
+    if (next === '_' && !/[A-Za-z0-9_]/.test(text[i + 2] ?? '')) readLast();
+    if (next === '{' && text[i + 2] === '_' && /[}:#%/^,@[-]/.test(text[i + 3] ?? '')) readLast();
     if (next === '{') return parameter(i + 2, quoted);
     if (next === "'" && !quoted) return single(i + 2, true);
     if (next === '"' && !quoted) return double(i + 2);
@@ -129,17 +196,25 @@ export function analyze(text) {
   };
 
   function command(i, terminator) {
-    let wordStart = true, depth = 0, word = '', fresh = true, target = false, piped = false;
-    let consumer = { words: [], commands: [], args: [], unknown: false, redirect: false };
-    let stage = '';
-    let colon = null, dynamic = false, begin = -1;
+    if (terminator !== null) nesting++;
+    try {
+      return scope(i, terminator);
+    } finally {
+      if (terminator !== null) nesting--;
+    }
+  }
+
+  function scope(i, terminator) {
+    let wordStart = true, depth = 0, word = '', value = '', literalWord = true, fresh = true, target = false, piped = false;
+    const newStage = () => ({ words: [], stdout: true, redirect: false });
+    const newPipeline = () => ({ stages: [newStage()] });
+    let pipeline = newPipeline();
+    let colon = null, begin = -1;
     const waiting = [];
     const nested = terminator !== null;
+    const current = () => pipeline.stages[pipeline.stages.length - 1];
     const finish = () => {
-      if (colon && colon.literal && colon.text >= 0 && !redefined) {
-        inventory.splice(colon.mark);
-        findings.push(finding(at, 'inert-string', colon.text, colon.end));
-      }
+      if (colon && colon.literal && colon.text >= 0 && !redefined) notes.push({ start: colon.text, end: colon.end, items: inventory.slice(colon.mark), step: colon.step });
       colon = null;
     };
     const close = () => {
@@ -148,30 +223,29 @@ export function analyze(text) {
         target = false;
         if (colon) colon.literal = false;
       } else {
-        if (!word.includes('\0')) consumer.words.push(word);
-        if (!fresh && !word.includes('\0')) consumer.args.push({ word, stage });
-        if (fresh && !prefixes.has(word) && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
+        current().words.push({ value, literal: literalWord });
+        if (fresh && !(literalWord && (keywords.has(value) || wrappers.has(value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)))) {
           fresh = false;
-          stage = word;
-          if (!word.includes('\0')) consumer.commands.push(word);
-          if (word.includes('\0')) consumer.unknown = true;
-          if (word === ':') colon = { literal: true, text: -1, end: i, mark: inventory.length };
+          if (!nesting) sequence++;
+          if (literalWord && value === ':') colon = { literal: true, text: -1, end: i, mark: inventory.length, step: sequence };
         } else if (colon) {
-          if (dynamic) colon.literal = false;
+          if (!literalWord) colon.literal = false;
           if (colon.text < 0) colon.text = begin;
           colon.end = i;
         }
       }
       piped = false;
       word = '';
-      dynamic = false;
+      value = '';
+      literalWord = true;
     };
+    const settleAll = () => waiting.splice(0).forEach(settle);
     while (i < n) {
       const c = text[i];
       if ((c === terminator && terminator === '`') || (c === ')' && terminator === ')' && depth === 0)) {
         close();
         finish();
-        waiting.splice(0).forEach(settle);
+        settleAll();
         return i + 1;
       }
       if (wordStart && c === '#') {
@@ -185,58 +259,77 @@ export function analyze(text) {
         if (nested && word === 'case') unclear(say('nested-case'), i);
         close();
         wordStart = true;
-        if (separators.has(c)) { fresh = true; finish(); }
-        if (c === '|') piped = text[i + 1] !== '|' && text[i - 1] !== '|';
-        if (c === ';' || (c === '&' && text[i - 1] !== '|')) piped = false;
-        if ((c === '<' || c === '>') && !(c === '<' && text[i + 1] === '<' && text[i + 2] !== '<')) { target = true; consumer.redirect = true; }
+        if (separators.has(c)) {
+          if (!fresh && !nesting) completed = sequence;
+          fresh = true;
+          finish();
+        }
+        if (c === '|' && text[i + 1] !== '|' && text[i - 1] !== '|') { piped = true; pipeline.stages.push(newStage()); }
+        else if (c === '|' && text[i - 1] === '|') { piped = false; pipeline = newPipeline(); }
+        else if (c === '&' && !['|', '>', '&', '<'].includes(text[i - 1]) && text[i + 1] !== '>' && text[i + 1] !== '&') { piped = false; pipeline = newPipeline(); }
+        else if (c === '&' && text[i - 1] === '&') { piped = false; pipeline = newPipeline(); }
+        else if (c === ';' || c === '(' || c === ')') { piped = false; pipeline = newPipeline(); }
+        if (c === '>' && text[i + 1] !== '(') {
+          current().redirect = true;
+          target = true;
+          if (!/[02-9]/.test(text[i - 1] ?? '')) current().stdout = false;
+        }
+        if (c === '<' && text[i + 1] !== '(' && !(text[i + 1] === '<' && text[i + 2] !== '<')) { current().redirect = true; target = true; }
         if (c === '\n') {
-          for (const item of pending) item.consumer ??= consumer;
           i = heredocs(i + 1, waiting);
           if (!piped) {
-            waiting.splice(0).forEach(settle);
-            consumer = { words: [], commands: [], args: [], unknown: false, redirect: false };
+            settleAll();
+            pipeline = newPipeline();
           }
           continue;
         }
         if (c === '(' && text[i + 1] === '(') { i = arithmetic(i + 2); wordStart = false; continue; }
         if (c === '(') { depth++; i++; continue; }
         if (c === ')') { depth--; i++; continue; }
-        if ((c === '<' || c === '>') && text[i + 1] === '(') { i = command(i + 2, ')'); wordStart = false; continue; }
-        if (c === '<' && text[i + 1] === '<' && text[i + 2] !== '<') { target = false; i = heredoc(i + 2); continue; }
+        if ((c === '<' || c === '>') && text[i + 1] === '(') { i = command(i + 2, ')'); wordStart = false; literalWord = false; word += '\0'; continue; }
+        if (c === '<' && text[i + 1] === '<' && text[i + 2] !== '<') { target = false; i = heredoc(i + 2, pipeline, pipeline.stages.length - 1); continue; }
         if (c === '<' && text[i + 1] === '<') { i += 3; continue; }
         i++;
         continue;
       }
       if (wordStart && !(c === '\\' && text[i + 1] === '\n')) begin = i;
       if (c === '\\') {
-        if (text[i + 1] !== '\n') { wordStart = false; word += text[i + 1] ?? ''; }
+        if (text[i + 1] !== '\n') { wordStart = false; word += text[i + 1] ?? ''; value += text[i + 1] ?? ''; }
         i += 2;
         continue;
       }
       wordStart = false;
-      if (c === "'") { i = single(i + 1, false); word += '\0'; continue; }
-      if (c === '"') {
+      if (c === "'") {
         const start = i;
-        i = double(i + 1);
-        if (/[$`\\]/.test(text.slice(start + 1, i - 1))) dynamic = true;
+        i = single(i + 1, false);
+        value += text.slice(start + 1, i - 1);
         word += '\0';
         continue;
       }
-      if (c === '`') { i = command(i + 1, '`'); word += '\0'; dynamic = true; continue; }
-      if (c === '$') { i = dollar(i); word += '\0'; dynamic = true; continue; }
+      if (c === '"') {
+        const start = i;
+        i = double(i + 1);
+        const inside = text.slice(start + 1, i - 1);
+        if (/[$`\\]/.test(inside)) literalWord = false;
+        value += inside;
+        word += '\0';
+        continue;
+      }
+      if (c === '`') { i = command(i + 1, '`'); word += '\0'; literalWord = false; continue; }
+      if (c === '$') { i = dollar(i); word += '\0'; literalWord = false; continue; }
       word += c;
+      value += c;
       i++;
     }
     if (terminator) broken(say(terminator === '`' ? 'unterminated-backquote' : 'unterminated-substitution'), i);
     close();
     finish();
-    for (const item of pending) item.consumer ??= consumer;
     if (pending.length) heredocs(n, waiting);
-    waiting.splice(0).forEach(settle);
+    settleAll();
     return i;
   }
 
-  function heredoc(i) {
+  function heredoc(i, pipeline, stage) {
     const opened = i - 2;
     let strip = false;
     if (text[i] === '-') { strip = true; i++; }
@@ -254,12 +347,18 @@ export function analyze(text) {
       else { delimiter += c; i++; }
     }
     if (!delimiter) broken(say('missing-delimiter'), opened);
-    pending.push({ delimiter, strip, expand, opened });
+    pending.push({ delimiter, strip, expand, opened, pipeline, stage, step: sequence });
     return i;
   }
 
   try {
     command(0, null);
+    for (const note of notes) {
+      if (reads.includes(note.step)) continue;
+      if (reads.includes(null)) unclear(say('colon-last-argument'), note.start);
+      for (const item of note.items) inventory.splice(inventory.indexOf(item), 1);
+      findings.push(finding(at, 'inert-string', note.start, note.end));
+    }
   } catch (error) {
     if (error instanceof Unclear) return { status: 'indeterminate', reason: say('shell-reason', { reason: error.message }), findings, inventory };
     if (error instanceof Broken) return { status: 'invalid', reason: say('shell-reason', { reason: error.message }) };

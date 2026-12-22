@@ -98,7 +98,7 @@ export function analyze(text) {
       if (routine) unclear.push([say('sql-quoted-body'), body.start]);
       continue;
     }
-    const index = words.findIndex(item => item.statement === body.statement && item.word === 'LANGUAGE');
+    const index = words.findIndex(item => item.statement === body.statement && item.word === 'LANGUAGE' && !item.quoted);
     const declared = index >= 0 && words[index + 1]?.statement === body.statement ? words[index + 1].word : body.kind === 'DO' ? 'PLPGSQL' : null;
     if (!declared) unclear.push([say('sql-no-language'), body.start]);
     else if (!bodies[declared]) unclear.push([say('sql-language', { language: declared.toLowerCase() }), body.start]);

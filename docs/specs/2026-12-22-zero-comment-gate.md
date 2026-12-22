@@ -345,6 +345,79 @@ still missed; review A found the Rust macro case and an untested redirection rul
   reads text (`xargs echo python3`); a macro that ignores its input keeps the text in `inventory`.
 - Version: `pdd-analyzers` 0.8.0, because findings change. 0.7.0 was never pinned; #292 pins 0.8.0.
 
+## D15. One consumer model for shell here-documents, after the reviews A and B of `675809a0`
+
+Review B found a real comment passing when the interpreter name is quoted or held in a variable,
+and a program's input read as code. Review A found the same input defect through a pipe and with a
+script operand, and two notes hidden by too broad rules. Both asked for the cause, not one more
+exception. `bash` 3.2 and `rustc` 1.88 ran every program below; no SQL server was used.
+
+The shell analyzer now builds, for each pipeline stage, its command word, its arguments, where its
+standard output goes and what its standard input carries. A here-document is attached to the
+stage that reads it and takes one of four roles:
+
+- code: the stage reads its program from standard input (`python3`, `python3 -`, `bash -s`,
+  `source /dev/stdin`); the body is analyzed in that language;
+- data: the stage reads the body as input of another program (`-c`, `-m`, `-e`, `--eval`, a
+  script operand), ignores it (`:`, `echo`), or keeps it (redirected output, last stage);
+- passed on: `cat` and `tee` give it unchanged to the next stage; a transforming reader
+  (`sort`, `grep`, `sed`…) gives it changed, so code reached after one is not established;
+- unknown: what runs cannot be established. The file is `indeterminate`, a blocking result with
+  its own reason, never a comment finding: always for a dynamic command word or a wrapper with
+  options, and for an unknown command when the body holds a comment marker.
+
+The command word is the first literal word after keywords, assignments and wrappers. Quotes are
+removed from literal words, so `'python3'` is `python3`; a word holding `$` or a backquote is
+dynamic.
+
+| Case, fictional content; bash output | 0.6.0 `1e0ed895` | 0.7.0 `f5067b06` | 0.8.0 `675809a0` | Now (0.9.0) |
+|---|---|---|---|---|
+| `cat <<'PY' \|` … `print(42) # body comment` … `timeout 5 'python3'`; prints 42 (B) | `clean` | `clean` | `clean` | `indeterminate` |
+| Same with `timeout 5 "$cmd"`, `cmd=python3`; prints 42 (B) | `clean` | `clean` | `clean` | `indeterminate` |
+| Same with `env -i 'python3'`; prints 42 (B) | `clean` | `clean` | `clean` | `comment@2` |
+| Same with `timeout 5 python3`; prints 42 (D14) | `clean` | `comment@2` | `indeterminate` | `indeterminate` |
+| `python3 -c 'print(input())' <<'DATA'` … `# Order accepted`; prints it (B) | `comment@2` | `comment@2` | `comment@2` | `clean`, line 2 in inventory |
+| Same body `Order accepted`; prints it (B) | `invalid` | `invalid` | `invalid` | `clean`, in inventory |
+| `cat <<'X' \|` … `# data line` … `python3 -c '…sys.stdin.read()…'`; prints it (A) | `clean` | `comment@2` | `comment@2` | `clean`, in inventory |
+| Same with `python3 tool.py`, which prints its input (A) | `clean` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `python3 -c '…sys.stdin.read()…' <<'X'` … `# data line`; prints it (A) | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `bash -c 'read x; echo $x' <<'EOF'` … `# shown`; prints it | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `node app.js <<'EOF'` … `// data line` | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `cat <<EOF > notes.txt \| python3` … `hello # world`; writes `notes.txt` | `comment@2` | `comment@2` | `comment@2` | `clean`, in inventory |
+| `cat <<'X' \| sort \| python3` … `print(1) # c`; prints 1 | `comment@2` | `comment@2` | `comment@2` | `indeterminate` |
+| `ssh host <<'EOF'` … `ls # list` | `clean` | `clean` | `clean` | `indeterminate` |
+| `sudo -u bob python3 <<'EOF'` … `print(1) # c` | `comment@2` | `comment@2` | `indeterminate` | `indeterminate` |
+| `python3 - <<'PY'` … `print(42) # body comment`; prints 42 (B) | `comment@2` | `comment@2` | `comment@2` | `comment@2` |
+| `cat <<'X' \| grep python3` … `python3 # this is data` (D14) | `clean` | `comment@2` | `clean` | `clean`, in inventory |
+| `: "This explains why the next step runs twice"`, `echo step`, `true; v="$_"`; `$_` is `true` (A) | `clean` | `inert-string@1` | `clean` | `inert-string@1` |
+| `: "Order accepted"` then `printf '%s\n' "$_"`; prints it (D14) | `clean` | `inert-string@1` | `clean` | `clean`, in inventory |
+| `: "Order accepted"` then `x=$(printf "%s" "$_")`; prints it | `clean` | `inert-string@1` | `clean` | `indeterminate` |
+| `: 'literal $_'` then `echo ok`; `$_` is literal text (B) | `clean` | `inert-string@1` | `clean` | `inert-string@1` |
+| `wrap! { fn main() { "this explains why we print x"; println!("x"); } }`; prints x (A) | `clean` | `inert-string@4` | `clean` | `inert-string@4` |
+| `lines! { "hello world"; "second line"; }`; prints both (D14) | `clean` | `inert-string@4`, `@5` | `clean` | `clean`, in inventory |
+| `if !ready { "this explains the next line"; println!("done"); }`; prints done (B) | `clean` | `inert-string@3` | `clean` | `inert-string@3` |
+| `CREATE FUNCTION "language"() … AS $$ SELECT 1; -- why $$ LANGUAGE sql;` (B) | `comment@1` | `comment@1` | `indeterminate` | `comment@1` |
+
+- Choice, `$_`: a `:` text is kept only when the next command at the same level reads `$_`. A read
+  in a later command refers to that command. A read inside `$(...)` or an expanding here-document
+  cannot be tied to a command: the file is `indeterminate` with reason `colon-last-argument`. `$_`
+  inside single quotes is text.
+- Choice, Rust: only the tokens directly between the brackets of a macro invocation are macro
+  input. A block or function nested in it is code. `!` is a macro bang only after an identifier.
+- Choice, SQL: a quoted identifier never stands for the `LANGUAGE` keyword.
+- Alternatives rejected: adding `timeout`, `ssh`, `xargs` or quoted forms one by one to lists,
+  which the review asked to stop; treating every unknown reader as `indeterminate`, which would
+  refuse ordinary data sent to `mail` or a tool; treating every string in a macro as
+  `indeterminate`, which would refuse `lines!`.
+- Tests: each row is in `analyzers-smoke-test.mjs`. 15 mutations of the new rules in throwaway
+  copies make it fail: program option, script operand, redirected output, transformed flow,
+  unknown reader, quoted value, wrapper option, `$_` parsing, `$_` tied to any read, `$_` with
+  unknown target, nesting, last completed command, Rust bang after an identifier, Rust nested
+  input, SQL quoted keyword.
+- Limits: an unknown command that runs a body with no comment marker leaves it in `inventory`. A
+  `:` text read through `$(...)` is `indeterminate` although bash shows it is used.
+- Version: `pdd-analyzers` 0.9.0, because findings change; #292 is pinned again to 0.9.0.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

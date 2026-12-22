@@ -146,8 +146,8 @@ export function analyze(text) {
   for (let t = 0; t < tokens.length; t++) {
     const token = tokens[t];
     if (token.type === 'punct' && '([{'.includes(token.value)) {
-      const macro = tokens[t - 1]?.value === '!' || (tokens[t - 1]?.type === 'ident' && tokens[t - 2]?.value === '!');
-      enclosing.push(macro || enclosing.at(-1) === true);
+      const macro = (tokens[t - 1]?.value === '!' && tokens[t - 2]?.type === 'ident') || (tokens[t - 1]?.type === 'ident' && tokens[t - 2]?.value === '!' && tokens[t - 3]?.value === 'macro_rules');
+      enclosing.push(macro);
       continue;
     }
     if (token.type === 'punct' && ')]}'.includes(token.value)) { enclosing.pop(); continue; }
