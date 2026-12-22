@@ -22,10 +22,22 @@ export function analyze(text) {
   const at = locator(text);
   const findings = [], inventory = [], pending = [], regions = [];
   const n = text.length;
+  const redefined = /(^|[\s;&|(])(function[ \t]+:|:[ \t]*\(\s*\)|alias[ \t]+:=)/m.test(text);
   const unclear = (reason, index) => { throw new Unclear(say('at-line', { reason, line: at(index).line })); };
   const broken = (reason, index) => { throw new Broken(say('at-line', { reason, line: at(index).line })); };
 
-  const heredocs = start => {
+  const settle = ({ content, lines, offsets, body, stop, expand, opened, consumer }) => {
+    if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
+    if (consumer.unknown) unclear(say('heredoc-unknown'), opened);
+    const languages = [...new Set(consumer.words.map(runner).filter(Boolean))];
+    if (languages.length > 1 || languages.some(language => !extensionOf[language])) unclear(say('heredoc-other', { interpreters: languages.join(', ') }), opened);
+    if (languages.length && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: languages[0] }), opened);
+    if (languages.length) regions.push({ language: languages[0], extension: extensionOf[languages[0]], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets });
+    else if (!redefined && !consumer.redirect && consumer.words.length === 1 && consumer.words[0] === ':' && hasSpace(content) && !(expand && /[$`]/.test(content))) findings.push(finding(at, 'inert-string', opened, stop));
+    else if (hasSpace(content)) inventory.push(literal(at, body, stop));
+  };
+
+  const heredocs = (start, waiting) => {
     let i = start;
     while (pending.length) {
       const { delimiter, strip, expand, opened, consumer } = pending.shift();
@@ -40,14 +52,7 @@ export function analyze(text) {
         offsets.push(raw.length - line.length);
         i = Math.min(end + 1, n);
       }
-      const content = text.slice(body, stop);
-      if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
-      if (consumer.unknown) unclear(say('heredoc-unknown'), opened);
-      const languages = [...new Set(consumer.words.map(runner).filter(Boolean))];
-      if (languages.length > 1 || languages.some(language => !extensionOf[language])) unclear(say('heredoc-other', { interpreters: languages.join(', ') }), opened);
-      if (languages.length && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: languages[0] }), opened);
-      if (languages.length) regions.push({ language: languages[0], extension: extensionOf[languages[0]], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets });
-      else if (hasSpace(content)) inventory.push(literal(at, body, stop));
+      waiting.push({ content: text.slice(body, stop), lines, offsets, body, stop, expand, opened, consumer });
       if (!found && i >= n) break;
     }
     return i;
@@ -121,25 +126,47 @@ export function analyze(text) {
   };
 
   function command(i, terminator) {
-    let wordStart = true, depth = 0, word = '', fresh = true, target = false;
-    let consumer = { words: [], unknown: false };
+    let wordStart = true, depth = 0, word = '', fresh = true, target = false, piped = false;
+    let consumer = { words: [], unknown: false, redirect: false };
+    let colon = null, dynamic = false, begin = -1;
+    const waiting = [];
     const nested = terminator !== null;
+    const finish = () => {
+      if (colon && colon.literal && colon.text >= 0 && !redefined) {
+        inventory.splice(colon.mark);
+        findings.push(finding(at, 'inert-string', colon.text, colon.end));
+      }
+      colon = null;
+    };
     const close = () => {
       if (!word) return;
-      if (target) target = false;
-      else {
+      if (target) {
+        target = false;
+        if (colon) colon.literal = false;
+      } else {
         if (!word.includes('\0')) consumer.words.push(word);
         if (fresh && !prefixes.has(word) && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
           fresh = false;
           if (word.includes('\0')) consumer.unknown = true;
+          if (word === ':') colon = { literal: true, text: -1, end: i, mark: inventory.length };
+        } else if (colon) {
+          if (dynamic) colon.literal = false;
+          if (colon.text < 0) colon.text = begin;
+          colon.end = i;
         }
       }
+      piped = false;
       word = '';
+      dynamic = false;
     };
     while (i < n) {
       const c = text[i];
-      if (c === terminator && terminator === '`') return i + 1;
-      if (c === ')' && terminator === ')' && depth === 0) return i + 1;
+      if ((c === terminator && terminator === '`') || (c === ')' && terminator === ')' && depth === 0)) {
+        close();
+        finish();
+        waiting.splice(0).forEach(settle);
+        return i + 1;
+      }
       if (wordStart && c === '#') {
         const end = [text.indexOf('\n', i), terminator === '`' ? text.indexOf('`', i) : -1].filter(x => x >= 0);
         const stop = end.length ? Math.min(...end) : n;
@@ -151,12 +178,17 @@ export function analyze(text) {
         if (nested && word === 'case') unclear(say('nested-case'), i);
         close();
         wordStart = true;
-        if (separators.has(c)) fresh = true;
-        if (c === '<' || c === '>') target = true;
+        if (separators.has(c)) { fresh = true; finish(); }
+        if (c === '|') piped = text[i + 1] !== '|' && text[i - 1] !== '|';
+        if (c === ';' || (c === '&' && text[i - 1] !== '|')) piped = false;
+        if ((c === '<' || c === '>') && !(c === '<' && text[i + 1] === '<' && text[i + 2] !== '<')) { target = true; consumer.redirect = true; }
         if (c === '\n') {
           for (const item of pending) item.consumer ??= consumer;
-          consumer = { words: [], unknown: false };
-          i = heredocs(i + 1);
+          i = heredocs(i + 1, waiting);
+          if (!piped) {
+            waiting.splice(0).forEach(settle);
+            consumer = { words: [], unknown: false, redirect: false };
+          }
           continue;
         }
         if (c === '(' && text[i + 1] === '(') { i = arithmetic(i + 2); wordStart = false; continue; }
@@ -168,19 +200,32 @@ export function analyze(text) {
         i++;
         continue;
       }
-      if (c === '\\') { if (text[i + 1] !== '\n') wordStart = false; i += 2; continue; }
+      if (wordStart && !(c === '\\' && text[i + 1] === '\n')) begin = i;
+      if (c === '\\') {
+        if (text[i + 1] !== '\n') { wordStart = false; word += text[i + 1] ?? ''; }
+        i += 2;
+        continue;
+      }
       wordStart = false;
       if (c === "'") { i = single(i + 1, false); word += '\0'; continue; }
-      if (c === '"') { i = double(i + 1); word += '\0'; continue; }
-      if (c === '`') { i = command(i + 1, '`'); word += '\0'; continue; }
-      if (c === '$') { i = dollar(i); word += '\0'; continue; }
+      if (c === '"') {
+        const start = i;
+        i = double(i + 1);
+        if (/[$`\\]/.test(text.slice(start + 1, i - 1))) dynamic = true;
+        word += '\0';
+        continue;
+      }
+      if (c === '`') { i = command(i + 1, '`'); word += '\0'; dynamic = true; continue; }
+      if (c === '$') { i = dollar(i); word += '\0'; dynamic = true; continue; }
       word += c;
       i++;
     }
     if (terminator) broken(say(terminator === '`' ? 'unterminated-backquote' : 'unterminated-substitution'), i);
     close();
+    finish();
     for (const item of pending) item.consumer ??= consumer;
-    if (pending.length) heredocs(n);
+    if (pending.length) heredocs(n, waiting);
+    waiting.splice(0).forEach(settle);
     return i;
   }
 

@@ -268,6 +268,42 @@ text. Version 0.5.0 reported it as `inert-string`; deleting it would remove the 
   fingerprint of 0.1.0; it must pin this version once both reviews accept it. No change there.
 - Version: `pdd-analyzers` 0.6.0, because findings change.
 
+## D13. Corrections after the reviews A and B of `1e0ed895`
+
+Review B found code classified as data, so a certain comment was lost. Review A found inert notes
+in shell and Rust rated `clean`. The gate is run with the rule pinned (`5b8b5a7a…64d0`).
+
+| Case, fictional content | `1e0ed895` (0.6.0) | Now (0.7.0) |
+|---|---|---|
+| `cat <<'PY' \|` then the body, then `python3` on the next line; `bash` prints 42 (review B) | `clean`, body in inventory | `comment@2` |
+| `pyth\on3 <<'PY'`, `bash` prints 42 (review B) | `clean` | `comment@2` |
+| `DO LANGUAGE plpgsql $$ … -- body comment … $$;` (review B) | `clean` | `comment@2` |
+| `: "This explains why we echo ok"` (review A) | `clean` | `inert-string@1` |
+| `: <<'END'` with a prose body (review A) | `clean` | `inert-string@1` |
+| `fn main() { "this explains the next line"; }` (review A) | `clean` | `inert-string@1` |
+| `cat <<'X' \|` … `grep keep`, `cat <<'X'`, `SELECT $$ -- data $$` | `clean`, text in inventory | unchanged |
+| `: "${NAME:=default value}"`, `: > "out file"`, `while :`, `: "$(…)"`, expanding `: <<END` with `$(…)` | `clean` | unchanged |
+| Rust `let s = "…"`, `["x y"; 2]`, `\|\| "x y"`, a block tail value | `clean`, text in inventory | unchanged |
+
+- Choice, consumer: a pipeline that ends a line with `|` keeps the here-document waiting until the
+  command ends, and every word of the pipeline is a consumer, as on one line already. An escaped
+  letter is part of the word, as bash reads it. The rule for several interpreters is unchanged.
+- Choice, SQL: `DO LANGUAGE name` before the body opens it like `DO`, and the declared language is
+  used. A quoted body there stays `indeterminate`.
+- Choice, inert notes: `:` with only literal words and `:` reading a non-expanding here-document
+  have no effect and hold text, so they are `inert-string`. A parameter expansion, a command
+  substitution or a redirection makes the `:` active. A file that redefines `:` is not reported.
+  In Rust, a string literal between `{`, `;` or `}` and `;` is an expression statement with no
+  effect. Array repeats, closures, values and block tails are not statements and stay data.
+- Alternatives rejected: returning `indeterminate` for every multi-line pipeline, which would
+  refuse ordinary data piped to `grep`; listing shell and Rust notes under Limits only, which
+  keeps an accepted way to hide prose in code.
+- Tests: the review cases and the inverse witnesses above are in `analyzers-smoke-test.mjs`.
+  Restoring the 0.6.0 `shell.mjs`, `sql.mjs` or `rust.mjs` in a throwaway copy makes it fail.
+- Limits: `true` and other commands with no effect, and parenthesized Rust literals, are not
+  reported; their texts stay in `inventory`.
+- Version: `pdd-analyzers` 0.7.0, because findings change. #292 pins this version.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

@@ -19,6 +19,7 @@ export function analyze(text) {
     while (j < n && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
     if (j >= n) return -1;
     if (hasSpace(text.slice(open + 1, j))) inventory.push(literal(at, start, j + 1));
+    tokens.push({ type: 'string', start, end: j + 1, text: hasSpace(text.slice(open + 1, j)) });
     return j + 1;
   };
   const raw = (start, hashStart) => {
@@ -29,6 +30,7 @@ export function analyze(text) {
     const end = text.indexOf(close, j + 1);
     if (end < 0) return -1;
     if (hasSpace(text.slice(j + 1, end))) inventory.push(literal(at, start, end + close.length));
+    tokens.push({ type: 'string', start, end: end + close.length, text: hasSpace(text.slice(j + 1, end)) });
     return end + close.length;
   };
   while (i < n) {
@@ -139,6 +141,9 @@ export function analyze(text) {
         break;
       }
     }
+  }
+  for (let t = 1; t < tokens.length - 1; t++) {
+    if (tokens[t].type === 'string' && tokens[t].text && ['{', ';', '}'].includes(tokens[t - 1].value) && tokens[t + 1].value === ';') findings.push(finding(at, 'inert-string', tokens[t].start, tokens[t].end));
   }
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
   return { status: findings.length ? 'violations' : 'clean', findings, inventory };

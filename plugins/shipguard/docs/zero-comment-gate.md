@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.6.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.7.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -109,7 +109,7 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 | `comment` | Any comment, including documentation comments and directives written as comments (`# type:`, `// @ts-ignore`, encoding cookies) |
 | `shebang` | Interpreter line at the top of the file |
 | `docstring` | Python module, class or function docstring |
-| `inert-string` | Expression statement with no effect that holds text: an expression made only of literals and of operators applied to literals, for example `'a' + 'b'`, `'a', 'b'`, `['a', 'b']`, `'a' == 'b'`, `void 'a'`, `true ? 'a' : 'b'`, `'a' if True else 'b'`, and f-strings and template literals whose interpolations are themselves literals; JS/TS prologue strings that are not a known directive. A name, a call, an attribute access, a subscript, or JS `in` and `instanceof` anywhere in the statement makes it not inert, and its texts stay in `inventory`: an operator, a condition or an interpolation applied to a name can run user code (`__add__`, `__lshift__`, `__format__`, `valueOf`, a global getter). Dict and object literals are not reported either: their texts stay in `inventory` |
+| `inert-string` | Expression statement with no effect that holds text: an expression made only of literals and of operators applied to literals, for example `'a' + 'b'`, `'a', 'b'`, `['a', 'b']`, `'a' == 'b'`, `void 'a'`, `true ? 'a' : 'b'`, `'a' if True else 'b'`, and f-strings and template literals whose interpolations are themselves literals; JS/TS prologue strings that are not a known directive. In shell, the `:` builtin whose arguments are all literal words (no `$`, backquote, backslash inside double quotes or redirection) and `:` fed a here-document whose body cannot expand, unless the file redefines `:` as a function or alias. In Rust, a string literal that is a whole statement, between `{`, `;` or `}` and `;`. A name, a call, an attribute access, a subscript, or JS `in` and `instanceof` anywhere in the statement makes it not inert, and its texts stay in `inventory`: an operator, a condition or an interpolation applied to a name can run user code (`__add__`, `__lshift__`, `__format__`, `valueOf`, a global getter). Dict and object literals are not reported either: their texts stay in `inventory` |
 | `doc-reinjection` | Python: `__doc__` as a name, an attribute, or any string the analyzer can compute from literals (`'__do' + 'c__'`, `'_' * 2 + 'doc__'`, constant f-strings, `str.join` of literals); `getdoc` or `getcomments` as a name, attribute or import. Rust: `doc = ...`, `doc(...)` or `#[doc]` inside an attribute, `cfg_attr` included; `#[cfg(doc)]` is clean |
 
 `inventory` lists literals that contain whitespace, here-documents that feed no interpreter, and JS
@@ -150,8 +150,8 @@ the outer file, up to four levels deep:
 
 | Carrier | Analyzed as | Refused (`indeterminate`) |
 |---|---|---|
-| Shell here-document on a line that runs `python*`, `pypy*`, `node`, `bash`, `sh`, `dash`, `source`, `.` or `eval` | That language, when the delimiter is quoted or the body has no `$`, backquote or backslash | Expanding body; `ruby`, `perl`, `php`, `lua`, `Rscript`, `osascript`, `psql`, `sqlite3`, `mysql`, `deno`, `bun`, `tsx`, `ts-node`, `zsh`, `ksh`, `fish`, `pwsh`, `tclsh`, `expect`; more than one interpreter; a command word that is not literal |
-| SQL `AS $$...$$` or `DO $$...$$` | `sql`/`plpgsql` as SQL, `plpython3u` as Python, `plv8` as JavaScript (`DO` defaults to `plpgsql`) | Other languages, no declared language, a body written as a quoted string |
+| Shell here-document on a command, or a pipeline continued after a final `|` on the next lines, that runs `python*`, `pypy*`, `node`, `bash`, `sh`, `dash`, `source`, `.` or `eval` | That language, when the delimiter is quoted or the body has no `$`, backquote or backslash | Expanding body; `ruby`, `perl`, `php`, `lua`, `Rscript`, `osascript`, `psql`, `sqlite3`, `mysql`, `deno`, `bun`, `tsx`, `ts-node`, `zsh`, `ksh`, `fish`, `pwsh`, `tclsh`, `expect`; more than one interpreter; a command word that is not literal; a backslash inside a word is read as the escaped letter |
+| SQL `AS $$...$$`, `DO $$...$$` or `DO LANGUAGE name $$...$$` | `sql`/`plpgsql` as SQL, `plpython3u` as Python, `plv8` as JavaScript (`DO` defaults to `plpgsql`) | Other languages, no declared language, a body written as a quoted string |
 | Markdown fence in a covered language, front matter | That language | See Categories |
 
 Other here-documents are data and go to `inventory`.
@@ -190,6 +190,7 @@ What the gate cannot decide is either refused or listed here.
 - Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
 - Code passed as an argument (`python3 -c`, `node -e`, `bash -c`), stored in a variable then run by `eval`, or written to a file executed later is a literal: it goes to `inventory`, it is not analyzed.
 - Here-documents read by a command outside the interpreter list above are treated as data.
+- `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
 - A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.

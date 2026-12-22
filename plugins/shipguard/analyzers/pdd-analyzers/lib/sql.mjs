@@ -9,6 +9,11 @@ export function analyze(text) {
   const n = text.length;
   let statement = 0, last = null;
   const opened = [];
+  const opens = () => {
+    if (last === 'AS' || last === 'DO') return last;
+    const current = words.filter(item => item.statement === statement);
+    return current[0]?.word === 'DO' && current.length === 3 && current[1].word === 'LANGUAGE' ? 'DO' : null;
+  };
   const fail = (reason, index) => ({ status: 'invalid', reason: say('sql-reason', { reason, line: at(index).line }) });
   let i = 0;
   while (i < n) {
@@ -43,7 +48,7 @@ export function analyze(text) {
       }
       if (j >= n) return fail(say('unterminated-string'), i);
       if (backslash) unclear.push([say('sql-backslash'), i]);
-      if (last === 'AS' || last === 'DO') pending.push({ start: i, statement, kind: last, quoted: true });
+      if (opens()) pending.push({ start: i, statement, kind: opens(), quoted: true });
       if (hasSpace(text.slice(i + 1, j))) inventory.push(literal(at, i, j + 1));
       last = null;
       i = j + 1;
@@ -61,7 +66,7 @@ export function analyze(text) {
       if (tag) {
         const end = text.indexOf(tag[0], i + tag[0].length);
         if (end < 0) return fail(say('sql-unterminated-dollar'), i);
-        if (last === 'AS' || last === 'DO') pending.push({ start: i + tag[0].length, end, statement, kind: last });
+        if (opens()) pending.push({ start: i + tag[0].length, end, statement, kind: opens() });
         else if (hasSpace(text.slice(i + tag[0].length, end))) inventory.push(literal(at, i, end + tag[0].length));
         last = null;
         i = end + tag[0].length;
