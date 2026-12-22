@@ -110,9 +110,10 @@ different version, or run the verifier from an unverified download.
   `SHIPGUARD_RULE_SHA256` set to the manifest's rule digest, so that the
   gate reports `rule: verified` and never `consistent` with another rule;
   and a `pdd` command whose `pdd rule` prints the packaged `rule/rule.md`
-  and whose `pdd rule --sha256` prints its digest. No such rule provider is
-  shipped today, so a release stays blocked until one is provided and
-  reviewed. Before switching, check in that session that the write hook is
+  and whose `pdd rule --sha256` prints its digest. The rule provider is
+  not shipped in the bundle: it is a prerequisite of the consumer, the PDD
+  installed at `$HOME/.local/share/pdd-pilote/current/bin/pdd` (decision of
+  2026-12-22 below). The packaged `rule/rule.md` lets the consumer compare. Before switching, check in that session that the write hook is
   silent on a clean file and reports a written comment, and that
   `task-review verify --run-gate=true` approves a clean change and blocks
   one with a comment.
@@ -444,3 +445,104 @@ The tested copy changes only that separator on lines 56 to 101 and keeps
 every path and description. It needs no exception, no label and no
 change to the rule or the gate. Applying it now would touch a file that
 the three lots under review also change.
+
+## Activation for LaFamille, 2026-12-22 (#296)
+
+### Decisions
+
+* Rule provider: the PDD already installed for the consumer, at
+  `$HOME/.local/share/pdd-pilote/current/bin/pdd`, is a required
+  prerequisite. Its `pdd rule --sha256` must print the manifest's rule digest,
+  and `SHIPGUARD_RULE_SHA256` is set to that digest, so the gate reports
+  `rule: verified` or refuses. Alternative rejected: a provider script in the
+  bundle. It would duplicate PDD, need an interpreter line (itself a
+  finding under the rule), and the reference PDD 0.3.4 `c0315e82` already
+  prints the same digest `5b8b5a7a…` as the pinned producer `60c98271`.
+* PyYAML: the pure-Python source of PyYAML 6.0.3, pinned by the sha256 of
+  its PyPI archive, is installed in `analyzers/python_modules/` with its
+  `LICENSE`, by `install-python.mjs`. The release build runs it after
+  `npm ci`. The Python analyzer runs `python3 -I -B`. Alternative rejected:
+  reading PyYAML from the machine. A clean YAML file was `unavailable` in an
+  empty `HOME`, and a module planted in `PYTHONPATH` or the user site ran
+  inside the check (`failed` on `b93f594b`, `clean` now).
+* Write hook: refuses before the write and fails explicitly after it, as
+  recorded in D21 of the zero-comment gate specification.
+
+### Method with an attestation
+
+Run [Stage release evidence](release-evidence.md#stage-and-verify) on the
+tag, then `release_evidence.py verify` as described above. It needs a `gh`
+that accepts `gh attestation verify --signer-digest`. The installed gh
+2.62.0 refuses that option, so verification needs a newer gh. That is a
+tool update on the machine, not an account or a key.
+
+### Method without an attestation
+
+When no attestation can be obtained, for example while Actions is disabled
+on the repository, the provenance is only the reviewed commit fetched from
+GitHub. The status is "candidate, not attested". Nothing is presented as
+attested.
+
+```bash
+COMMIT="${COMMIT:?set the reviewed full sha}"
+DEST="$HOME/.local/share/shipguard-pilote/$COMMIT"
+git clone https://github.com/bacoco/ShipGuard.git "$DEST/source"
+git -C "$DEST/source" checkout --detach "$COMMIT"
+test "$(git -C "$DEST/source" rev-parse HEAD)" = "$COMMIT"
+test -z "$(git -C "$DEST/source" status --porcelain)"
+git clone https://github.com/bacoco/progressive-disclosure-documentation.git "$DEST/pdd"
+git -C "$DEST/pdd" checkout --detach "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["rule"]["commit"])' "$DEST/source/release/inputs.json")"
+(cd "$DEST/source" && python3 scripts/release_evidence.py build "v$(python3 -c 'import json; print(json.load(open("plugins/shipguard/.claude-plugin/plugin.json"))["version"])')" "$COMMIT" "$DEST/out" --pdd "$DEST/pdd")
+mkdir "$DEST/install" && tar -xzf "$DEST/out/shipguard-bundle.tar.gz" -C "$DEST/install"
+"$HOME/.local/share/pdd-pilote/current/bin/pdd" rule --sha256
+```
+
+The build checks the source fingerprint of the analyzers, installs the
+dependencies with the integrity of `package-lock.json` and the sha256 of
+`python-dependencies.json`, and runs the bundle probe (JavaScript, YAML,
+Markdown, wrong digest). The last command must print the manifest's rule
+digest. Then, in the consuming session:
+
+```bash
+export SHIPGUARD_PDD="$HOME/.local/share/pdd-pilote/current/bin/pdd"
+export SHIPGUARD_RULE_SHA256="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["components"]["rule"]["sha256"])' "$DEST/out/shipguard-manifest.json")"
+export SHIPGUARD_ANALYZERS="$DEST/install/analyzers"
+export SHIPGUARD_WRITE_GATE=1
+```
+
+The gate and the hook run from `$DEST/install/plugins/shipguard`. Session
+hooks run from the installed plugin. Installing it from
+`$DEST/install` (both marketplaces are in the bundle) follows the
+coordinated window of `AGENTS.md`, then `/hooks` review in Codex.
+
+### Rehearsal on `69096b4`, Dev, 2026-12-22
+
+Clones fetched from GitHub, ShipGuard `69096b46` and producer `60c98271`,
+Node 22.14.0, npm 10.9.2, Python 3.9.6, gh 2.62.0.
+
+| Step | Result |
+| --- | --- |
+| `release_evidence.py build v2.18.7 69096b46…` | exit 0, "Provenance has not been verified", both clones clean |
+| Bundle | 5,975,695 bytes, `0a0fc6ae6f28eab6d4c7c362e7f48d34db55e4668714923253baf5f8755dbc08` |
+| Components | plugin 2.18.7 `be218234…`, analyzers 0.13.0 `844297d4…`, rule 1.0.0 `5b8b5a7a…` at `60c98271` |
+| Licenses | each of the 8 npm packages keeps its license file; `python_modules/PyYAML-LICENSE` |
+| Reference PDD, empty `HOME` | `rule --sha256` prints `5b8b5a7a…` |
+| Gate from the extracted bundle, empty `HOME`, outside any repository | `.mjs`, `.py`, `.yaml`, `.md`, `.sh`: clean files exit 0, files with a comment exit 1, rule `verified`, analyzers 0.13.0 |
+| Hook `PreToolUse` `Write` with a comment | `permissionDecision: "deny"`, file not created |
+| Hook `PreToolUse` `Write` clean | silent |
+| Hook `PostToolUse` on a file with a comment | `decision: "block"`, file unchanged |
+| Hook with an absent `pdd` | `deny`, "the check could not run" |
+| Method without an attestation, both blocks run as written, `DEST` in a temporary directory | exit 0; second build gives the same bundle `0a0fc6ae…` and components; `rule --sha256` prints `5b8b5a7a…`; the four variables set |
+
+### Publication prerequisites checked on Dev
+
+| Item | State |
+| --- | --- |
+| GitHub Actions on the repository | disabled (Loïc's API check); `release-evidence.yml` has never run; settings unchanged |
+| Workflow actions | pinned by full sha: checkout `11d5960a`, setup-node `49933ea5`, upload-artifact `ea165f8d`, download-artifact `634f93cb`, attest `1e69f48a` |
+| Workflow scripts | `check-consistency.mjs`, `test_release_evidence.py`, `release_evidence.py`, `check-release-components.mjs`, `release-rule.cjs` present and passing locally |
+| Lockfiles | `package-lock.json` (integrity per package); PyYAML archive sha256 in `python-dependencies.json` |
+| Rule pin | `release/inputs.json` rule 1.0.0 `5b8b5a7a…` at `60c98271`, analyzers 0.13.0 `b2c3efaa…` |
+| Tag | none; `prepare-release.mjs` then tag after merge, on the owner's signal |
+| `gh` | 2.62.0 refuses `--signer-digest` |
+| Not verified | a live Claude Code or Codex session obeying the hook answers; the workflow on GitHub |
