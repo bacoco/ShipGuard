@@ -193,6 +193,41 @@ Two reviews refused `0437260b`. Every case they gave was replayed on `cb9f3a93` 
 - Pilot recipe, unchanged public files of the rule provider: `60c98271` has 23 documents and 3
   parameter files, its decision-journal branch 24 and 24, all `clean`.
 
+## D11. Corrections after the reviews of `169a674e`
+
+| Case | `169a674e` | Now |
+|---|---|---|
+| `true ? "a b" : "c d";` (JS), `"a b" if True else "c d"` (Python) | `clean` | `inert-string` |
+| `` `${pay("Order accepted")}`; `` (JS), `f"{pay('Order accepted')}"` (Python): the call prints the text | `inert-string`, text missing from `inventory` | `clean`, text in `inventory` |
+| Shell command writing `transient.py` with a comment, then moving it out of the work tree | silent | exit 3, coverage unknown |
+| Shell command rewriting an existing file in place | versions note | unchanged: no entry note |
+| Report consumers such as the dual review | interface not written down | "Consuming the report" in the contract |
+
+- Inert statements. Choice: a statement is inert when it holds text and every part of it has no
+  effect: literals, names, operators other than assignment and update, conditionals, and
+  interpolations made of those. Any call, attribute access or subscript makes it active, so its
+  texts are inventoried instead of hidden. Alternatives rejected: treating every template or
+  f-string as inert, which hid a real call and lost its text from the inventory; refusing any
+  statement that holds text, which would refuse ordinary calls such as `print("a b")`. A name is
+  taken as without effect; a name read that raises is not considered.
+- Transient files. Choice: a walked directory whose change time is newer than the snapshot had an
+  entry added, removed or renamed during the command, and the hook reports coverage unknown. A
+  file rewritten in place does not change its directory, so it adds no such note. Alternatives
+  rejected: announcing coverage unknown after every shell command, which would also flag commands
+  that write nothing; recording every write through a file system journal or a tracer, which is
+  not available to a hook without host changes; refusing shell writes, which would be a new
+  blocking rule. The hook stays advisory; a complete write journal belongs to the caller.
+- Report consumers. Choice: the gate report keeps its schema and gains no Git fields. The caller
+  chooses the files, runs the gate and checks the fields listed under "Consuming the report",
+  including each file's SHA-256 against its current bytes. Alternatives rejected: adding commit or
+  tree identifiers to the report, which would make the gate depend on Git and on the caller's
+  notion of a candidate; a signed receipt, which needs a key service that does not exist here.
+  The dual review adapts its own contract to this report; its code is not changed in this lot.
+- Version: `pdd-analyzers` 0.5.0, because findings change.
+- Evidence: each new rule was disabled in a throwaway copy and the matching smoke test failed
+  (6 analyzer and 3 hook mutations). Inverse witnesses: a call inside an interpolation or a
+  conditional stays `clean` with its texts inventoried; a command that writes nothing stays silent.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

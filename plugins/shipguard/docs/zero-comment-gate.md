@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.4.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.5.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -48,16 +48,43 @@ their SHA-256 must equal the lowercase hex printed by `pdd rule --sha256`, and, 
 fingerprint is given, that fingerprint too. `rule.status` is `verified` (pinned and equal),
 `consistent` (not pinned), `mismatch`, `invalid`, `unavailable` or `failed`.
 
-Output: one JSON object on stdout, schema `shipguard/zero-comment-gate/1`, with `exit`, `rule`,
-`analyzers` (name, version, path), `summary` and `files`. Each file carries `path`, `sha256`,
-`language`, `category`, `status`, `findings` (`rule`, `line`, `column`, `length`), `inventory`, `stale` and an
-optional `reason`. Positions are 1-based; columns and lengths count Unicode code points. No file
-content is copied into the report.
+Output: one JSON object on stdout, schema `shipguard/zero-comment-gate/1`, with `exit`, `rule`
+(`status`, `command`, `sha256`, `expected`, `exit`, optional `reason`), `analyzers` (`name`,
+`version`, `path`, `status`, `exit`), `summary` (`files`, `stale`, one count per file status,
+`findings`, `inventory`) and `files`, in input order. Each file carries `path` (the argument
+resolved to an absolute path from the current directory, links not followed), `sha256` and `bytes`
+of the analyzed bytes, `language`, `category`, `status`, `findings` (`rule`, `line`, `column`,
+`length`), `inventory` (`kind`, `line`, `column`, `length`), `stale`, its own `exit` and an
+optional `reason`. A usage error is reported as `{schema, exit: 3, error}`. Positions are 1-based;
+columns and lengths count Unicode code points. No file content is copied into the report.
 
 Callers must read this report, not the exit code alone: a run without a complete JSON report with
 this schema and an `exit` equal to the process exit code counts as exit 2. The gate runs the same
 when it is started through a symbolic link or a directory alias; the hook applies the same rule to
 the gate it calls.
+
+### Consuming the report
+
+The report is not signed and holds no Git identity: no commit, tree, base, time or origin. It
+proves a state of the files only to a caller that ran the gate itself, or that recomputes each
+`sha256` from the current bytes. To accept a candidate as free of prose, a caller checks all of:
+
+| Check | Expected |
+|---|---|
+| Process | exit code 0, and stdout parses as one JSON object |
+| `schema` | `shipguard/zero-comment-gate/1` |
+| `exit` | 0, equal to the process exit code |
+| `rule` | `status` is `verified`, and `sha256` equals the pinned rule fingerprint passed with `--rule-sha256` |
+| `analyzers` | `name` is `pdd-analyzers`, `version` equals the pinned version, `status` is `ran` |
+| `summary.files` | the number of files the caller passed |
+| `files` | one entry per added or modified file of the candidate, matched by absolute `path`; each with `status` `clean`, `stale` false, and `sha256` equal to the SHA-256 of that file's current bytes |
+
+Deleted files are not inputs. Binding the checked files to a Git tree or commit belongs to the
+caller, which chooses the file list. `inventory` entries are not approvals: each needs a review
+decision. A report with any other value, or missing a changed file, does not prove the candidate.
+
+The hook's `additionalContext` text is written for the agent and is not an interface: automated
+consumers run the gate and read its report.
 
 ### Exit codes
 
@@ -82,7 +109,7 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 | `comment` | Any comment, including documentation comments and directives written as comments (`# type:`, `// @ts-ignore`, encoding cookies) |
 | `shebang` | Interpreter line at the top of the file |
 | `docstring` | Python module, class or function docstring |
-| `inert-string` | Expression statement with no effect that holds text: an expression made only of literals and operators without side effects, for example `'a' + 'b'`, `'a', 'b'`, `void 'a'`, f-strings and template literals; JS/TS prologue strings that are not a known directive |
+| `inert-string` | Expression statement with no effect that holds text: an expression made only of literals, names and operators without side effects, for example `'a' + 'b'`, `'a', 'b'`, `void 'a'`, `c ? 'a' : 'b'`, `'a' if c else 'b'`, and f-strings and template literals whose interpolations are themselves without effect; a call anywhere in the statement makes it not inert, and its texts stay in `inventory`; JS/TS prologue strings that are not a known directive |
 | `doc-reinjection` | Python: `__doc__` as a name, an attribute, or any string the analyzer can compute from literals (`'__do' + 'c__'`, `'_' * 2 + 'doc__'`, constant f-strings, `str.join` of literals); `getdoc` or `getcomments` as a name, attribute or import. Rust: `doc = ...`, `doc(...)` or `#[doc]` inside an attribute, `cfg_attr` included; `#[cfg(doc)]` is clean |
 
 `inventory` lists literals that contain whitespace, here-documents that feed no interpreter, and JS
@@ -196,13 +223,14 @@ time cannot be set back without changing the system clock, so a copy that keeps 
 Reported as coverage unknown (exit 3), not silently skipped:
 
 - every shell command that wrote files: only the final and committed versions are checked, intermediate versions are not observed;
+- every shell command that added, removed or renamed an entry in a walked directory: a file written then removed or moved out during the command is not checked;
 - a shell command run in the background (`run_in_background`), whose later writes come after the event;
 - files ignored by Git that the command wrote (count and examples);
 - a shell command without a snapshot;
 - more than 200,000 entries under the walked directory, more than 400 written files, or more than 50 new commits.
 
-Limits: writes outside the walked directory (for example `/tmp` or a parent directory), writes by
-MCP tools, and intermediate versions that were overwritten before the command ended without being
+Limits: files written only outside the walked directory (for example `/tmp` or a parent directory),
+writes by MCP tools, and intermediate versions that were overwritten before the command ended without being
 committed are not observed; the last case is announced as coverage unknown. Commits are found through the reflog with a committer time not older
 than the command: a commit with a forged committer date or created without updating any ref is not
 checked. A complete write journal belongs to the caller.
