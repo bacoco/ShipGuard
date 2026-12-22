@@ -29,7 +29,7 @@ Provide four optional, fast, non-voting advisory specialists operating in fresh 
 Validate every `specialist-3` report before sealing or delivery:
 
 ```sh
-node plugins/shipguard/task-review/cli.mjs check-leak --role=specialist-3 --bundle=<specialist-3-output.json> --sentinels=<sentinels.json>
+node plugins/shipguard/task-review/cli.mjs check-leak --role=specialist-3 --bundle="<specialist-3-output.json>" --sentinels="<sentinels.json>"
 ```
 
 Any rationale key, alternative explanation, justification, issue/PR link, or sentinel string in `specialist-3` output fails closed (exit code `1`).

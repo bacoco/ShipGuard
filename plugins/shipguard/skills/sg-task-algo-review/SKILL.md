@@ -23,7 +23,7 @@ Phase separation is enforced materially by the launcher using `plugins/shipguard
 
 1. Request the blind bundle:
    ```sh
-   node plugins/shipguard/task-review/cli.mjs bundle --snapshot=<snapshot.json> --role=agent-b-blind --sentinels=<sentinels.json> --out=<blind-bundle.json>
+   node plugins/shipguard/task-review/cli.mjs bundle --snapshot="<snapshot.json>" --role=agent-b-blind --sentinels="<sentinels.json>" --out="<blind-bundle.json>"
    ```
    Allowed inputs ONLY: neutral problem statement, old code, new code, parameters, resources, allowlisted non-executable `withheld_from_blind` decision-log metadata (Markdown without code blocks; `path`, `sha256`, `reason` only — never content, code, parameters, JSON, workflows, or agent instruction files such as `SKILL.md`, `AGENTS.md`, `CLAUDE.md`), and snapshot binding metadata.
    Forbidden inputs BEFORE sealing: author rationale, decision records (including contents of withheld files), author EGM inventory, issue bodies/comments, PR descriptions/comments/links, Agent A verdict, and specialist outputs.
@@ -32,14 +32,14 @@ Phase separation is enforced materially by the launcher using `plugins/shipguard
 4. Search for credible alternatives (including reusing existing code) and concrete counterexamples (such as missing idempotency on timeout retry).
 5. Seal this analysis immutably BEFORE reading any rationale (explicit `--origin`, `--cycle`, and non-empty `decision_points` required):
    ```sh
-   node plugins/shipguard/task-review/cli.mjs seal --snapshot=<snapshot.json> --role=agent-b --phase=blind_counter_analysis --identity=<id> --session=<sid> --origin=live --cycle=0 --input=<blind-analysis.json> --out=<seal.json>
+   node plugins/shipguard/task-review/cli.mjs seal --snapshot="<snapshot.json>" --role=agent-b --phase=blind_counter_analysis --identity="<id>" --session="<sid>" --origin=live --cycle=0 --input="<blind-analysis.json>" --out="<seal.json>"
    ```
 
 ### Phase 2 — Reconciliation (only after verified seal)
 
 1. Request the reconciliation bundle with the verified seal (and sealed specialist outputs if enabled):
    ```sh
-   node plugins/shipguard/task-review/cli.mjs bundle --snapshot=<snapshot.json> --role=agent-b-reconcile --seal=<seal.json> --cycle=0 --specialists=<specialists.json> --out=<reconcile-bundle.json>
+   node plugins/shipguard/task-review/cli.mjs bundle --snapshot="<snapshot.json>" --role=agent-b-reconcile --seal="<seal.json>" --cycle=0 --specialists="<specialists.json>" --out="<reconcile-bundle.json>"
    ```
    The CLI refuses to emit this bundle if the seal is missing, empty, tampered, `trial` (unless `--allow-trial=true`), belongs to a different snapshot/tree/base/revision/cycle/tool binding, or has the wrong role or phase, or if any specialist report leaks forbidden keys/sentinels or uses `trial` origin in a `live` review.
 2. Compare every decision point discovered blind against the recorded decision log entries, author inventory, substantive issue/PR context, consumer proofs, and sealed specialist reports.
