@@ -123,8 +123,9 @@ export function snapshot(input) {
     try { if (Date.now() - statSync(path).mtimeMs > LIMITS.day) rmSync(path, { force: true }); } catch {}
   }
   const since = BigInt(Date.now()) * 1000000n;
-  const known = newCommits([workRoot(input.cwd || process.cwd())], since - 2000000000n).map(item => item.commit);
-  writeFileSync(saved, JSON.stringify({ since: String(since), known }), { mode: 0o600 });
+  const root = workRoot(input.cwd || process.cwd());
+  const known = newCommits([root], since - 2000000000n).map(item => item.commit);
+  writeFileSync(saved, JSON.stringify({ since: String(since), known, root }), { mode: 0o600 });
 }
 
 export function writtenFiles(input, scratch) {
@@ -138,15 +139,18 @@ export function writtenFiles(input, scratch) {
     return { files: declared.map(real), notes: [] };
   }
   const saved = snapshotPath(input);
-  let since = null, known = [];
+  let since = null, known = [], before = null;
   if (saved) {
-    try { ({ since, known } = JSON.parse(readFileSync(saved, 'utf8'))); since = BigInt(since); } catch { since = null; }
+    try { ({ since, known, root: before } = JSON.parse(readFileSync(saved, 'utf8'))); since = BigInt(since); } catch { since = null; }
     rmSync(saved, { force: true });
   }
   if (since === null) return { files: [], notes: [say('snapshot')] };
-  const root = workRoot(cwd);
-  const walked = changedSince(root, since);
   const notes = [];
+  if (tool.run_in_background === true) notes.push(say('background'));
+  const roots = [...new Set([before, workRoot(cwd)].filter(Boolean))];
+  const walks = roots.map(root => changedSince(root, since));
+  const walked = { files: [...new Set(walks.flatMap(item => item.files))], repositories: [...new Set(walks.flatMap(item => item.repositories))], truncated: walks.some(item => item.truncated) };
+  const root = roots.join(', ');
   if (walked.truncated) notes.push(say('truncated', { limit: LIMITS.entries, root }));
   const ignored = ignoredFiles(walked.files, walked.repositories);
   if (ignored.size) notes.push(say('ignored', { count: ignored.size, examples: [...ignored].slice(0, 3).map(path => relative(cwd, path)).join(', ') }));

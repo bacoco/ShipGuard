@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { SHELL_TOOLS, WRITE_TOOLS } from './write-zero-gate.mjs';
 
 const hook = join(import.meta.dirname, 'write-zero-gate.mjs');
+const session = `smoke-${process.pid}-${Date.now()}`;
 const temp = mkdtempSync(join(tmpdir(), 'write-zero-gate-smoke-'));
 const RULE = 'Keep authored code free of comments.\n';
 const pdd = join(temp, 'pdd');
@@ -42,7 +43,7 @@ try {
 
   const commented = write('commented.py', 'x = 1  # why\n');
   const written = readFileSync(commented);
-  const post = (tool_name, tool_input, extra = {}) => ({ hook_event_name: 'PostToolUse', tool_name, tool_input, cwd: repo, session_id: 's', tool_use_id: 't', ...extra });
+  const post = (tool_name, tool_input, extra = {}) => ({ hook_event_name: 'PostToolUse', tool_name, tool_input, cwd: repo, session_id: session, tool_use_id: 't', ...extra });
 
   assert.equal(run(post('Write', { file_path: commented }), { SHIPGUARD_WRITE_GATE: '' }), null, 'the hook is a no-op unless enabled');
   const reported = run(post('Write', { file_path: commented, content: 'x = 1  # why\n' }));
@@ -77,12 +78,12 @@ try {
   let calls = 0;
   const shell = (command, event = 'PostToolUse', tool = 'Bash') => {
     const id = `shell-${++calls}`;
-    const pre = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: repo, session_id: 's', tool_use_id: id };
+    const pre = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: repo, session_id: session, tool_use_id: id };
     assert.equal(run(pre), null);
     const done = spawnSync('sh', ['-c', command], { cwd: repo });
     const result = run({ ...pre, hook_event_name: event });
     const leftovers = existsSync(join(tmpdir(), 'shipguard-write-gate')) ? readdirSync(join(tmpdir(), 'shipguard-write-gate')) : [];
-    assert.ok(!leftovers.includes(createHash('sha256').update(`s\0${id}`).digest('hex')), 'snapshots are removed after use');
+    assert.ok(!leftovers.includes(createHash('sha256').update(`${session}\0${id}`).digest('hex')), 'snapshots are removed after use');
     return { status: done.status, output: result?.additionalContext ?? null, event: result?.hookEventName };
   };
   const made = shell('printf "echo hi # shell\\n" > made.sh').output;
@@ -128,13 +129,25 @@ try {
   shell('true');
   assert.equal(statSync(index).mtimeMs, stamp, 'the pre-command check never rewrites the Git index');
 
-  const orphan = run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: repo, session_id: 's', tool_use_id: 'never-seen' }).additionalContext;
+  const hooksDirectory = shell('printf "#!/bin/sh\\n# why\\nexit 0\\n" > .git/hooks/pre-push').output;
+  assert.match(hooksDirectory, /\.git\/hooks\/pre-push: violations/, 'scripts written under .git/hooks are checked');
+  const background = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'sleep 1; printf "x" > later.sh', run_in_background: true }, cwd: repo, session_id: session, tool_use_id: 'background' };
+  run(background);
+  const detached = run({ ...background, hook_event_name: 'PostToolUse' }).additionalContext;
+  assert.match(detached, /runs in the background: its later writes are not observed\. Coverage is unknown/);
+  const moved = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: repo, session_id: session, tool_use_id: 'moved' };
+  run(moved);
+  writeFileSync(join(repo, 'before-cd.sh'), 'echo a # c\n');
+  mkdirSync(join(temp, 'elsewhere'), { recursive: true });
+  assert.match(run({ ...moved, hook_event_name: 'PostToolUse', cwd: join(temp, 'elsewhere') }).additionalContext, /before-cd\.sh: violations/, 'the work tree recorded before the command is walked even if the directory changed');
+
+  const orphan = run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: repo, session_id: session, tool_use_id: 'never-seen' }).additionalContext;
   assert.match(orphan, /No pre-command snapshot/);
   assert.match(orphan, /unknown, not verified/);
 
   const outside = join(temp, 'outside');
   mkdirSync(outside);
-  const loose = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: outside, session_id: 's', tool_use_id: 'outside' };
+  const loose = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: outside, session_id: session, tool_use_id: 'outside' };
   run(loose);
   writeFileSync(join(outside, 'loose.sh'), 'echo a # c\n');
   assert.match(run({ ...loose, hook_event_name: 'PostToolUse' }).additionalContext, /loose\.sh: violations/, 'writes outside a Git work tree are checked under the session directory');
