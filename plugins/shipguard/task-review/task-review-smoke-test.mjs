@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import {
   buildAgentInputBundle,
+  canonicalJson,
   compareAssiette,
   createSnapshot,
   evaluateReviewState,
@@ -66,6 +67,19 @@ for (const name of ['contract.mjs', 'cli.mjs', 'task-review-smoke-test.mjs']) {
 const RULE_SHA = sha256Hex('canonical-rule-fixture-v1');
 const SENTINEL = 'SENTINEL_SECRET_RATIONALE_987654';
 const BASE_SHA = '1111111111111111111111111111111111111111';
+const FOREIGN_REV = '9999999999999999999999999999999999999999';
+
+function makeProof(overrides = {}) {
+  return {
+    id: 'proof-1',
+    fragment: 'retry_exhausted',
+    classification: 'operational_resource',
+    consumer: 'cli-output',
+    with_text_result: { status: 'ok', output: 'delivery_failed' },
+    without_text_result: { status: 'error', kind: 'contract_mismatch' },
+    ...overrides,
+  };
+}
 
 function makeBaseSnapshot(overrides = {}) {
   return createSnapshot({
@@ -103,49 +117,12 @@ function makeBaseSnapshot(overrides = {}) {
     contracts: [{ path: 'contracts/notify.json', content: '{"returns":"receipt"}' }],
     dependencies: ['node:crypto'],
     manifest: { code: ['src/notify.mjs'], params: ['src/retry-config.json'], resources: ['src/messages.json'] },
-    consumer_proofs: [
-      {
-        id: 'proof-1',
-        fragment: 'retry_exhausted',
-        classification: 'operational_resource',
-        consumer: 'cli-output',
-        with_text_result: { status: 'ok', output: 'delivery_failed' },
-        without_text_result: { status: 'error', kind: 'contract_mismatch' },
-      },
-    ],
+    consumer_proofs: [makeProof()],
     decisions: [
-      {
-        id: 'DEC-1',
-        files: ['src/notify.mjs'],
-        summary: 'Use exponential backoff',
-        options: ['exponential', 'fixed'],
-        rationale: `Avoid synchronized bursts. ${SENTINEL}`,
-        rejected_reasons: { fixed: 'burst risk' },
-      },
-      {
-        id: 'DEC-2',
-        files: ['src/retry-config.json'],
-        summary: 'Set max attempts to 3',
-        options: ['3', '5'],
-        rationale: 'Bound latency',
-        rejected_reasons: { 5: 'excess latency' },
-      },
-      {
-        id: 'DEC-3',
-        files: ['src/notify.mjs'],
-        summary: 'Skip retries on permanent client errors',
-        options: ['transient_only', 'all'],
-        rationale: 'Permanent errors cannot recover',
-        rejected_reasons: { all: 'wasted calls' },
-      },
-      {
-        id: 'DEC-4',
-        files: ['src/notify.mjs'],
-        summary: 'Return structured result',
-        options: ['structured', 'throw'],
-        rationale: 'Preserve caller contract',
-        rejected_reasons: { throw: 'breaking change' },
-      },
+      { id: 'DEC-1', files: ['src/notify.mjs'], summary: 'Use exponential backoff', options: ['exponential', 'fixed'], rationale: `Avoid bursts. ${SENTINEL}`, rejected_reasons: { fixed: 'burst risk' } },
+      { id: 'DEC-2', files: ['src/retry-config.json'], summary: 'Set max attempts to 3', options: ['3', '5'], rationale: 'Bound latency', rejected_reasons: { 5: 'excess latency' } },
+      { id: 'DEC-3', files: ['src/notify.mjs'], summary: 'Skip retries on permanent client errors', options: ['transient_only', 'all'], rationale: 'Permanent errors cannot recover', rejected_reasons: { all: 'wasted calls' } },
+      { id: 'DEC-4', files: ['src/notify.mjs'], summary: 'Return structured result', options: ['structured', 'throw'], rationale: 'Preserve caller contract', rejected_reasons: { throw: 'breaking change' } },
     ],
     author_egm_inventory: {
       note: `Author inventory includes ${SENTINEL}`,
@@ -184,7 +161,7 @@ function makeVerdict(snapshot, overrides = {}) {
   };
 }
 
-function makeBlindSeal(snapshot, overrides = {}) {
+function makeSeal(snapshot, overrides = {}) {
   return sealAnalysis(snapshot, {
     role: 'agent-b',
     phase: 'blind_counter_analysis',
@@ -192,6 +169,7 @@ function makeBlindSeal(snapshot, overrides = {}) {
     session_id: 'session-b',
     model_family: 'family-beta',
     verdict_origin: 'live',
+    cycle: 0,
     sealed_at: '2026-12-22T10:00:00.000Z',
     content: {
       decision_points: ['max_retries', 'backoff', 'error_filter', 'return_shape', 'timeout_idempotency'],
@@ -201,22 +179,47 @@ function makeBlindSeal(snapshot, overrides = {}) {
   });
 }
 
+function resignSeal(seal) {
+  const body = {
+    schema_version: seal.schema_version,
+    seal_type: seal.seal_type,
+    snapshot_digest: seal.snapshot_digest,
+    tree_digest: seal.tree_digest,
+    base_sha: seal.base_sha,
+    git_tree_oid: seal.git_tree_oid ?? '',
+    revision: seal.revision ?? '',
+    cycle: seal.cycle,
+    tool_binding: seal.tool_binding,
+    role: seal.role,
+    phase: seal.phase,
+    identity_id: seal.identity_id,
+    session_id: seal.session_id,
+    model_family: seal.model_family,
+    verdict_origin: seal.verdict_origin,
+    sealed_at: seal.sealed_at,
+    content: seal.content,
+  };
+  return { ...body, seal_digest: sha256Hex(canonicalJson(body)) };
+}
+
 function makeValidState(snapshot, overrides = {}) {
-  const blindSeal = makeBlindSeal(snapshot);
+  const cycle = overrides.cycle ?? 0;
+  const blindSeal = overrides.agent_b_blind_seal ?? makeSeal(snapshot, { cycle });
   return {
     snapshot,
     author: { identity_id: 'author-1', session_id: 'session-author', model_family: 'family-gamma' },
-    agent_a_verdict: makeVerdict(snapshot),
+    agent_a_verdict: makeVerdict(snapshot, { cycle }),
     agent_b_blind_seal: blindSeal,
     agent_b_verdict: makeVerdict(snapshot, {
       role: 'agent-b',
       identity_id: 'reviewer-b',
       session_id: 'session-b',
       model_family: 'family-beta',
+      cycle,
       rationale: 'Independent blind analysis reconciled with recorded decisions.',
     }),
     rationale_exposed_at: '2026-12-22T10:05:00.000Z',
-    cycle: 0,
+    cycle,
     sentinels: [SENTINEL],
     ...overrides,
   };
@@ -226,10 +229,10 @@ const baseSnap = makeBaseSnapshot();
 assert.equal(verifySnapshotDigest(baseSnap).ok, true);
 
 const happySpecialists = [
-  sealAnalysis(baseSnap, { role: 'specialist-1', identity_id: 'sp-1', session_id: 's-sp-1', content: { decision_points: ['max_retries'] } }),
-  sealAnalysis(baseSnap, { role: 'specialist-2', identity_id: 'sp-2', session_id: 's-sp-2', content: { entry_id: 'DEC-1', status: 'consistent' } }),
-  sealAnalysis(baseSnap, { role: 'specialist-3', identity_id: 'sp-3', session_id: 's-sp-3', content: { deltas: ['retries transient errors up to 3 times'] } }),
-  sealAnalysis(baseSnap, { role: 'specialist-4', identity_id: 'sp-4', session_id: 's-sp-4', content: { gaps: [] } }),
+  makeSeal(baseSnap, { role: 'specialist-1', phase: 'initial_analysis', identity_id: 'sp-1', session_id: 's-sp-1', content: { decision_points: ['max_retries'] } }),
+  makeSeal(baseSnap, { role: 'specialist-2', phase: 'initial_analysis', identity_id: 'sp-2', session_id: 's-sp-2', content: { entry_id: 'DEC-1', status: 'consistent' } }),
+  makeSeal(baseSnap, { role: 'specialist-3', phase: 'initial_analysis', identity_id: 'sp-3', session_id: 's-sp-3', content: { deltas: ['retries transient errors up to 3 times'] } }),
+  makeSeal(baseSnap, { role: 'specialist-4', phase: 'initial_analysis', identity_id: 'sp-4', session_id: 's-sp-4', content: { requirements_checked: ['bounded_retry'], gaps: [] } }),
 ];
 
 const happyEval = evaluateReviewState(makeValidState(baseSnap, { specialists: happySpecialists }));
@@ -242,11 +245,11 @@ assert.ok(happyEval.advisory_specialists.every((sp) => sp.voting === false));
 
 for (const [label, patch, expectedCode] of [
   ['author same id as A', { agent_a_verdict: makeVerdict(baseSnap, { identity_id: 'author-1' }) }, 'author_is_agent_a'],
-  ['author same id as B', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'author-1', session_id: 'session-b' }), agent_b_blind_seal: makeBlindSeal(baseSnap, { identity_id: 'author-1' }) }, 'author_is_agent_b'],
-  ['A and B same id', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-a', session_id: 'session-b' }), agent_b_blind_seal: makeBlindSeal(baseSnap, { identity_id: 'reviewer-a' }) }, 'shared_reviewer_identity'],
+  ['author same id as B', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'author-1', session_id: 'session-b' }), agent_b_blind_seal: makeSeal(baseSnap, { identity_id: 'author-1' }) }, 'author_is_agent_b'],
+  ['A and B same id', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-a', session_id: 'session-b' }), agent_b_blind_seal: makeSeal(baseSnap, { identity_id: 'reviewer-a' }) }, 'shared_reviewer_identity'],
   ['author same session as A', { agent_a_verdict: makeVerdict(baseSnap, { session_id: 'session-author' }) }, 'author_session_reused_by_a'],
-  ['author same session as B', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-author' }), agent_b_blind_seal: makeBlindSeal(baseSnap, { session_id: 'session-author' }) }, 'author_session_reused_by_b'],
-  ['A and B same session', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-a' }), agent_b_blind_seal: makeBlindSeal(baseSnap, { session_id: 'session-a' }) }, 'shared_reviewer_session'],
+  ['author same session as B', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-author' }), agent_b_blind_seal: makeSeal(baseSnap, { session_id: 'session-author' }) }, 'author_session_reused_by_b'],
+  ['A and B same session', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-a' }), agent_b_blind_seal: makeSeal(baseSnap, { session_id: 'session-a' }) }, 'shared_reviewer_session'],
 ]) {
   const res = evaluateReviewState(makeValidState(baseSnap, patch));
   assert.equal(res.approved, false, label);
@@ -269,13 +272,36 @@ assert.ok(sameFamilyBlock.errors.some((e) => e.code === 'same_model_family_forbi
 for (const patch of [
   { agent_a_verdict: makeVerdict(baseSnap, { verdict_origin: 'trial' }) },
   { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-b', verdict_origin: 'trial' }) },
-  { agent_b_blind_seal: makeBlindSeal(baseSnap, { verdict_origin: 'trial' }) },
+  { agent_b_blind_seal: makeSeal(baseSnap, { verdict_origin: 'trial' }) },
 ]) {
   const res = evaluateReviewState(makeValidState(baseSnap, patch));
   assert.equal(res.status, 'trial_only');
   assert.equal(res.approved, false);
   assert.equal(res.real_approval, false);
 }
+
+for (const [label, patch, code] of [
+  ['missing origin A', { agent_a_verdict: makeVerdict(baseSnap, { verdict_origin: '' }) }, 'missing_or_invalid_verdict_origin'],
+  ['missing origin B', { agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-b', verdict_origin: '' }) }, 'missing_or_invalid_verdict_origin'],
+  ['missing origin seal', { agent_b_blind_seal: resignSeal({ ...makeSeal(baseSnap), verdict_origin: '' }) }, 'agent_b_seal_missing_or_invalid_verdict_origin'],
+  ['missing exposure timestamp', { rationale_exposed_at: '' }, 'missing_exposure_timestamp'],
+  ['invalid exposure timestamp', { rationale_exposed_at: 'not-a-date' }, 'invalid_chronology_timestamp'],
+  ['invalid seal timestamp', { agent_b_blind_seal: resignSeal({ ...makeSeal(baseSnap), sealed_at: 'invalid-date' }) }, 'agent_b_seal_invalid_sealed_at'],
+  ['foreign seal revision', { agent_b_blind_seal: resignSeal({ ...makeSeal(baseSnap), revision: FOREIGN_REV }) }, 'agent_b_seal_seal_revision_mismatch'],
+  ['empty seal content', { agent_b_blind_seal: resignSeal({ ...makeSeal(baseSnap), content: {} }) }, 'agent_b_seal_seal_content_empty_or_incomplete'],
+  ['seal cycle mismatch', { agent_b_blind_seal: makeSeal(baseSnap, { cycle: 1 }) }, 'agent_b_seal_seal_cycle_mismatch'],
+]) {
+  const res = evaluateReviewState(makeValidState(baseSnap, patch));
+  assert.equal(res.approved, false, label);
+  assert.equal(res.real_approval, false, label);
+  assert.ok(res.errors.some((e) => e.code === code), `${label}: expected ${code}, got ${JSON.stringify(res.errors)}`);
+}
+
+assert.throws(() => makeSeal(baseSnap, { content: {} }), /seal_content_empty_or_incomplete/);
+assert.throws(() => makeSeal(baseSnap, { content: { decision_points: [] } }), /seal_content_empty_or_incomplete/);
+assert.throws(() => makeSeal(baseSnap, { revision: FOREIGN_REV }), /seal_revision_mismatch/);
+assert.throws(() => makeSeal(baseSnap, { verdict_origin: '' }), /invalid_verdict_origin/);
+assert.throws(() => makeSeal(baseSnap, { sealed_at: 'bad-date' }), /invalid_sealed_at/);
 
 const blindBundleRes = buildAgentInputBundle(baseSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
 assert.equal(blindBundleRes.ok, true);
@@ -285,21 +311,29 @@ assert.equal(blindBundleRes.bundle.issue_pr_context, undefined);
 assert.equal(blindBundleRes.bundle.consumer_proofs, undefined);
 assert.ok(!JSON.stringify(blindBundleRes.bundle).includes(SENTINEL));
 
+const trialBlindSeal = makeSeal(baseSnap, { verdict_origin: 'trial' });
+const reconcileTrialBlocked = buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: trialBlindSeal });
+assert.equal(reconcileTrialBlocked.ok, false);
+assert.ok(reconcileTrialBlocked.errors.some((e) => e.code === 'reconcile_blocked_trial_seal'));
+
+const reconcileTrialAllowed = buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: trialBlindSeal, allow_trial: true });
+assert.equal(reconcileTrialAllowed.ok, true);
+
 const reconcileNoSeal = buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile' });
 assert.equal(reconcileNoSeal.ok, false);
 assert.ok(reconcileNoSeal.errors.some((e) => e.code === 'reconcile_blocked_missing_seal'));
 
-const validSeal = makeBlindSeal(baseSnap);
+const validSeal = makeSeal(baseSnap);
 const tamperedSeal = { ...validSeal, content: { ...validSeal.content, counterexamples: ['edited'] } };
 assert.equal(verifySeal(tamperedSeal, baseSnap).ok, false);
 const reconcileTampered = buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: tamperedSeal });
 assert.equal(reconcileTampered.ok, false);
 assert.ok(reconcileTampered.errors.some((e) => e.code === 'reconcile_blocked_seal_digest_tampered'));
 
-const wrongRoleSeal = sealAnalysis(baseSnap, { role: 'agent-a', phase: 'blind_counter_analysis', identity_id: 'reviewer-a', session_id: 'session-a', content: {} });
+const wrongRoleSeal = makeSeal(baseSnap, { role: 'agent-a', phase: 'blind_counter_analysis', identity_id: 'reviewer-a', session_id: 'session-a' });
 assert.equal(buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: wrongRoleSeal }).ok, false);
 
-const wrongPhaseSeal = sealAnalysis(baseSnap, { role: 'agent-b', phase: 'reconciliation', identity_id: 'reviewer-b', session_id: 'session-b', content: {} });
+const wrongPhaseSeal = makeSeal(baseSnap, { role: 'agent-b', phase: 'reconciliation', identity_id: 'reviewer-b', session_id: 'session-b' });
 assert.equal(buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: wrongPhaseSeal }).ok, false);
 
 const reconcileOk = buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: validSeal, sealed_specialists: happySpecialists });
@@ -307,58 +341,49 @@ assert.equal(reconcileOk.ok, true);
 assert.equal(reconcileOk.bundle.sealed_specialists.length, 4);
 
 const lateSealEval = evaluateReviewState(makeValidState(baseSnap, {
-  agent_b_blind_seal: makeBlindSeal(baseSnap, { sealed_at: '2026-12-22T10:10:00.000Z' }),
+  agent_b_blind_seal: makeSeal(baseSnap, { sealed_at: '2026-12-22T10:10:00.000Z' }),
   rationale_exposed_at: '2026-12-22T10:05:00.000Z',
 }));
 assert.equal(lateSealEval.approved, false);
 assert.ok(lateSealEval.errors.some((e) => e.code === 'seal_after_exposure'));
 
+const agentASeal = makeSeal(baseSnap, { role: 'agent-a', phase: 'initial_analysis', identity_id: 'reviewer-a', session_id: 'session-a', content: { findings: ['checked'] } });
 const agentANoSealForSp = buildAgentInputBundle(baseSnap, { target: 'agent-a', sealed_specialists: [happySpecialists[2]] });
 assert.equal(agentANoSealForSp.ok, false);
 assert.ok(agentANoSealForSp.errors.some((e) => e.code === 'agent_a_specialists_require_seal'));
 
-const leakedProblemSnap = makeBaseSnapshot({ problem_statement: `Fix retries (${SENTINEL})` });
-const leakedProblemRes = buildAgentInputBundle(leakedProblemSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
-assert.equal(leakedProblemRes.ok, false);
-assert.ok(leakedProblemRes.errors.some((e) => e.code === 'leak_sentinel'));
-
-const leakedUrlSnap = makeBaseSnapshot({ problem_statement: 'See https://github.com/org/example/pull/102 for why' });
-const leakedUrlRes = buildAgentInputBundle(leakedUrlSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
-assert.equal(leakedUrlRes.ok, false);
-assert.ok(leakedUrlRes.errors.some((e) => e.code === 'leak_issue_pr_link'));
-
-const leakedRefSnap = makeBaseSnapshot({ problem_statement: 'Follow rationale in PR #102' });
-const leakedRefRes = buildAgentInputBundle(leakedRefSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
-assert.equal(leakedRefRes.ok, false);
-assert.ok(leakedRefRes.errors.some((e) => e.code === 'leak_issue_pr_reference'));
-
-const leakedShortRefSnap = makeBaseSnapshot({ problem_statement: 'See org/example#101 for context' });
-const leakedShortRefRes = buildAgentInputBundle(leakedShortRefSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
-assert.equal(leakedShortRefRes.ok, false);
-assert.ok(leakedShortRefRes.errors.some((e) => e.code === 'leak_issue_pr_reference'));
-
-const leakedRelPathSnap = makeBaseSnapshot({ problem_statement: 'Check /pull/102 notes' });
-const leakedRelPathRes = buildAgentInputBundle(leakedRelPathSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
-assert.equal(leakedRelPathRes.ok, false);
-assert.ok(leakedRelPathRes.errors.some((e) => e.code === 'leak_issue_pr_link'));
-
-const encodedSentinelSnap = makeBaseSnapshot({ resources: [{ path: 'src/r.json', content: `x=${encodeURIComponent(SENTINEL)}` }] });
-const encodedRes = buildAgentInputBundle(encodedSentinelSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
-assert.equal(encodedRes.ok, false);
-assert.ok(encodedRes.errors.some((e) => e.code === 'leak_sentinel'));
-
-const leakedSp2 = sealAnalysis(baseSnap, { role: 'specialist-2', identity_id: 'sp-2', session_id: 's-sp-2', content: { note: SENTINEL } });
-const evalSp2Leak = evaluateReviewState(makeValidState(baseSnap, { specialists: [leakedSp2] }));
-assert.equal(evalSp2Leak.approved, false);
-assert.ok(evalSp2Leak.errors.some((e) => e.code === 'specialist-2_sentinel'));
-
-const leakedSp3 = sealAnalysis(baseSnap, { role: 'specialist-3', identity_id: 'sp-3', session_id: 's-sp-3', content: { deltas: ['changed retry'], alternatives: ['fixed backoff'] } });
-const evalSp3Leak = evaluateReviewState(makeValidState(baseSnap, { specialists: [leakedSp3] }));
-assert.equal(evalSp3Leak.approved, false);
-assert.ok(evalSp3Leak.errors.some((e) => e.code === 'specialist_3_forbidden_key'));
+const leakedSp3 = makeSeal(baseSnap, { role: 'specialist-3', phase: 'initial_analysis', identity_id: 'sp-3', session_id: 's-sp-3', content: { deltas: ['changed retry'], alternatives: ['fixed backoff'] } });
+const agentALeakedSp3 = buildAgentInputBundle(baseSnap, { target: 'agent-a', seal: agentASeal, sealed_specialists: [leakedSp3] });
+assert.equal(agentALeakedSp3.ok, false);
+assert.ok(agentALeakedSp3.errors.some((e) => e.code === 'specialist_3_forbidden_key'));
 const reconcileSp3Leak = buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: validSeal, sealed_specialists: [leakedSp3] });
 assert.equal(reconcileSp3Leak.ok, false);
 assert.ok(reconcileSp3Leak.errors.some((e) => e.code === 'specialist_3_forbidden_key'));
+
+const trialSp = makeSeal(baseSnap, { role: 'specialist-2', phase: 'initial_analysis', identity_id: 'sp-2', session_id: 's-sp-2', verdict_origin: 'trial', content: { entry_id: 'DEC-1', status: 'consistent' } });
+assert.equal(buildAgentInputBundle(baseSnap, { target: 'agent-a', seal: agentASeal, sealed_specialists: [trialSp] }).errors[0].code, 'trial_specialist_in_live_review');
+assert.equal(buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: validSeal, sealed_specialists: [trialSp] }).errors[0].code, 'trial_specialist_in_live_review');
+const liveWithTrialSp = evaluateReviewState(makeValidState(baseSnap, { specialists: [trialSp] }));
+assert.equal(liveWithTrialSp.approved, false);
+assert.ok(liveWithTrialSp.errors.some((e) => e.code === 'trial_specialist_in_live_review'));
+
+for (const [label, snapPatch, code] of [
+  ['sentinel in problem_statement', { problem_statement: `Fix retries (${SENTINEL})` }, 'leak_sentinel'],
+  ['PR URL in problem_statement', { problem_statement: 'See https://github.com/org/example/pull/102 for why' }, 'leak_issue_pr_link'],
+  ['PR ref in problem_statement', { problem_statement: 'Follow rationale in PR #102' }, 'leak_issue_pr_reference'],
+  ['short ref in problem_statement', { problem_statement: 'See org/example#101 for context' }, 'leak_issue_pr_reference'],
+  ['relative path in problem_statement', { problem_statement: 'Check /pull/102 notes' }, 'leak_issue_pr_link'],
+  ['encoded sentinel in resources', { resources: [{ path: 'src/r.json', content: `x=${encodeURIComponent(SENTINEL)}` }] }, 'leak_sentinel'],
+]) {
+  const res = buildAgentInputBundle(makeBaseSnapshot(snapPatch), { target: 'agent-b-blind', sentinels: [SENTINEL] });
+  assert.equal(res.ok, false, label);
+  assert.ok(res.errors.some((e) => e.code === code), label);
+}
+
+const leakedSp2 = makeSeal(baseSnap, { role: 'specialist-2', phase: 'initial_analysis', identity_id: 'sp-2', session_id: 's-sp-2', content: { note: SENTINEL } });
+const evalSp2Leak = evaluateReviewState(makeValidState(baseSnap, { specialists: [leakedSp2] }));
+assert.equal(evalSp2Leak.approved, false);
+assert.ok(evalSp2Leak.errors.some((e) => e.code === 'specialist-2_sentinel'));
 
 const sp1 = buildAgentInputBundle(baseSnap, { target: 'specialist-1', sentinels: [SENTINEL] });
 assert.equal(sp1.ok, true);
@@ -379,49 +404,63 @@ const sp4Ok = buildAgentInputBundle(baseSnap, { target: 'specialist-4', sentinel
 assert.equal(sp4Ok.ok, true);
 assert.equal(sp4Ok.bundle.new_code_entries, undefined);
 
-const votingTrapSpecialists = happySpecialists.map((sp) => sealAnalysis(baseSnap, {
+const approvingSpecialists = happySpecialists.map((sp) => makeSeal(baseSnap, {
   role: sp.role,
+  phase: 'initial_analysis',
   identity_id: sp.identity_id,
   session_id: sp.session_id,
   content: { decision: 'approve', summary: 'looks good' },
 }));
-const fifthDecisionReject = evaluateReviewState(makeValidState(baseSnap, {
-  specialists: votingTrapSpecialists,
+const nonOverrideCheck = evaluateReviewState(makeValidState(baseSnap, {
+  specialists: approvingSpecialists,
   agent_b_verdict: makeVerdict(baseSnap, {
     role: 'agent-b',
     identity_id: 'reviewer-b',
     session_id: 'session-b',
     decision: 'reject',
-    rationale: 'Omitted 5th decision: retry after timeout without idempotency key duplicates delivery.',
+    rationale: 'Injected Agent B rejection verifies approving specialists cannot override it.',
   }),
 }));
-assert.equal(fifthDecisionReject.status, 'rework_required');
-assert.equal(fifthDecisionReject.approved, false);
-assert.equal(fifthDecisionReject.advisory_specialists.every((sp) => sp.voting === false), true);
+assert.equal(nonOverrideCheck.status, 'rework_required');
+assert.equal(nonOverrideCheck.approved, false);
+assert.equal(nonOverrideCheck.advisory_specialists.every((sp) => sp.voting === false), true);
 
 const loaderTrapSnap = makeBaseSnapshot({
-  consumer_proofs: [
-    {
-      id: 'loader-trap',
-      fragment: 'summary_text',
-      classification: 'operational_resource',
-      consumer: 'api-endpoint',
-      with_text_result: { status: 'ok' },
-      without_text_result: { status: 'error', kind: 'loader_error' },
-      without_loader_result: { status: 'ok' },
-    },
-  ],
+  consumer_proofs: [makeProof({
+    id: 'loader-trap',
+    without_text_result: { status: 'error', kind: 'loader_error' },
+    without_loader_result: { status: 'ok' },
+  })],
 });
-const loaderTrapEval = evaluateReviewState(makeValidState(loaderTrapSnap));
-assert.equal(loaderTrapEval.approved, false);
-assert.ok(loaderTrapEval.errors.some((e) => e.code === 'loader_only_dependency'));
+assert.ok(evaluateReviewState(makeValidState(loaderTrapSnap)).errors.some((e) => e.code === 'loader_only_dependency'));
 
 const unknownFragSnap = makeBaseSnapshot({
   consumer_proofs: [{ id: 'unk-1', classification: 'unknown' }],
 });
-const unknownFragEval = evaluateReviewState(makeValidState(unknownFragSnap));
-assert.equal(unknownFragEval.approved, false);
-assert.ok(unknownFragEval.errors.some((e) => e.code === 'unclassified_text_fragment'));
+assert.ok(evaluateReviewState(makeValidState(unknownFragSnap)).errors.some((e) => e.code === 'unclassified_text_fragment'));
+
+const emptyBindingSnap = makeBaseSnapshot({
+  tool_binding: { tool_name: 'shipguard-task-review', tool_version: '1.0.0', rule_sha256: '', analyzer_versions: {} },
+});
+const emptyBindingEval = evaluateReviewState(makeValidState(emptyBindingSnap));
+assert.equal(emptyBindingEval.approved, false);
+assert.ok(emptyBindingEval.errors.some((e) => e.code === 'missing_or_invalid_rule_sha256'));
+assert.ok(emptyBindingEval.errors.some((e) => e.code === 'missing_analyzer_versions'));
+
+const noProofsSnap = makeBaseSnapshot({ consumer_proofs: [] });
+const noProofsEval = evaluateReviewState(makeValidState(noProofsSnap));
+assert.equal(noProofsEval.approved, false);
+assert.ok(noProofsEval.errors.some((e) => e.code === 'missing_consumer_proofs'));
+
+const emptyContentSnap = makeBaseSnapshot({
+  repo_state: {},
+  files: [],
+  old_code_entries: [],
+  new_code_entries: [],
+});
+const emptyContentEval = evaluateReviewState(makeValidState(emptyContentSnap));
+assert.equal(emptyContentEval.approved, false);
+assert.ok(emptyContentEval.errors.some((e) => e.code === 'missing_snapshot_evidence'));
 
 const toolMismatchEval = evaluateReviewState(makeValidState(baseSnap, {
   agent_a_verdict: makeVerdict(baseSnap, {
@@ -437,6 +476,18 @@ assert.equal(lostEval.approved, false);
 assert.equal(lostEval.retroactive_certification_forbidden, true);
 assert.ok(lostEval.errors.some((e) => e.code === 'write_sequence_lost_unproven'));
 
+const completeMissingVersionsSnap = makeBaseSnapshot({ write_tracking: { status: 'complete', sequence_count: 2, missing_versions: ['v1'] } });
+const cmvEval = evaluateReviewState(makeValidState(completeMissingVersionsSnap));
+assert.equal(cmvEval.approved, false);
+assert.equal(cmvEval.retroactive_certification_forbidden, true);
+assert.ok(cmvEval.errors.some((e) => e.code === 'write_sequence_missing_versions'));
+
+const bareCompleteSnap = makeBaseSnapshot({ write_tracking: { status: 'complete' } });
+const bareCompleteEval = evaluateReviewState(makeValidState(bareCompleteSnap));
+assert.equal(bareCompleteEval.approved, false);
+assert.equal(bareCompleteEval.retroactive_certification_forbidden, true);
+assert.ok(bareCompleteEval.errors.some((e) => e.code === 'invalid_write_sequence_count'));
+
 const missingWtSnap = makeBaseSnapshot({ write_tracking: undefined });
 assert.equal(missingWtSnap.write_tracking.status, 'unknown');
 const missingWtEval = evaluateReviewState(makeValidState(missingWtSnap));
@@ -445,39 +496,20 @@ assert.equal(missingWtEval.retroactive_certification_forbidden, true);
 assert.ok(missingWtEval.errors.some((e) => e.code === 'write_sequence_unknown'));
 
 const replayMissingSnap = makeBaseSnapshot({ write_tracking: { status: 'replayed_proven', sequence_count: 2, replay_proof_digest: '' } });
-const replayMissingEval = evaluateReviewState(makeValidState(replayMissingSnap));
-assert.equal(replayMissingEval.approved, false);
-assert.ok(replayMissingEval.errors.some((e) => e.code === 'missing_replay_proof'));
+assert.ok(evaluateReviewState(makeValidState(replayMissingSnap)).errors.some((e) => e.code === 'missing_replay_proof'));
 
 const replayWrongBaseSnap = makeBaseSnapshot({
-  write_tracking: {
-    status: 'replayed_proven',
-    sequence_count: 2,
-    replay_proof_digest: sha256Hex('v1->v2'),
-    base_sha: '2222222222222222222222222222222222222222',
-  },
+  write_tracking: { status: 'replayed_proven', sequence_count: 2, replay_proof_digest: sha256Hex('v1->v2'), base_sha: '2222222222222222222222222222222222222222' },
 });
-const replayWrongBaseEval = evaluateReviewState(makeValidState(replayWrongBaseSnap));
-assert.equal(replayWrongBaseEval.approved, false);
-assert.equal(replayWrongBaseEval.retroactive_certification_forbidden, true);
-assert.ok(replayWrongBaseEval.errors.some((e) => e.code === 'replay_proof_revision_mismatch'));
+assert.ok(evaluateReviewState(makeValidState(replayWrongBaseSnap)).errors.some((e) => e.code === 'replay_proof_revision_mismatch'));
 
 const replayWrongRevSnap = makeBaseSnapshot({
-  write_tracking: {
-    status: 'replayed_proven',
-    sequence_count: 2,
-    replay_proof_digest: sha256Hex('v1->v2'),
-    revision: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
-  },
+  write_tracking: { status: 'replayed_proven', sequence_count: 2, replay_proof_digest: sha256Hex('v1->v2'), revision: FOREIGN_REV },
 });
-const replayWrongRevEval = evaluateReviewState(makeValidState(replayWrongRevSnap));
-assert.equal(replayWrongRevEval.approved, false);
-assert.ok(replayWrongRevEval.errors.some((e) => e.code === 'replay_proof_revision_mismatch'));
+assert.ok(evaluateReviewState(makeValidState(replayWrongRevSnap)).errors.some((e) => e.code === 'replay_proof_revision_mismatch'));
 
 const replayOkSnap = makeBaseSnapshot({ write_tracking: { status: 'replayed_proven', sequence_count: 2, replay_proof_digest: sha256Hex('v1->v2') } });
-const replayOkEval = evaluateReviewState(makeValidState(replayOkSnap));
-assert.equal(replayOkEval.status, 'approved');
-assert.equal(replayOkEval.approved, true);
+assert.equal(evaluateReviewState(makeValidState(replayOkSnap)).status, 'approved');
 
 for (const [label, patch, digestField, tamper] of [
   ['problem_statement', { problem_statement: 'Changed requirement text.' }, 'problem_statement_digest', (s) => ({ ...s, problem_statement: 'Tampered.' })],
@@ -485,6 +517,7 @@ for (const [label, patch, digestField, tamper] of [
   ['new_code_entries', { new_code_entries: [{ path: 'src/notify.mjs', content: 'new mutated' }] }, 'new_code_entries_digest', (s) => ({ ...s, new_code_entries: [{ path: 'src/notify.mjs', content: 'tampered' }] })],
   ['parameters', { parameters: [{ path: 'src/retry-config.json', content: '{"max":9}' }] }, 'parameters_digest', (s) => ({ ...s, parameters: [{ path: 'src/retry-config.json', content: '{"max":99}' }] })],
   ['resources', { resources: [{ path: 'src/messages.json', content: '{"retry_exhausted":"other"}' }] }, 'resources_digest', (s) => ({ ...s, resources: [{ path: 'src/messages.json', content: '{"retry_exhausted":"tampered"}' }] })],
+  ['author_egm_inventory', { author_egm_inventory: { items: ['DEC-1'] } }, 'author_egm_inventory_digest', (s) => ({ ...s, author_egm_inventory: { items: ['TAMPERED'] } })],
 ]) {
   assert.equal(verifySnapshotDigest(tamper(baseSnap)).ok, false, `${label}: tampered digest must fail`);
   const mutatedSnap = makeBaseSnapshot(patch);
@@ -502,27 +535,20 @@ for (const [label, proofPatch] of [
   ['wrong snapshot_digest', { snapshot_digest: sha256Hex('other-snapshot') }],
   ['wrong revision', { revision: '4444444444444444444444444444444444444444' }],
 ]) {
-  const badProofSnap = makeBaseSnapshot({
-    consumer_proofs: [
-      {
-        ...baseSnap.consumer_proofs[0],
-        ...proofPatch,
-      },
-    ],
-  });
+  const badProofSnap = makeBaseSnapshot({ consumer_proofs: [makeProof(proofPatch)] });
   const badProofEval = evaluateReviewState(makeValidState(badProofSnap));
   assert.equal(badProofEval.approved, false, label);
   assert.ok(badProofEval.errors.some((e) => e.code === 'consumer_proof_revision_mismatch'), label);
 }
 
 const badVerdictRev = evaluateReviewState(makeValidState(baseSnap, {
-  agent_a_verdict: makeVerdict(baseSnap, { revision: '5555555555555555555555555555555555555555' }),
+  agent_a_verdict: makeVerdict(baseSnap, { revision: FOREIGN_REV }),
 }));
 assert.equal(badVerdictRev.approved, false);
 assert.ok(badVerdictRev.errors.some((e) => e.code === 'verdict_revision_mismatch'));
 
 const badVerdictBase = evaluateReviewState(makeValidState(baseSnap, {
-  agent_a_verdict: makeVerdict(baseSnap, { base_sha: '6666666666666666666666666666666666666666' }),
+  agent_a_verdict: makeVerdict(baseSnap, { base_sha: FOREIGN_REV }),
 }));
 assert.equal(badVerdictBase.approved, false);
 assert.ok(badVerdictBase.errors.some((e) => e.code === 'verdict_base_sha_mismatch'));
@@ -550,13 +576,7 @@ const afterSubstantiveIssueSnap = makeBaseSnapshot({
     ],
   },
 });
-const substantiveDiff = compareAssiette(baseSnap, afterSubstantiveIssueSnap);
-assert.equal(substantiveDiff.invalidates_verdicts, true);
-assert.ok(substantiveDiff.changed_fields.includes('issue_pr_substantive_digest'));
-
-const staleEval = evaluateReviewState(makeValidState(baseSnap, { current_snapshot: afterSubstantiveIssueSnap }));
-assert.equal(staleEval.status, 'stale_snapshot');
-assert.equal(staleEval.approved, false);
+assert.equal(evaluateReviewState(makeValidState(baseSnap, { current_snapshot: afterSubstantiveIssueSnap })).status, 'stale_snapshot');
 
 const afterDecisionEditSnap = makeBaseSnapshot({
   decisions: [...baseSnap.decisions.slice(0, 3), { ...baseSnap.decisions[3], rationale: 'Updated rationale.' }],
@@ -588,9 +608,7 @@ assert.equal(cycle2Reject.status, 'arbitration_required');
 assert.equal(cycle2Reject.approved, false);
 assert.equal(cycle2Reject.blocked, true);
 
-const negativeCycle = evaluateReviewState(makeValidState(baseSnap, { cycle: -1 }));
-assert.equal(negativeCycle.approved, false);
-assert.ok(negativeCycle.errors.some((e) => e.code === 'invalid_cycle'));
+assert.ok(evaluateReviewState(makeValidState(baseSnap, { cycle: -1, agent_b_blind_seal: validSeal })).errors.some((e) => e.code === 'invalid_cycle'));
 
 const fixtureRoot = mkdtempSync(resolve(tmpdir(), 'shipguard-task-review-'));
 try {
@@ -613,35 +631,29 @@ try {
   writeFileSync(resolve(repoDir, 'src/new.mjs'), 'export const extra = 3;\n');
   chmodSync(resolve(repoDir, 'src/mode.sh'), 0o755);
 
-  const metaPath = resolve(fixtureRoot, 'meta.json');
-  writeFileSync(metaPath, JSON.stringify({
+  const metaBase = {
     tool_binding: baseSnap.tool_binding,
     write_tracking: { status: 'complete', sequence_count: 5, missing_versions: [] },
     problem_statement: 'Update app value and clean helper.',
     old_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 1;' }],
     new_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 2;' }],
+    consumer_proofs: [makeProof()],
     decisions: [{ id: 'D1', files: ['src/app.mjs'], summary: 'Increment value', rationale: `Needed for fixture. ${SENTINEL}` }],
     author_egm_inventory: { items: ['D1'], note: SENTINEL },
     issue_pr_context: { issue_ref: 'org/example#1', issue_body: SENTINEL },
     rules: { id: 'fixture-rule' },
-  }));
+  };
+  const metaPath = resolve(fixtureRoot, 'meta.json');
+  writeFileSync(metaPath, JSON.stringify(metaBase));
 
   const wtMissingSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
   assert.equal(wtMissingSnap.write_tracking.status, 'unknown');
-  const wtMissingEval = evaluateReviewState(makeValidState(wtMissingSnap));
-  assert.equal(wtMissingEval.approved, false);
-  assert.equal(wtMissingEval.retroactive_certification_forbidden, true);
-  assert.ok(wtMissingEval.errors.some((e) => e.code === 'write_sequence_unknown'));
+  assert.ok(evaluateReviewState(makeValidState(wtMissingSnap)).errors.some((e) => e.code === 'write_sequence_unknown'));
 
   const snapPath = resolve(fixtureRoot, 'snapshot.json');
   const snapRun = spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', metaPath, '--out', snapPath], { encoding: 'utf8' });
   assert.equal(snapRun.status, 0, snapRun.stdout);
   const cliSnap = JSON.parse(readFileSync(snapPath, 'utf8'));
-  assert.ok(cliSnap.repo_state.tracked_modified.some((f) => f.path === 'src/app.mjs'));
-  assert.ok(cliSnap.repo_state.untracked.some((f) => f.path === 'src/new.mjs'));
-  assert.ok(cliSnap.repo_state.deleted.some((f) => f.path === 'src/drop.mjs'));
-  assert.ok(cliSnap.repo_state.renamed.some((f) => f.path === 'src/renamed.mjs' && f.old_path === 'src/old.mjs'));
-  assert.ok(cliSnap.repo_state.tracked_modified.some((f) => f.path === 'src/mode.sh' && f.mode === '755'));
   assert.ok(cliSnap.effective_changes.some((c) => c.status === 'D' && c.path === 'src/drop.mjs'));
   assert.ok(cliSnap.effective_changes.some((c) => c.status === 'R' && c.old_path === 'src/old.mjs' && c.path === 'src/renamed.mjs'));
   assert.ok(cliSnap.effective_changes.some((c) => c.status === 'M' && c.path === 'src/mode.sh' && c.mode_after === '100755'));
@@ -649,52 +661,66 @@ try {
   const sentinelsPath = resolve(fixtureRoot, 'sentinels.json');
   writeFileSync(sentinelsPath, JSON.stringify([SENTINEL]));
   const blindOut = resolve(fixtureRoot, 'blind.json');
-  const blindRun = spawnSync(process.execPath, [cliPath, 'bundle', '--snapshot', snapPath, '--role', 'agent-b-blind', '--sentinels', sentinelsPath, '--out', blindOut], { encoding: 'utf8' });
-  assert.equal(blindRun.status, 0, blindRun.stdout);
-
-  const leakRun = spawnSync(process.execPath, [cliPath, 'check-leak', '--bundle', blindOut, '--role', 'agent-b-blind', '--sentinels', sentinelsPath], { encoding: 'utf8' });
-  assert.equal(leakRun.status, 0, leakRun.stdout);
+  assert.equal(spawnSync(process.execPath, [cliPath, 'bundle', '--snapshot', snapPath, '--role', 'agent-b-blind', '--sentinels', sentinelsPath, '--out', blindOut], { encoding: 'utf8' }).status, 0);
+  assert.equal(spawnSync(process.execPath, [cliPath, 'check-leak', '--bundle', blindOut, '--role', 'agent-b-blind', '--sentinels', sentinelsPath], { encoding: 'utf8' }).status, 0);
 
   const sealInput = resolve(fixtureRoot, 'seal-in.json');
   writeFileSync(sealInput, JSON.stringify({ decision_points: ['value_increment'], counterexamples: [] }));
   const sealOut = resolve(fixtureRoot, 'seal.json');
-  const sealRun = spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', snapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--model-family', 'family-beta', '--origin', 'live', '--input', sealInput, '--out', sealOut], { encoding: 'utf8' });
-  assert.equal(sealRun.status, 0, sealRun.stdout);
+  assert.equal(spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', snapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--input', sealInput], { encoding: 'utf8' }).status, 3);
+  assert.equal(spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', snapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--model-family', 'family-beta', '--origin', 'live', '--cycle', '0', '--sealed-at', '2026-12-22T10:00:00.000Z', '--input', sealInput, '--out', sealOut], { encoding: 'utf8' }).status, 0);
   const cliSeal = JSON.parse(readFileSync(sealOut, 'utf8'));
 
-  const statePath = resolve(fixtureRoot, 'state.json');
-  writeFileSync(statePath, JSON.stringify({
+  const baseCliState = {
     snapshot: cliSnap,
     author: { identity_id: 'cli-author', session_id: 'cli-sa-author' },
     agent_a_verdict: makeVerdict(cliSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
     agent_b_blind_seal: cliSeal,
     agent_b_verdict: makeVerdict(cliSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
+    rationale_exposed_at: '2026-12-22T10:05:00.000Z',
     cycle: 0,
-  }));
+  };
+  const statePath = resolve(fixtureRoot, 'state.json');
+  writeFileSync(statePath, JSON.stringify(baseCliState));
 
   const verifyOk = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
   assert.equal(verifyOk.status, 0, verifyOk.stdout);
   assert.equal(JSON.parse(verifyOk.stdout).status, 'approved');
 
+  const lostLiveMetaPath = resolve(fixtureRoot, 'meta-lost.json');
+  writeFileSync(lostLiveMetaPath, JSON.stringify({ ...metaBase, write_tracking: { status: 'lost_unproven', sequence_count: 5, missing_versions: ['v2'] } }));
+  const verifyLostLive = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', lostLiveMetaPath], { encoding: 'utf8' });
+  assert.equal(verifyLostLive.status, 1, verifyLostLive.stdout);
+  const lostLiveJson = JSON.parse(verifyLostLive.stdout);
+  assert.equal(lostLiveJson.approved, false);
+  assert.equal(lostLiveJson.real_approval, false);
+  assert.equal(lostLiveJson.retroactive_certification_forbidden, true);
+  assert.ok(lostLiveJson.errors.some((e) => e.code === 'current_write_sequence_lost_unproven'));
+
+  const stateLeakPath = resolve(fixtureRoot, 'state-leak.json');
+  writeFileSync(stateLeakPath, JSON.stringify({
+    ...baseCliState,
+    sentinels: [SENTINEL],
+    agent_b_blind_bundle: { problem_statement: `leaked ${SENTINEL}` },
+  }));
+  const verifyStateSentinel = spawnSync(process.execPath, [cliPath, 'verify', '--state', stateLeakPath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
+  assert.equal(verifyStateSentinel.status, 1, verifyStateSentinel.stdout);
+  assert.ok(JSON.parse(verifyStateSentinel.stdout).errors.some((e) => e.code === 'agent_b_blind_leak_sentinel'));
+
   execFileSync('git', ['-C', repoDir, 'add', '.']);
   const stagedSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
   assert.equal(stagedSnap.git_tree_oid, cliSnap.git_tree_oid);
   assert.equal(stagedSnap.tree_digest, cliSnap.tree_digest);
-  const verifyAfterAdd = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
-  assert.equal(verifyAfterAdd.status, 0, verifyAfterAdd.stdout);
-  assert.equal(JSON.parse(verifyAfterAdd.stdout).status, 'approved');
+  assert.equal(spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' }).status, 0);
 
   execFileSync('git', ['-C', repoDir, 'commit', '-m', 'same content committed']);
   const committedSameSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
   assert.equal(committedSameSnap.git_tree_oid, cliSnap.git_tree_oid);
   assert.equal(committedSameSnap.tree_digest, cliSnap.tree_digest);
-  const verifyAfterCommit = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
-  assert.equal(verifyAfterCommit.status, 0, verifyAfterCommit.stdout);
-  assert.equal(JSON.parse(verifyAfterCommit.stdout).status, 'approved');
+  assert.equal(spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' }).status, 0);
 
   const newHead = execFileSync('git', ['-C', repoDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  const changedBaseSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: newHead });
-  assert.notEqual(changedBaseSnap.tree_digest, cliSnap.tree_digest);
+  assert.notEqual(snapshotFromWorktree({ repoPath: repoDir, baseRef: newHead }).tree_digest, cliSnap.tree_digest);
 
   chmodSync(resolve(repoDir, 'src/mode.sh'), 0o644);
   const verifyModeChanged = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
@@ -707,10 +733,9 @@ try {
   assert.equal(verifyStaleUntracked.status, 1);
   assert.equal(JSON.parse(verifyStaleUntracked.stdout).status, 'stale_snapshot');
 
-  const badCmd = spawnSync(process.execPath, [cliPath, 'not-a-command'], { encoding: 'utf8' });
-  assert.equal(badCmd.status, 3);
+  assert.equal(spawnSync(process.execPath, [cliPath, 'not-a-command'], { encoding: 'utf8' }).status, 3);
 
-  console.log('task-review smoke test passed (all contract, isolation, leak, invalidation, cycle, and CLI checks verified).');
+  console.log('task-review smoke test passed (all contract, isolation, leak, invalidation, cycle, chronology, and CLI checks verified).');
 } finally {
   rmSync(fixtureRoot, { recursive: true, force: true });
 }

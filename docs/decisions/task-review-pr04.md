@@ -56,7 +56,16 @@ Starting from `origin/main` at `c198d4bf`, issue `#289` requests two task-specif
 - **Revision-bound proofs:** Replay proofs (`write_tracking`), consumer proofs (`consumer_proofs`), verdicts, and seals carrying `base_sha`, `tree_digest`, `git_tree_oid`, `snapshot_digest`, or `revision` from another revision are rejected.
 - **`cycle` semantics:** `cycle` counts corrections performed (`0` initial, `1` after first correction, `2` after second correction). The third refusal (`cycle >= 2`, default `max_cycles: 2`) escalates to `arbitration_required` while keeping the block active.
 
-### 7. Limits and remaining checks
+### 7. Hardening from independent review B
+
+- **Current write-tracking checked independently of content:** `evaluateReviewState` validates `current_snapshot.write_tracking` even when `assiette` is unchanged; `cli.mjs verify` preserves explicit `write_tracking` values in `--live-meta` (including `null` or `lost_unproven`). `complete` and `replayed_proven` reject non-empty `missing_versions` and non-positive `sequence_count`.
+- **Substantive seal, explicit origin, chronology, cycle, and revision binding:** `sealAnalysis` and `verifySeal` reject empty `{}` content, require non-empty `decision_points` for Agent B blind analysis, require explicit `verdict_origin` (never defaulting to `live`), validate strict ISO-8601 `sealed_at` and `rationale_exposed_at` with `sealed_at <= rationale_exposed_at`, bind `base_sha`, `git_tree_oid`, `revision`, and `cycle`, and block `trial` seals from opening `agent-b-reconcile` unless `allow_trial: true`.
+- **Merged sentinel policy and pre-delivery specialist gating:** `cli.mjs verify` merges `state.sentinels` with `--sentinels` instead of overriding the state policy with an empty list. Both `agent-a` and `agent-b-reconcile` run `verifySpecialistOutput` and block `trial` specialists inside `live` reviews before bundle emission.
+- **Evidence sufficiency and `author_egm_inventory` binding:** `evaluateReviewState` requires a valid SHA-256 `rule_sha256`, non-empty `analyzer_versions`, code/file evidence, and non-empty `consumer_proofs`. `author_egm_inventory_digest` is included in `assiette` so edits invalidate prior verdicts (`stale_snapshot`).
+- **Structured machine diagnostics:** Error and warning records use structured `{ code, field }` entries with zero prose sentences inside the `.mjs` source.
+- **Non-override test accuracy:** The deterministic omitted-5th-decision fixture verifies only that four approving specialists cannot override an injected Agent B rejection; automated model detection of omitted decisions remains unmeasured.
+
+### 8. Limits and remaining checks
 
 - `plugins/shipguard/task-review/` validates the deterministic contract and inputs supplied by a caller/orchestrator; it does not by itself launch isolated model sessions or enforce OS-level filesystem sandboxing across external agents.
 - Real multi-model pilot measurements (latency, cost, detection rate, false alarms) for the four optional specialists remain unmeasured and are documented as a separate evaluation step.

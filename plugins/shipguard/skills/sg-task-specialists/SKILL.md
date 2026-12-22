@@ -12,7 +12,7 @@ Provide four optional, fast, non-voting advisory specialists operating in fresh 
 - **Zero voting power.** Specialist outputs are strictly advisory (`voting: false`). Even four approving specialist reports never replace or satisfy Agent A or Agent B approval.
 - **Fresh context only.** Run each specialist in a clean session separated from the author's conversation history. If fresh context is unavailable, report the missing coverage explicitly rather than claiming independence.
 - **Launcher-enforced blinding.** Use `plugins/shipguard/task-review/cli.mjs bundle` to construct each specialist's exact allowed inputs and `check-leak` to verify absence of sentinel leaks or forbidden keys. Instructions alone do not guarantee isolation.
-- **Seal before delivery.** Seal every specialist report with `plugins/shipguard/task-review/cli.mjs seal`. Deliver sealed reports to Agent A and Agent B only after their respective initial analyses are sealed.
+- **Seal before delivery.** Seal every specialist report with `plugins/shipguard/task-review/cli.mjs seal --origin=<live|trial> --cycle=<n>`. Deliver sealed reports to Agent A and Agent B only after their respective initial analyses are sealed. Every report is checked for leaks and forbidden keys (including `specialist-3`) before delivery, and `trial` specialists are blocked from entering `live` reviews.
 - **Trial separation.** Pilot and evaluation runs must set `verdict_origin: "trial"` and never feed real approvals.
 
 ## The four specialists

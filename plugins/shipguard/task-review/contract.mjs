@@ -26,6 +26,14 @@ export const VALID_VERDICT_DECISIONS = new Set([
   'unavailable',
 ]);
 
+export const VALID_VERDICT_ORIGINS = new Set([
+  'live',
+  'trial',
+  'pilot',
+  'fixture',
+  'simulation',
+]);
+
 export const VALID_WRITE_TRACKING_STATUSES = new Set([
   'complete',
   'replayed_proven',
@@ -87,6 +95,7 @@ export const FORBIDDEN_SPECIALIST_3_KEYS = new Set([
 
 const ISSUE_PR_URL_PATTERN = new RegExp('(?:(?:github\\.com|gitlab\\.com|bitbucket\\.org)\\/[^\\s"<>]+)?\\/(?:issues|pull|merge_requests|pull-requests)\\/\\d+', 'i');
 const GENERIC_PR_ISSUE_REF_PATTERN = new RegExp('(?:^|[\\s(\\[])(?:(?:PR|MR|issue)\\s*#\\d+|[a-z0-9_.-]+\\/[a-z0-9_.-]+#\\d+)(?:[\\s.,;:!?\\])]|$)', 'i');
+const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export function canonicalize(value) {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') {
@@ -143,11 +152,68 @@ function isHexSha256(value) {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 }
 
+function isValidIsoTimestamp(value) {
+  if (typeof value !== 'string' || !ISO_TIMESTAMP_PATTERN.test(value)) {
+    return false;
+  }
+  return Number.isFinite(Date.parse(value));
+}
+
+function isNonEmptySubstantiveObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const keys = Object.keys(value);
+  if (keys.length === 0) {
+    return false;
+  }
+  for (const key of keys) {
+    const entry = value[key];
+    if (typeof entry === 'string' && entry.trim().length > 0) return true;
+    if (Array.isArray(entry) && entry.length > 0) return true;
+    if (entry && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(entry).length > 0) return true;
+    if (typeof entry === 'number' || typeof entry === 'boolean') return true;
+  }
+  return false;
+}
+
+function hasValidSealContent(role, phase, content) {
+  if (!isNonEmptySubstantiveObject(content)) {
+    return false;
+  }
+  if (role === 'agent-b' && phase === 'blind_counter_analysis') {
+    return Array.isArray(content.decision_points)
+      && content.decision_points.length > 0
+      && content.decision_points.every((item) => (
+        (typeof item === 'string' && item.trim().length > 0)
+        || (item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).length > 0)
+      ));
+  }
+  return true;
+}
+
+function allowedSnapshotRevisions(snapshot) {
+  return new Set([
+    snapshot?.snapshot_digest,
+    snapshot?.tree_digest,
+    snapshot?.git_tree_oid,
+    snapshot?.base_sha,
+  ].filter(Boolean));
+}
+
 function sortByPath(items) {
   return [...items].sort((a, b) => {
     const pa = String(a?.path ?? a?.old_path ?? '');
     const pb = String(b?.path ?? b?.old_path ?? '');
     return pa < pb ? -1 : pa > pb ? 1 : 0;
+  });
+}
+
+function sortEffectiveChanges(items) {
+  return [...items].sort((a, b) => {
+    const ka = `${a?.status ?? ''}:${a?.old_path ?? ''}:${a?.path ?? ''}`;
+    const kb = `${b?.status ?? ''}:${b?.old_path ?? ''}:${b?.path ?? ''}`;
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
   });
 }
 
@@ -205,14 +271,33 @@ function normalizeToolBinding(binding) {
     tool_name: normalizeString(src.tool_name) || TOOL_NAME,
     tool_version: normalizeString(src.tool_version) || DEFAULT_TOOL_VERSION,
     rule_sha256: normalizeString(src.rule_sha256),
-    analyzer_versions: src.analyzer_versions && typeof src.analyzer_versions === 'object'
+    analyzer_versions: src.analyzer_versions && typeof src.analyzer_versions === 'object' && !Array.isArray(src.analyzer_versions)
       ? canonicalize(src.analyzer_versions)
       : {},
   };
 }
 
+function validateToolBinding(binding) {
+  const errors = [];
+  const norm = normalizeToolBinding(binding);
+  if (!isHexSha256(norm.rule_sha256)) {
+    errors.push({ code: 'missing_or_invalid_rule_sha256', field: 'tool_binding.rule_sha256' });
+  }
+  const entries = Object.entries(norm.analyzer_versions ?? {});
+  if (entries.length === 0) {
+    errors.push({ code: 'missing_analyzer_versions', field: 'tool_binding.analyzer_versions' });
+  } else {
+    for (const [key, version] of entries) {
+      if (!normalizeString(key) || typeof version !== 'string' || !version.trim()) {
+        errors.push({ code: 'invalid_analyzer_version', field: `tool_binding.analyzer_versions.${key}` });
+      }
+    }
+  }
+  return { ok: errors.length === 0, errors };
+}
+
 function normalizeWriteTracking(writeTracking) {
-  if (!writeTracking || typeof writeTracking !== 'object') {
+  if (!writeTracking || typeof writeTracking !== 'object' || Array.isArray(writeTracking)) {
     return {
       status: 'unknown',
       sequence_count: 0,
@@ -239,12 +324,78 @@ function normalizeWriteTracking(writeTracking) {
   };
 }
 
-function sortEffectiveChanges(items) {
-  return [...items].sort((a, b) => {
-    const ka = `${a?.status ?? ''}:${a?.old_path ?? ''}:${a?.path ?? ''}`;
-    const kb = `${b?.status ?? ''}:${b?.old_path ?? ''}:${b?.path ?? ''}`;
-    return ka < kb ? -1 : ka > kb ? 1 : 0;
-  });
+function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
+  const errors = [];
+  let retroactiveForbidden = false;
+  const wt = normalizeWriteTracking(rawWriteTracking);
+  const tag = (code) => (prefix ? `${prefix}${code}` : code);
+  const field = prefix ? 'current_snapshot.write_tracking' : 'snapshot.write_tracking';
+
+  if (wt.status === 'lost_unproven' || wt.status === 'unknown') {
+    retroactiveForbidden = true;
+    errors.push({
+      code: tag(wt.status === 'lost_unproven' ? 'write_sequence_lost_unproven' : 'write_sequence_unknown'),
+      field,
+    });
+  }
+
+  if (wt.missing_versions.length > 0) {
+    retroactiveForbidden = true;
+    errors.push({
+      code: tag('write_sequence_missing_versions'),
+      field: `${field}.missing_versions`,
+    });
+  }
+
+  if (wt.status === 'complete' || wt.status === 'replayed_proven') {
+    if (!Number.isInteger(wt.sequence_count) || wt.sequence_count < 1) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('invalid_write_sequence_count'),
+        field: `${field}.sequence_count`,
+      });
+    }
+  }
+
+  if (wt.status === 'replayed_proven') {
+    if (!isHexSha256(wt.replay_proof_digest)) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('missing_replay_proof'),
+        field: `${field}.replay_proof_digest`,
+      });
+    }
+    if (wt.base_sha && wt.base_sha !== snapshot.base_sha) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('replay_proof_revision_mismatch'),
+        field: `${field}.base_sha`,
+      });
+    }
+    if (wt.tree_digest && wt.tree_digest !== snapshot.tree_digest) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('replay_proof_tree_mismatch'),
+        field: `${field}.tree_digest`,
+      });
+    }
+    if (wt.snapshot_digest && wt.snapshot_digest !== snapshot.snapshot_digest) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('replay_proof_snapshot_mismatch'),
+        field: `${field}.snapshot_digest`,
+      });
+    }
+    if (wt.revision && !allowedSnapshotRevisions(snapshot).has(wt.revision)) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('replay_proof_revision_mismatch'),
+        field: `${field}.revision`,
+      });
+    }
+  }
+
+  return { ok: errors.length === 0, errors, retroactiveForbidden };
 }
 
 function computeTreePayload(snapshotLike) {
@@ -280,6 +431,7 @@ export function createSnapshot(input) {
   const effectiveChanges = sortEffectiveChanges(Array.isArray(input.effective_changes) ? input.effective_changes : []);
   const files = sortByPath(Array.isArray(input.files) ? input.files : []);
   const decisions = Array.isArray(input.decisions) ? input.decisions : [];
+  const authorEgmInventory = input.author_egm_inventory ?? null;
   const rules = input.rules && typeof input.rules === 'object' ? input.rules : {};
   const toolBinding = normalizeToolBinding(input.tool_binding);
   const issuePrSubstantive = extractSubstantiveIssuePr(input.issue_pr_context);
@@ -303,42 +455,25 @@ export function createSnapshot(input) {
     files,
   })));
 
-  const decisionsDigest = sha256Hex(canonicalJson(decisions));
-  const rulesDigest = sha256Hex(canonicalJson({
-    rules,
-    rule_sha256: toolBinding.rule_sha256,
-  }));
-  const issuePrSubstantiveDigest = sha256Hex(canonicalJson(issuePrSubstantive));
-  const dependenciesDigest = sha256Hex(canonicalJson(dependencies));
-  const problemStatementDigest = sha256Hex(canonicalJson(problemStatement));
-  const oldCodeEntriesDigest = sha256Hex(canonicalJson(oldCodeEntries));
-  const newCodeEntriesDigest = sha256Hex(canonicalJson(newCodeEntries));
-  const parametersDigest = sha256Hex(canonicalJson(parameters));
-  const resourcesDigest = sha256Hex(canonicalJson(resources));
-  const contractsDigest = sha256Hex(canonicalJson(contracts));
-  const testsDigest = sha256Hex(canonicalJson(tests));
-  const manifestDigest = sha256Hex(canonicalJson(manifest));
-  const consumerProofsDigest = sha256Hex(canonicalJson(consumerProofs));
-  const toolBindingDigest = sha256Hex(canonicalJson(toolBinding));
-
   const assiette = {
     schema_version: SCHEMA_VERSION,
     base_sha: baseSha,
     tree_digest: treeDigest,
-    decisions_digest: decisionsDigest,
-    rules_digest: rulesDigest,
-    issue_pr_substantive_digest: issuePrSubstantiveDigest,
-    dependencies_digest: dependenciesDigest,
-    problem_statement_digest: problemStatementDigest,
-    old_code_entries_digest: oldCodeEntriesDigest,
-    new_code_entries_digest: newCodeEntriesDigest,
-    parameters_digest: parametersDigest,
-    resources_digest: resourcesDigest,
-    contracts_digest: contractsDigest,
-    tests_digest: testsDigest,
-    manifest_digest: manifestDigest,
-    consumer_proofs_digest: consumerProofsDigest,
-    tool_binding_digest: toolBindingDigest,
+    decisions_digest: sha256Hex(canonicalJson(decisions)),
+    author_egm_inventory_digest: sha256Hex(canonicalJson(authorEgmInventory)),
+    rules_digest: sha256Hex(canonicalJson({ rules, rule_sha256: toolBinding.rule_sha256 })),
+    issue_pr_substantive_digest: sha256Hex(canonicalJson(issuePrSubstantive)),
+    dependencies_digest: sha256Hex(canonicalJson(dependencies)),
+    problem_statement_digest: sha256Hex(canonicalJson(problemStatement)),
+    old_code_entries_digest: sha256Hex(canonicalJson(oldCodeEntries)),
+    new_code_entries_digest: sha256Hex(canonicalJson(newCodeEntries)),
+    parameters_digest: sha256Hex(canonicalJson(parameters)),
+    resources_digest: sha256Hex(canonicalJson(resources)),
+    contracts_digest: sha256Hex(canonicalJson(contracts)),
+    tests_digest: sha256Hex(canonicalJson(tests)),
+    manifest_digest: sha256Hex(canonicalJson(manifest)),
+    consumer_proofs_digest: sha256Hex(canonicalJson(consumerProofs)),
+    tool_binding_digest: sha256Hex(canonicalJson(toolBinding)),
   };
 
   const assietteDigest = sha256Hex(canonicalJson(assiette));
@@ -368,7 +503,7 @@ export function createSnapshot(input) {
     consumer_proofs: consumerProofs,
     rules,
     decisions,
-    author_egm_inventory: input.author_egm_inventory ?? null,
+    author_egm_inventory: authorEgmInventory,
     issue_pr_context: input.issue_pr_context && typeof input.issue_pr_context === 'object'
       ? input.issue_pr_context
       : null,
@@ -378,98 +513,43 @@ export function createSnapshot(input) {
 export function verifySnapshotDigest(snapshot) {
   const errors = [];
   if (!snapshot || typeof snapshot !== 'object') {
-    return { ok: false, errors: [{ code: 'invalid_snapshot', message: 'snapshot must be an object' }] };
+    return { ok: false, errors: [{ code: 'invalid_snapshot', field: 'snapshot' }] };
   }
   if (!snapshot.base_sha || !snapshot.assiette || typeof snapshot.assiette !== 'object') {
-    return { ok: false, errors: [{ code: 'invalid_snapshot_structure', message: 'missing base_sha or assiette' }] };
+    return { ok: false, errors: [{ code: 'invalid_snapshot_structure', field: 'snapshot' }] };
   }
+
+  const checkDigest = (code, field, expected, actual) => {
+    if (actual !== expected) {
+      errors.push({ code, field });
+    }
+  };
 
   const expectedTreeDigest = sha256Hex(canonicalJson(computeTreePayload(snapshot)));
   if (snapshot.tree_digest !== expectedTreeDigest || snapshot.assiette.tree_digest !== expectedTreeDigest) {
-    errors.push({ code: 'tree_digest_mismatch', message: 'tree_digest does not match canonical tree payload' });
-  }
-
-  const expectedDecisionsDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.decisions) ? snapshot.decisions : []));
-  if (snapshot.assiette.decisions_digest !== expectedDecisionsDigest) {
-    errors.push({ code: 'decisions_digest_mismatch', message: 'decisions_digest does not match decisions payload' });
+    errors.push({ code: 'tree_digest_mismatch', field: 'tree_digest' });
   }
 
   const toolBinding = normalizeToolBinding(snapshot.tool_binding);
-  const expectedRulesDigest = sha256Hex(canonicalJson({
-    rules: snapshot.rules && typeof snapshot.rules === 'object' ? snapshot.rules : {},
-    rule_sha256: toolBinding.rule_sha256,
-  }));
-  if (snapshot.assiette.rules_digest !== expectedRulesDigest) {
-    errors.push({ code: 'rules_digest_mismatch', message: 'rules_digest does not match rules payload' });
-  }
-
-  const expectedIssueDigest = sha256Hex(canonicalJson(extractSubstantiveIssuePr(snapshot.issue_pr_context)));
-  if (snapshot.assiette.issue_pr_substantive_digest !== expectedIssueDigest) {
-    errors.push({ code: 'issue_pr_digest_mismatch', message: 'issue_pr_substantive_digest does not match substantive issue/PR content' });
-  }
-
-  const expectedToolBindingDigest = sha256Hex(canonicalJson(toolBinding));
-  if (snapshot.assiette.tool_binding_digest !== expectedToolBindingDigest) {
-    errors.push({ code: 'tool_binding_digest_mismatch', message: 'tool_binding_digest does not match tool_binding' });
-  }
-
-  const expectedDependenciesDigest = sha256Hex(canonicalJson(snapshot.dependencies ?? []));
-  if (snapshot.assiette.dependencies_digest !== expectedDependenciesDigest) {
-    errors.push({ code: 'dependencies_digest_mismatch', message: 'dependencies_digest mismatch' });
-  }
-
-  const expectedProblemDigest = sha256Hex(canonicalJson(typeof snapshot.problem_statement === 'string' ? snapshot.problem_statement : ''));
-  if (snapshot.assiette.problem_statement_digest !== expectedProblemDigest) {
-    errors.push({ code: 'problem_statement_digest_mismatch', message: 'problem_statement_digest mismatch' });
-  }
-
-  const expectedOldCodeDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.old_code_entries) ? snapshot.old_code_entries : []));
-  if (snapshot.assiette.old_code_entries_digest !== expectedOldCodeDigest) {
-    errors.push({ code: 'old_code_entries_digest_mismatch', message: 'old_code_entries_digest mismatch' });
-  }
-
-  const expectedNewCodeDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.new_code_entries) ? snapshot.new_code_entries : []));
-  if (snapshot.assiette.new_code_entries_digest !== expectedNewCodeDigest) {
-    errors.push({ code: 'new_code_entries_digest_mismatch', message: 'new_code_entries_digest mismatch' });
-  }
-
-  const expectedParametersDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.parameters) ? snapshot.parameters : []));
-  if (snapshot.assiette.parameters_digest !== expectedParametersDigest) {
-    errors.push({ code: 'parameters_digest_mismatch', message: 'parameters_digest mismatch' });
-  }
-
-  const expectedResourcesDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.resources) ? snapshot.resources : []));
-  if (snapshot.assiette.resources_digest !== expectedResourcesDigest) {
-    errors.push({ code: 'resources_digest_mismatch', message: 'resources_digest mismatch' });
-  }
-
-  const expectedContractsDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.contracts) ? snapshot.contracts : []));
-  if (snapshot.assiette.contracts_digest !== expectedContractsDigest) {
-    errors.push({ code: 'contracts_digest_mismatch', message: 'contracts_digest mismatch' });
-  }
-
-  const expectedTestsDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.tests) ? snapshot.tests : []));
-  if (snapshot.assiette.tests_digest !== expectedTestsDigest) {
-    errors.push({ code: 'tests_digest_mismatch', message: 'tests_digest mismatch' });
-  }
-
-  const expectedManifestDigest = sha256Hex(canonicalJson(
-    snapshot.manifest && typeof snapshot.manifest === 'object' ? snapshot.manifest : {},
-  ));
-  if (snapshot.assiette.manifest_digest !== expectedManifestDigest) {
-    errors.push({ code: 'manifest_digest_mismatch', message: 'manifest_digest mismatch' });
-  }
-
-  const expectedConsumerDigest = sha256Hex(canonicalJson(
-    Array.isArray(snapshot.consumer_proofs) ? snapshot.consumer_proofs : [],
-  ));
-  if (snapshot.assiette.consumer_proofs_digest !== expectedConsumerDigest) {
-    errors.push({ code: 'consumer_proofs_digest_mismatch', message: 'consumer_proofs_digest mismatch' });
-  }
+  checkDigest('decisions_digest_mismatch', 'assiette.decisions_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.decisions) ? snapshot.decisions : [])), snapshot.assiette.decisions_digest);
+  checkDigest('author_egm_inventory_digest_mismatch', 'assiette.author_egm_inventory_digest', sha256Hex(canonicalJson(snapshot.author_egm_inventory ?? null)), snapshot.assiette.author_egm_inventory_digest);
+  checkDigest('rules_digest_mismatch', 'assiette.rules_digest', sha256Hex(canonicalJson({ rules: snapshot.rules && typeof snapshot.rules === 'object' ? snapshot.rules : {}, rule_sha256: toolBinding.rule_sha256 })), snapshot.assiette.rules_digest);
+  checkDigest('issue_pr_digest_mismatch', 'assiette.issue_pr_substantive_digest', sha256Hex(canonicalJson(extractSubstantiveIssuePr(snapshot.issue_pr_context))), snapshot.assiette.issue_pr_substantive_digest);
+  checkDigest('tool_binding_digest_mismatch', 'assiette.tool_binding_digest', sha256Hex(canonicalJson(toolBinding)), snapshot.assiette.tool_binding_digest);
+  checkDigest('dependencies_digest_mismatch', 'assiette.dependencies_digest', sha256Hex(canonicalJson(snapshot.dependencies ?? [])), snapshot.assiette.dependencies_digest);
+  checkDigest('problem_statement_digest_mismatch', 'assiette.problem_statement_digest', sha256Hex(canonicalJson(typeof snapshot.problem_statement === 'string' ? snapshot.problem_statement : '')), snapshot.assiette.problem_statement_digest);
+  checkDigest('old_code_entries_digest_mismatch', 'assiette.old_code_entries_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.old_code_entries) ? snapshot.old_code_entries : [])), snapshot.assiette.old_code_entries_digest);
+  checkDigest('new_code_entries_digest_mismatch', 'assiette.new_code_entries_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.new_code_entries) ? snapshot.new_code_entries : [])), snapshot.assiette.new_code_entries_digest);
+  checkDigest('parameters_digest_mismatch', 'assiette.parameters_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.parameters) ? snapshot.parameters : [])), snapshot.assiette.parameters_digest);
+  checkDigest('resources_digest_mismatch', 'assiette.resources_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.resources) ? snapshot.resources : [])), snapshot.assiette.resources_digest);
+  checkDigest('contracts_digest_mismatch', 'assiette.contracts_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.contracts) ? snapshot.contracts : [])), snapshot.assiette.contracts_digest);
+  checkDigest('tests_digest_mismatch', 'assiette.tests_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.tests) ? snapshot.tests : [])), snapshot.assiette.tests_digest);
+  checkDigest('manifest_digest_mismatch', 'assiette.manifest_digest', sha256Hex(canonicalJson(snapshot.manifest && typeof snapshot.manifest === 'object' ? snapshot.manifest : {})), snapshot.assiette.manifest_digest);
+  checkDigest('consumer_proofs_digest_mismatch', 'assiette.consumer_proofs_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.consumer_proofs) ? snapshot.consumer_proofs : [])), snapshot.assiette.consumer_proofs_digest);
 
   const expectedAssietteDigest = sha256Hex(canonicalJson(snapshot.assiette));
   if (snapshot.assiette_digest !== expectedAssietteDigest || snapshot.snapshot_digest !== expectedAssietteDigest) {
-    errors.push({ code: 'assiette_digest_mismatch', message: 'assiette_digest does not match recomputed assiette' });
+    errors.push({ code: 'assiette_digest_mismatch', field: 'assiette_digest' });
   }
 
   return { ok: errors.length === 0, errors };
@@ -482,6 +562,7 @@ export function compareAssiette(beforeSnapshot, afterSnapshot) {
     'base_sha',
     'tree_digest',
     'decisions_digest',
+    'author_egm_inventory_digest',
     'rules_digest',
     'issue_pr_substantive_digest',
     'dependencies_digest',
@@ -519,17 +600,17 @@ export function verifyIndependence(author, agentA, agentB, options = {}) {
 
   const checkActor = (actor, label) => {
     if (!actor || typeof actor !== 'object') {
-      errors.push({ code: 'missing_actor', message: `${label} identity metadata is required` });
+      errors.push({ code: 'missing_actor', field: label });
       return { identity_id: '', session_id: '', model_family: '' };
     }
     const identityId = normalizeString(actor.identity_id);
     const sessionId = normalizeString(actor.session_id);
     const modelFamily = normalizeString(actor.model_family).toLowerCase();
     if (!identityId) {
-      errors.push({ code: 'missing_identity_id', message: `${label} missing identity_id` });
+      errors.push({ code: 'missing_identity_id', field: `${label}.identity_id` });
     }
     if (!sessionId) {
-      errors.push({ code: 'missing_session_id', message: `${label} missing session_id` });
+      errors.push({ code: 'missing_session_id', field: `${label}.session_id` });
     }
     return { identity_id: identityId, session_id: sessionId, model_family: modelFamily };
   };
@@ -539,23 +620,23 @@ export function verifyIndependence(author, agentA, agentB, options = {}) {
   const normB = checkActor(agentB, 'agent-b');
 
   if (normAuthor.identity_id && normA.identity_id && normAuthor.identity_id === normA.identity_id) {
-    errors.push({ code: 'author_is_agent_a', message: 'agent-a cannot share identity_id with author' });
+    errors.push({ code: 'author_is_agent_a', field: 'agent-a.identity_id' });
   }
   if (normAuthor.identity_id && normB.identity_id && normAuthor.identity_id === normB.identity_id) {
-    errors.push({ code: 'author_is_agent_b', message: 'agent-b cannot share identity_id with author' });
+    errors.push({ code: 'author_is_agent_b', field: 'agent-b.identity_id' });
   }
   if (normA.identity_id && normB.identity_id && normA.identity_id === normB.identity_id) {
-    errors.push({ code: 'shared_reviewer_identity', message: 'agent-a and agent-b cannot share identity_id' });
+    errors.push({ code: 'shared_reviewer_identity', field: 'identity_id' });
   }
 
   if (normAuthor.session_id && normA.session_id && normAuthor.session_id === normA.session_id) {
-    errors.push({ code: 'author_session_reused_by_a', message: 'agent-a cannot share session_id with author' });
+    errors.push({ code: 'author_session_reused_by_a', field: 'agent-a.session_id' });
   }
   if (normAuthor.session_id && normB.session_id && normAuthor.session_id === normB.session_id) {
-    errors.push({ code: 'author_session_reused_by_b', message: 'agent-b cannot share session_id with author' });
+    errors.push({ code: 'author_session_reused_by_b', field: 'agent-b.session_id' });
   }
   if (normA.session_id && normB.session_id && normA.session_id === normB.session_id) {
-    errors.push({ code: 'shared_reviewer_session', message: 'agent-a and agent-b cannot share session_id' });
+    errors.push({ code: 'shared_reviewer_session', field: 'session_id' });
   }
 
   let modelFamilyCheck = 'incomplete';
@@ -565,13 +646,13 @@ export function verifyIndependence(author, agentA, agentB, options = {}) {
     modelFamilyCheck = sameModelFamily ? 'same_family' : 'distinct';
     if (sameModelFamily) {
       if (requireDistinctModelFamilies) {
-        errors.push({ code: 'same_model_family_forbidden', message: 'agent-a and agent-b share the same model_family' });
+        errors.push({ code: 'same_model_family_forbidden', field: 'model_family' });
       } else {
-        warnings.push({ code: 'same_model_family_detected', message: 'agent-a and agent-b share the same model_family' });
+        warnings.push({ code: 'same_model_family_detected', field: 'model_family' });
       }
     }
   } else {
-    warnings.push({ code: 'model_family_incomplete', message: 'model_family missing for one or both reviewers' });
+    warnings.push({ code: 'model_family_incomplete', field: 'model_family' });
   }
 
   return {
@@ -601,16 +682,37 @@ export function sealAnalysis(snapshot, params) {
   if (!identityId || !sessionId) {
     throw new TypeError('seal_requires_identity_and_session');
   }
-  const verdictOrigin = normalizeString(params.verdict_origin) || 'live';
-  const sealedAt = normalizeString(params.sealed_at) || new Date().toISOString();
+  const verdictOrigin = normalizeString(params.verdict_origin);
+  if (!VALID_VERDICT_ORIGINS.has(verdictOrigin)) {
+    throw new TypeError(`invalid_verdict_origin:${verdictOrigin}`);
+  }
+  const rawCycle = params.cycle === undefined ? 0 : params.cycle;
+  if (!Number.isInteger(rawCycle) || rawCycle < 0) {
+    throw new TypeError('invalid_seal_cycle');
+  }
+  const sealedAt = params.sealed_at === undefined ? new Date().toISOString() : normalizeString(params.sealed_at);
+  if (!isValidIsoTimestamp(sealedAt)) {
+    throw new TypeError('invalid_sealed_at');
+  }
+  const revision = normalizeString(params.revision);
+  if (revision && !allowedSnapshotRevisions(snapshot).has(revision)) {
+    throw new TypeError('seal_revision_mismatch');
+  }
+  const content = canonicalize(params.content);
+  if (!hasValidSealContent(role, phase, content)) {
+    throw new TypeError('seal_content_empty_or_incomplete');
+  }
   const modelFamily = normalizeString(params.model_family).toLowerCase();
-  const content = canonicalize(params.content ?? {});
 
   const body = {
     schema_version: SCHEMA_VERSION,
     seal_type: 'task-review-seal',
     snapshot_digest: snapshot.snapshot_digest,
     tree_digest: snapshot.tree_digest,
+    base_sha: snapshot.base_sha,
+    git_tree_oid: snapshot.git_tree_oid ?? '',
+    revision,
+    cycle: rawCycle,
     tool_binding: normalizeToolBinding(snapshot.tool_binding),
     role,
     phase,
@@ -631,13 +733,26 @@ export function sealAnalysis(snapshot, params) {
 export function verifySeal(seal, snapshot, constraints = {}) {
   const errors = [];
   if (!seal || typeof seal !== 'object') {
-    return { ok: false, errors: [{ code: 'missing_seal', message: 'seal object is required' }] };
+    return { ok: false, errors: [{ code: 'missing_seal', field: 'seal' }] };
   }
   if (seal.seal_type !== 'task-review-seal') {
-    errors.push({ code: 'invalid_seal_type', message: 'unexpected seal_type' });
+    errors.push({ code: 'invalid_seal_type', field: 'seal.seal_type' });
   }
   if (!normalizeString(seal.identity_id) || !normalizeString(seal.session_id)) {
-    errors.push({ code: 'seal_missing_identity', message: 'seal missing identity_id or session_id' });
+    errors.push({ code: 'seal_missing_identity', field: 'seal.identity_id' });
+  }
+  const origin = normalizeString(seal.verdict_origin);
+  if (!VALID_VERDICT_ORIGINS.has(origin)) {
+    errors.push({ code: 'missing_or_invalid_verdict_origin', field: 'seal.verdict_origin' });
+  }
+  if (!isValidIsoTimestamp(seal.sealed_at)) {
+    errors.push({ code: 'invalid_sealed_at', field: 'seal.sealed_at' });
+  }
+  if (!Number.isInteger(seal.cycle) || seal.cycle < 0) {
+    errors.push({ code: 'invalid_seal_cycle', field: 'seal.cycle' });
+  }
+  if (!hasValidSealContent(seal.role, seal.phase, seal.content)) {
+    errors.push({ code: 'seal_content_empty_or_incomplete', field: 'seal.content' });
   }
 
   const body = {
@@ -645,6 +760,10 @@ export function verifySeal(seal, snapshot, constraints = {}) {
     seal_type: seal.seal_type,
     snapshot_digest: seal.snapshot_digest,
     tree_digest: seal.tree_digest,
+    base_sha: seal.base_sha,
+    git_tree_oid: seal.git_tree_oid ?? '',
+    revision: normalizeString(seal.revision),
+    cycle: seal.cycle,
     tool_binding: normalizeToolBinding(seal.tool_binding),
     role: seal.role,
     phase: seal.phase,
@@ -653,45 +772,51 @@ export function verifySeal(seal, snapshot, constraints = {}) {
     model_family: seal.model_family,
     verdict_origin: seal.verdict_origin,
     sealed_at: seal.sealed_at,
-    content: canonicalize(seal.content ?? {}),
+    content: canonicalize(seal.content),
   };
 
   const expectedDigest = sha256Hex(canonicalJson(body));
   if (seal.seal_digest !== expectedDigest) {
-    errors.push({ code: 'seal_digest_tampered', message: 'seal_digest does not match sealed content' });
+    errors.push({ code: 'seal_digest_tampered', field: 'seal.seal_digest' });
   }
 
   if (snapshot && typeof snapshot === 'object') {
     if (seal.snapshot_digest !== snapshot.snapshot_digest) {
-      errors.push({ code: 'seal_snapshot_mismatch', message: 'seal belongs to a different snapshot_digest' });
+      errors.push({ code: 'seal_snapshot_mismatch', field: 'seal.snapshot_digest' });
     }
     if (seal.tree_digest !== snapshot.tree_digest) {
-      errors.push({ code: 'seal_tree_mismatch', message: 'seal belongs to a different tree_digest' });
+      errors.push({ code: 'seal_tree_mismatch', field: 'seal.tree_digest' });
     }
-    if (seal.base_sha !== undefined && seal.base_sha !== snapshot.base_sha) {
-      errors.push({ code: 'seal_base_sha_mismatch', message: 'seal belongs to a different base_sha' });
+    if (seal.base_sha !== snapshot.base_sha) {
+      errors.push({ code: 'seal_base_sha_mismatch', field: 'seal.base_sha' });
     }
-    if (seal.git_tree_oid !== undefined && seal.git_tree_oid !== snapshot.git_tree_oid) {
-      errors.push({ code: 'seal_git_tree_oid_mismatch', message: 'seal belongs to a different git_tree_oid' });
+    if ((seal.git_tree_oid ?? '') !== (snapshot.git_tree_oid ?? '')) {
+      errors.push({ code: 'seal_git_tree_oid_mismatch', field: 'seal.git_tree_oid' });
+    }
+    if (body.revision && !allowedSnapshotRevisions(snapshot).has(body.revision)) {
+      errors.push({ code: 'seal_revision_mismatch', field: 'seal.revision' });
     }
     const expectedBinding = canonicalJson(normalizeToolBinding(snapshot.tool_binding));
     const sealBinding = canonicalJson(normalizeToolBinding(seal.tool_binding));
     if (sealBinding !== expectedBinding) {
-      errors.push({ code: 'seal_tool_binding_mismatch', message: 'seal tool_binding differs from snapshot' });
+      errors.push({ code: 'seal_tool_binding_mismatch', field: 'seal.tool_binding' });
     }
   }
 
   if (constraints.expectedRole && seal.role !== constraints.expectedRole) {
-    errors.push({ code: 'seal_role_mismatch', message: `expected role ${constraints.expectedRole}, got ${seal.role}` });
+    errors.push({ code: 'seal_role_mismatch', field: 'seal.role' });
   }
   if (constraints.expectedPhase && seal.phase !== constraints.expectedPhase) {
-    errors.push({ code: 'seal_phase_mismatch', message: `expected phase ${constraints.expectedPhase}, got ${seal.phase}` });
+    errors.push({ code: 'seal_phase_mismatch', field: 'seal.phase' });
   }
   if (constraints.expectedIdentity && seal.identity_id !== constraints.expectedIdentity) {
-    errors.push({ code: 'seal_identity_mismatch', message: 'seal identity_id does not match expected reviewer' });
+    errors.push({ code: 'seal_identity_mismatch', field: 'seal.identity_id' });
   }
   if (constraints.expectedSession && seal.session_id !== constraints.expectedSession) {
-    errors.push({ code: 'seal_session_mismatch', message: 'seal session_id does not match expected session' });
+    errors.push({ code: 'seal_session_mismatch', field: 'seal.session_id' });
+  }
+  if (Number.isInteger(constraints.expectedCycle) && seal.cycle !== constraints.expectedCycle) {
+    errors.push({ code: 'seal_cycle_mismatch', field: 'seal.cycle' });
   }
 
   return { ok: errors.length === 0, errors };
@@ -721,26 +846,14 @@ export function detectLeak(payload, options = {}) {
       const norm = normalizeForLeak(candidate);
       for (const sentinel of sentinels) {
         if (candidate.includes(sentinel.raw) || (sentinel.norm.length > 0 && norm.includes(sentinel.norm))) {
-          leaks.push({
-            kind: 'sentinel',
-            path,
-            detail: `matched sentinel value`,
-          });
+          leaks.push({ kind: 'sentinel', path });
         }
       }
       if (forbidIssuePrLinks) {
         if (ISSUE_PR_URL_PATTERN.test(candidate)) {
-          leaks.push({
-            kind: 'issue_pr_link',
-            path,
-            detail: 'issue or pull request URL exposed before seal',
-          });
+          leaks.push({ kind: 'issue_pr_link', path });
         } else if (GENERIC_PR_ISSUE_REF_PATTERN.test(candidate)) {
-          leaks.push({
-            kind: 'issue_pr_reference',
-            path,
-            detail: 'issue or pull request reference exposed before seal',
-          });
+          leaks.push({ kind: 'issue_pr_reference', path });
         }
       }
     }
@@ -776,11 +889,7 @@ export function detectLeak(payload, options = {}) {
       const nextPath = path ? `${path}.${key}` : key;
       const lowerKey = key.toLowerCase();
       if (forbiddenKeys.has(lowerKey)) {
-        leaks.push({
-          kind: 'forbidden_key',
-          path: nextPath,
-          detail: `forbidden key ${key}`,
-        });
+        leaks.push({ kind: 'forbidden_key', path: nextPath, field: key });
       }
       scanString(key, `${nextPath}<key>`);
       walk(value, nextPath);
@@ -807,7 +916,7 @@ export function verifySpecialistOutput(specialistRole, output, options = {}) {
       role: specialistRole,
       errors: check.leaks.map((leak) => ({
         code: `specialist_3_${leak.kind}`,
-        message: `${leak.path}: ${leak.detail}`,
+        field: leak.path,
       })),
     };
   }
@@ -821,9 +930,39 @@ export function verifySpecialistOutput(specialistRole, output, options = {}) {
     role: specialistRole,
     errors: check.leaks.map((leak) => ({
       code: `${specialistRole}_${leak.kind}`,
-      message: `${leak.path}: ${leak.detail}`,
+      field: leak.path,
     })),
   };
+}
+
+function validateSpecialistsForDelivery(specialists, snapshot, parentOrigin, allowedRoles, sentinels) {
+  const errors = [];
+  const verified = [];
+  for (const sp of specialists) {
+    const spRole = normalizeString(sp?.role);
+    const spCheck = verifySeal(sp, snapshot);
+    if (!spCheck.ok || !allowedRoles.has(spRole)) {
+      errors.push({
+        code: 'invalid_specialist_seal',
+        field: spRole || 'specialist',
+      });
+      continue;
+    }
+    if (parentOrigin === 'live' && sp.verdict_origin !== 'live') {
+      errors.push({
+        code: 'trial_specialist_in_live_review',
+        field: `${spRole}.verdict_origin`,
+      });
+      continue;
+    }
+    const outCheck = verifySpecialistOutput(spRole, sp.content, { sentinels });
+    if (!outCheck.ok) {
+      errors.push(...outCheck.errors);
+      continue;
+    }
+    verified.push(sp);
+  }
+  return { ok: errors.length === 0, errors, verified };
 }
 
 export function buildAgentInputBundle(snapshot, options = {}) {
@@ -833,7 +972,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
   }
   const target = normalizeString(options.target);
   const sentinels = Array.isArray(options.sentinels) ? options.sentinels : [];
-  const errors = [];
+  const allowTrial = Boolean(options.allow_trial);
   let bundle = null;
   let leakOptions = { sentinels, forbiddenKeys: new Set(), forbidIssuePrLinks: false };
 
@@ -860,6 +999,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
     const sealCheck = verifySeal(options.seal, snapshot, {
       expectedRole: 'agent-b',
       expectedPhase: 'blind_counter_analysis',
+      expectedCycle: options.expected_cycle,
     });
     if (!sealCheck.ok) {
       return {
@@ -867,30 +1007,22 @@ export function buildAgentInputBundle(snapshot, options = {}) {
         bundle: null,
         errors: sealCheck.errors.map((err) => ({
           code: `reconcile_blocked_${err.code}`,
-          message: err.message,
+          field: err.field,
         })),
       };
     }
-    const specialists = Array.isArray(options.sealed_specialists) ? options.sealed_specialists : [];
-    const verifiedSpecialists = [];
-    for (const sp of specialists) {
-      const spCheck = verifySeal(sp, snapshot);
-      if (!spCheck.ok || !String(sp?.role ?? '').startsWith('specialist-')) {
-        errors.push({
-          code: 'invalid_specialist_seal',
-          message: `specialist seal rejected for role ${sp?.role ?? 'unknown'}`,
-        });
-      } else {
-        const spOutCheck = verifySpecialistOutput(sp.role, sp.content, { sentinels: [] });
-        if (!spOutCheck.ok && sp.role === 'specialist-3') {
-          errors.push(...spOutCheck.errors);
-        } else {
-          verifiedSpecialists.push(sp);
-        }
-      }
+    if (options.seal.verdict_origin !== 'live' && !allowTrial) {
+      return {
+        ok: false,
+        bundle: null,
+        errors: [{ code: 'reconcile_blocked_trial_seal', field: 'seal.verdict_origin' }],
+      };
     }
-    if (errors.length > 0) {
-      return { ok: false, bundle: null, errors };
+    const specialists = Array.isArray(options.sealed_specialists) ? options.sealed_specialists : [];
+    const allowedB = new Set(['specialist-1', 'specialist-2', 'specialist-3', 'specialist-4']);
+    const spResult = validateSpecialistsForDelivery(specialists, snapshot, options.seal.verdict_origin, allowedB, sentinels);
+    if (!spResult.ok) {
+      return { ok: false, bundle: null, errors: spResult.errors };
     }
     bundle = {
       schema_version: SCHEMA_VERSION,
@@ -905,7 +1037,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       author_egm_inventory: snapshot.author_egm_inventory,
       issue_pr_context: snapshot.issue_pr_context,
       consumer_proofs: snapshot.consumer_proofs,
-      sealed_specialists: verifiedSpecialists,
+      sealed_specialists: spResult.verified,
     };
   } else if (target === 'agent-a') {
     const specialists = Array.isArray(options.sealed_specialists) ? options.sealed_specialists : [];
@@ -913,32 +1045,28 @@ export function buildAgentInputBundle(snapshot, options = {}) {
     if (specialists.length > 0) {
       const sealCheck = verifySeal(options.seal, snapshot, {
         expectedRole: 'agent-a',
+        expectedCycle: options.expected_cycle,
       });
       if (!sealCheck.ok) {
         return {
           ok: false,
           bundle: null,
-          errors: [{
-            code: 'agent_a_specialists_require_seal',
-            message: 'agent-a must seal initial analysis before receiving specialist outputs',
-          }],
+          errors: [{ code: 'agent_a_specialists_require_seal', field: 'seal' }],
         };
       }
-      for (const sp of specialists) {
-        const spCheck = verifySeal(sp, snapshot);
-        const allowed = sp?.role === 'specialist-2' || sp?.role === 'specialist-3' || sp?.role === 'specialist-4';
-        if (!spCheck.ok || !allowed) {
-          errors.push({
-            code: 'invalid_specialist_for_agent_a',
-            message: `specialist ${sp?.role ?? 'unknown'} is not valid for agent-a`,
-          });
-        } else {
-          verifiedSpecialists.push(sp);
-        }
+      if (options.seal.verdict_origin !== 'live' && !allowTrial) {
+        return {
+          ok: false,
+          bundle: null,
+          errors: [{ code: 'agent_a_blocked_trial_seal', field: 'seal.verdict_origin' }],
+        };
       }
-      if (errors.length > 0) {
-        return { ok: false, bundle: null, errors };
+      const allowedA = new Set(['specialist-2', 'specialist-3', 'specialist-4']);
+      const spResult = validateSpecialistsForDelivery(specialists, snapshot, options.seal.verdict_origin, allowedA, sentinels);
+      if (!spResult.ok) {
+        return { ok: false, bundle: null, errors: spResult.errors };
       }
+      verifiedSpecialists = spResult.verified;
     }
     bundle = {
       schema_version: SCHEMA_VERSION,
@@ -978,7 +1106,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       return {
         ok: false,
         bundle: null,
-        errors: [{ code: 'missing_entry_id', message: 'specialist-2 requires exactly one entry_id' }],
+        errors: [{ code: 'missing_entry_id', field: 'entry_id' }],
       };
     }
     const matching = snapshot.decisions.filter((d) => normalizeString(d?.id) === entryId);
@@ -986,7 +1114,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       return {
         ok: false,
         bundle: null,
-        errors: [{ code: 'entry_not_unique_or_missing', message: `expected exactly 1 decision for id ${entryId}, found ${matching.length}` }],
+        errors: [{ code: 'entry_not_unique_or_missing', field: 'entry_id' }],
       };
     }
     const entry = matching[0];
@@ -1037,7 +1165,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
     return {
       ok: false,
       bundle: null,
-      errors: [{ code: 'unknown_bundle_target', message: `unknown bundle target ${target}` }],
+      errors: [{ code: 'unknown_bundle_target', field: 'target' }],
     };
   }
 
@@ -1048,7 +1176,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       bundle: null,
       errors: leakCheck.leaks.map((leak) => ({
         code: `leak_${leak.kind}`,
-        message: `${leak.path}: ${leak.detail}`,
+        field: leak.path,
       })),
     };
   }
@@ -1063,63 +1191,33 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
     const id = normalizeString(proof?.id) || 'unnamed_proof';
     if (snapshot && typeof snapshot === 'object') {
       if (proof?.base_sha !== undefined && normalizeString(proof.base_sha) !== snapshot.base_sha) {
-        errors.push({
-          code: 'consumer_proof_revision_mismatch',
-          message: `${id}: base_sha does not match snapshot base_sha`,
-        });
+        errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.base_sha` });
         continue;
       }
       if (proof?.tree_digest !== undefined && normalizeString(proof.tree_digest) !== snapshot.tree_digest) {
-        errors.push({
-          code: 'consumer_proof_revision_mismatch',
-          message: `${id}: tree_digest does not match snapshot tree_digest`,
-        });
+        errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.tree_digest` });
         continue;
       }
       if (proof?.git_tree_oid !== undefined && normalizeString(proof.git_tree_oid) !== snapshot.git_tree_oid) {
-        errors.push({
-          code: 'consumer_proof_revision_mismatch',
-          message: `${id}: git_tree_oid does not match snapshot git_tree_oid`,
-        });
+        errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.git_tree_oid` });
         continue;
       }
       if (proof?.snapshot_digest !== undefined && normalizeString(proof.snapshot_digest) !== snapshot.snapshot_digest) {
-        errors.push({
-          code: 'consumer_proof_revision_mismatch',
-          message: `${id}: snapshot_digest does not match snapshot snapshot_digest`,
-        });
+        errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.snapshot_digest` });
         continue;
       }
-      if (proof?.revision !== undefined) {
-        const rev = normalizeString(proof.revision);
-        const allowed = new Set([
-          snapshot.snapshot_digest,
-          snapshot.tree_digest,
-          snapshot.git_tree_oid,
-          snapshot.base_sha,
-        ].filter(Boolean));
-        if (!allowed.has(rev)) {
-          errors.push({
-            code: 'consumer_proof_revision_mismatch',
-            message: `${id}: proof revision does not match snapshot`,
-          });
-          continue;
-        }
+      if (proof?.revision !== undefined && !allowedSnapshotRevisions(snapshot).has(normalizeString(proof.revision))) {
+        errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.revision` });
+        continue;
       }
     }
     const classification = normalizeString(proof?.classification).toLowerCase();
     if (classification === 'unknown' || classification === 'mixed_unresolved') {
-      errors.push({
-        code: 'unclassified_text_fragment',
-        message: `${id}: classification ${classification} blocks conformity`,
-      });
+      errors.push({ code: 'unclassified_text_fragment', field: id });
       continue;
     }
     if (proof?.loader_only_dependency === true) {
-      errors.push({
-        code: 'loader_only_dependency',
-        message: `${id}: dependency exists only because of an added loader`,
-      });
+      errors.push({ code: 'loader_only_dependency', field: id });
       continue;
     }
     if (
@@ -1127,18 +1225,12 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
       && proof?.without_text_result?.kind === 'loader_error'
       && proof?.without_loader_result?.status === 'ok'
     ) {
-      errors.push({
-        code: 'loader_only_dependency',
-        message: `${id}: consumer succeeds without both the text and the added loader`,
-      });
+      errors.push({ code: 'loader_only_dependency', field: id });
       continue;
     }
     if (classification === 'operational_resource' || classification === 'pure_explanation') {
       if (!proof?.with_text_result || !proof?.without_text_result) {
-        errors.push({
-          code: 'missing_consumer_comparison',
-          message: `${id}: missing with_text_result or without_text_result comparison`,
-        });
+        errors.push({ code: 'missing_consumer_comparison', field: id });
       }
     }
   }
@@ -1148,51 +1240,46 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
 export function verifyVerdictBinding(verdict, snapshot, expectedRole, expectedCycle) {
   const errors = [];
   if (!verdict || typeof verdict !== 'object') {
-    return { ok: false, errors: [{ code: 'missing_verdict', message: `${expectedRole} verdict is missing` }] };
+    return { ok: false, errors: [{ code: 'missing_verdict', field: expectedRole }] };
   }
   if (verdict.role !== expectedRole) {
-    errors.push({ code: 'verdict_role_mismatch', message: `expected ${expectedRole}, got ${verdict.role}` });
+    errors.push({ code: 'verdict_role_mismatch', field: `${expectedRole}.role` });
   }
   if (!VALID_VERDICT_DECISIONS.has(verdict.decision)) {
-    errors.push({ code: 'invalid_verdict_decision', message: `${expectedRole} invalid decision ${verdict.decision}` });
+    errors.push({ code: 'invalid_verdict_decision', field: `${expectedRole}.decision` });
+  }
+  const origin = normalizeString(verdict.verdict_origin);
+  if (!VALID_VERDICT_ORIGINS.has(origin)) {
+    errors.push({ code: 'missing_or_invalid_verdict_origin', field: `${expectedRole}.verdict_origin` });
   }
   if (verdict.snapshot_digest !== snapshot.snapshot_digest) {
-    errors.push({ code: 'verdict_snapshot_mismatch', message: `${expectedRole} verdict targets a different snapshot` });
+    errors.push({ code: 'verdict_snapshot_mismatch', field: `${expectedRole}.snapshot_digest` });
   }
   if (verdict.tree_digest !== snapshot.tree_digest) {
-    errors.push({ code: 'verdict_tree_mismatch', message: `${expectedRole} verdict targets a different tree` });
+    errors.push({ code: 'verdict_tree_mismatch', field: `${expectedRole}.tree_digest` });
   }
   if (verdict.base_sha !== undefined && verdict.base_sha !== snapshot.base_sha) {
-    errors.push({ code: 'verdict_base_sha_mismatch', message: `${expectedRole} verdict targets a different base_sha` });
+    errors.push({ code: 'verdict_base_sha_mismatch', field: `${expectedRole}.base_sha` });
   }
   if (verdict.git_tree_oid !== undefined && verdict.git_tree_oid !== snapshot.git_tree_oid) {
-    errors.push({ code: 'verdict_git_tree_oid_mismatch', message: `${expectedRole} verdict targets a different git_tree_oid` });
+    errors.push({ code: 'verdict_git_tree_oid_mismatch', field: `${expectedRole}.git_tree_oid` });
   }
-  if (verdict.revision !== undefined) {
-    const rev = normalizeString(verdict.revision);
-    const allowed = new Set([
-      snapshot.snapshot_digest,
-      snapshot.tree_digest,
-      snapshot.git_tree_oid,
-      snapshot.base_sha,
-    ].filter(Boolean));
-    if (!allowed.has(rev)) {
-      errors.push({ code: 'verdict_revision_mismatch', message: `${expectedRole} verdict targets a different revision` });
-    }
+  if (verdict.revision !== undefined && !allowedSnapshotRevisions(snapshot).has(normalizeString(verdict.revision))) {
+    errors.push({ code: 'verdict_revision_mismatch', field: `${expectedRole}.revision` });
   }
   const expectedBinding = canonicalJson(normalizeToolBinding(snapshot.tool_binding));
   const actualBinding = canonicalJson(normalizeToolBinding(verdict.tool_binding));
   if (actualBinding !== expectedBinding) {
-    errors.push({ code: 'verdict_tool_binding_mismatch', message: `${expectedRole} tool/rule/analyzer binding mismatch` });
+    errors.push({ code: 'verdict_tool_binding_mismatch', field: `${expectedRole}.tool_binding` });
   }
   if (verdict.decisions_digest !== undefined && verdict.decisions_digest !== snapshot.assiette.decisions_digest) {
-    errors.push({ code: 'verdict_decisions_digest_mismatch', message: `${expectedRole} decisions_digest mismatch` });
+    errors.push({ code: 'verdict_decisions_digest_mismatch', field: `${expectedRole}.decisions_digest` });
   }
   if (!normalizeString(verdict.rationale)) {
-    errors.push({ code: 'verdict_missing_rationale', message: `${expectedRole} verdict must include a rationale` });
+    errors.push({ code: 'verdict_missing_rationale', field: `${expectedRole}.rationale` });
   }
   if (Number.isInteger(expectedCycle) && verdict.cycle !== undefined && verdict.cycle !== expectedCycle) {
-    errors.push({ code: 'verdict_cycle_mismatch', message: `${expectedRole} verdict cycle mismatch` });
+    errors.push({ code: 'verdict_cycle_mismatch', field: `${expectedRole}.cycle` });
   }
   return { ok: errors.length === 0, errors };
 }
@@ -1216,7 +1303,7 @@ export function evaluateReviewState(state, options = {}) {
       retroactive_certification_forbidden: false,
       cycle,
       max_cycles: maxCycles,
-      errors: [{ code: 'invalid_cycle', message: 'cycle must be a non-negative integer counting corrections performed' }],
+      errors: [{ code: 'invalid_cycle', field: 'cycle' }],
       warnings,
       advisory_specialists: [],
     };
@@ -1239,59 +1326,26 @@ export function evaluateReviewState(state, options = {}) {
     };
   }
 
-  let retroactiveForbidden = false;
-  const wt = normalizeWriteTracking(snapshot.write_tracking);
-  if (wt.status === 'lost_unproven' || wt.status === 'unknown') {
-    retroactiveForbidden = true;
-    errors.push({
-      code: wt.status === 'lost_unproven' ? 'write_sequence_lost_unproven' : 'write_sequence_unknown',
-      message: 'missing or unproven intermediate write version blocks review with no retroactive certification',
-    });
-  } else if (wt.status === 'replayed_proven') {
-    if (!isHexSha256(wt.replay_proof_digest)) {
-      retroactiveForbidden = true;
-      errors.push({
-        code: 'missing_replay_proof',
-        message: 'replayed_proven sequence requires a valid SHA-256 replay_proof_digest',
-      });
-    }
-    if (wt.base_sha && wt.base_sha !== snapshot.base_sha) {
-      retroactiveForbidden = true;
-      errors.push({
-        code: 'replay_proof_revision_mismatch',
-        message: 'replay proof base_sha does not match snapshot base_sha',
-      });
-    }
-    if (wt.tree_digest && wt.tree_digest !== snapshot.tree_digest) {
-      retroactiveForbidden = true;
-      errors.push({
-        code: 'replay_proof_tree_mismatch',
-        message: 'replay proof tree_digest does not match snapshot tree_digest',
-      });
-    }
-    if (wt.snapshot_digest && wt.snapshot_digest !== snapshot.snapshot_digest) {
-      retroactiveForbidden = true;
-      errors.push({
-        code: 'replay_proof_snapshot_mismatch',
-        message: 'replay proof snapshot_digest does not match snapshot snapshot_digest',
-      });
-    }
-    if (wt.revision) {
-      const allowed = new Set([
-        snapshot.snapshot_digest,
-        snapshot.tree_digest,
-        snapshot.git_tree_oid,
-        snapshot.base_sha,
-      ].filter(Boolean));
-      if (!allowed.has(wt.revision)) {
-        retroactiveForbidden = true;
-        errors.push({
-          code: 'replay_proof_revision_mismatch',
-          message: 'replay proof revision does not match snapshot',
-        });
-      }
-    }
+  const bindingCheck = validateToolBinding(snapshot.tool_binding);
+  if (!bindingCheck.ok) {
+    errors.push(...bindingCheck.errors);
   }
+
+  const hasContentEvidence = snapshot.new_code_entries.length > 0
+    || snapshot.old_code_entries.length > 0
+    || snapshot.files.length > 0
+    || snapshot.effective_changes.length > 0;
+  if (!hasContentEvidence) {
+    errors.push({ code: 'missing_snapshot_evidence', field: 'snapshot' });
+  }
+
+  if (!Array.isArray(snapshot.consumer_proofs) || snapshot.consumer_proofs.length === 0) {
+    errors.push({ code: 'missing_consumer_proofs', field: 'snapshot.consumer_proofs' });
+  }
+
+  const wtCheck = validateWriteTracking(snapshot.write_tracking, snapshot, '');
+  let retroactiveForbidden = wtCheck.retroactiveForbidden;
+  errors.push(...wtCheck.errors);
 
   let staleSnapshot = false;
   if (state.current_snapshot) {
@@ -1299,12 +1353,21 @@ export function evaluateReviewState(state, options = {}) {
     if (!currentCheck.ok) {
       errors.push(...currentCheck.errors);
     }
+    const currentWtCheck = validateWriteTracking(
+      state.current_snapshot.write_tracking,
+      state.current_snapshot,
+      'current_',
+    );
+    if (currentWtCheck.retroactiveForbidden) {
+      retroactiveForbidden = true;
+    }
+    errors.push(...currentWtCheck.errors);
     const diff = compareAssiette(snapshot, state.current_snapshot);
     if (diff.invalidates_verdicts) {
       staleSnapshot = true;
       errors.push({
         code: 'stale_snapshot',
-        message: `assiette changed (${diff.changed_fields.join(', ')}); both verdicts are invalidated`,
+        field: diff.changed_fields.join(','),
       });
     }
   }
@@ -1329,21 +1392,24 @@ export function evaluateReviewState(state, options = {}) {
     expectedPhase: 'blind_counter_analysis',
     expectedIdentity: normalizeString(state.agent_b_verdict?.identity_id),
     expectedSession: normalizeString(state.agent_b_verdict?.session_id),
+    expectedCycle: cycle,
   });
   if (!sealCheck.ok) {
     errors.push(...sealCheck.errors.map((err) => ({
       code: `agent_b_seal_${err.code}`,
-      message: err.message,
+      field: err.field,
     })));
+  }
+
+  if (state.rationale_exposed_at === undefined || state.rationale_exposed_at === null || state.rationale_exposed_at === '') {
+    errors.push({ code: 'missing_exposure_timestamp', field: 'rationale_exposed_at' });
+  } else if (!isValidIsoTimestamp(state.rationale_exposed_at)) {
+    errors.push({ code: 'invalid_chronology_timestamp', field: 'rationale_exposed_at' });
   } else if (
-    state.rationale_exposed_at
-    && state.agent_b_blind_seal?.sealed_at
+    isValidIsoTimestamp(state.agent_b_blind_seal?.sealed_at)
     && Date.parse(state.agent_b_blind_seal.sealed_at) > Date.parse(state.rationale_exposed_at)
   ) {
-    errors.push({
-      code: 'seal_after_exposure',
-      message: 'agent-b blind analysis was sealed after rationale exposure',
-    });
+    errors.push({ code: 'seal_after_exposure', field: 'agent_b_blind_seal.sealed_at' });
   }
 
   const sentinels = Array.isArray(options.sentinels ?? state.sentinels)
@@ -1358,9 +1424,20 @@ export function evaluateReviewState(state, options = {}) {
     if (!blindLeak.ok) {
       errors.push(...blindLeak.leaks.map((leak) => ({
         code: `agent_b_blind_leak_${leak.kind}`,
-        message: `${leak.path}: ${leak.detail}`,
+        field: leak.path,
       })));
     }
+  }
+
+  const originA = normalizeString(state.agent_a_verdict?.verdict_origin);
+  const originB = normalizeString(state.agent_b_verdict?.verdict_origin);
+  const originSeal = normalizeString(state.agent_b_blind_seal?.verdict_origin);
+  const originsValid = VALID_VERDICT_ORIGINS.has(originA)
+    && VALID_VERDICT_ORIGINS.has(originB)
+    && VALID_VERDICT_ORIGINS.has(originSeal);
+  const isTrial = originsValid && (originA !== 'live' || originB !== 'live' || originSeal !== 'live');
+  if (isTrial) {
+    warnings.push({ code: 'trial_verdict_not_real_approval', field: 'verdict_origin' });
   }
 
   const advisorySpecialists = [];
@@ -1369,11 +1446,17 @@ export function evaluateReviewState(state, options = {}) {
     const spRole = normalizeString(sp?.role);
     const spSealCheck = verifySeal(sp, snapshot);
     const spOutputCheck = verifySpecialistOutput(spRole, sp?.content, { sentinels });
+    const spOriginValid = VALID_VERDICT_ORIGINS.has(normalizeString(sp?.verdict_origin));
     if (!spSealCheck.ok) {
       errors.push(...spSealCheck.errors.map((err) => ({
         code: `specialist_seal_${err.code}`,
-        message: `${spRole || 'unknown'}: ${err.message}`,
+        field: err.field,
       })));
+    }
+    if (!spOriginValid) {
+      errors.push({ code: 'specialist_missing_or_invalid_origin', field: `${spRole || 'specialist'}.verdict_origin` });
+    } else if (originsValid && !isTrial && sp.verdict_origin !== 'live') {
+      errors.push({ code: 'trial_specialist_in_live_review', field: `${spRole || 'specialist'}.verdict_origin` });
     }
     if (!spOutputCheck.ok) {
       errors.push(...spOutputCheck.errors);
@@ -1383,6 +1466,7 @@ export function evaluateReviewState(state, options = {}) {
       voting: false,
       seal_ok: spSealCheck.ok,
       output_ok: spOutputCheck.ok,
+      verdict_origin: normalizeString(sp?.verdict_origin),
       seal_digest: sp?.seal_digest ?? '',
     });
   }
@@ -1390,17 +1474,6 @@ export function evaluateReviewState(state, options = {}) {
   const proofCheck = validateTextProofs(snapshot.consumer_proofs, snapshot);
   if (!proofCheck.ok) {
     errors.push(...proofCheck.errors);
-  }
-
-  const originA = normalizeString(state.agent_a_verdict?.verdict_origin) || 'live';
-  const originB = normalizeString(state.agent_b_verdict?.verdict_origin) || 'live';
-  const originSeal = normalizeString(state.agent_b_blind_seal?.verdict_origin) || 'live';
-  const isTrial = originA !== 'live' || originB !== 'live' || originSeal !== 'live';
-  if (isTrial) {
-    warnings.push({
-      code: 'trial_verdict_not_real_approval',
-      message: 'trial or non-live verdict origin cannot produce a real approval',
-    });
   }
 
   const decA = state.agent_a_verdict?.decision;
@@ -1450,8 +1523,9 @@ export function evaluateReviewState(state, options = {}) {
     verdicts: {
       agent_a: decA ?? 'missing',
       agent_b: decB ?? 'missing',
-      origin_a: originA,
-      origin_b: originB,
+      origin_a: originA || 'missing',
+      origin_b: originB || 'missing',
+      origin_seal: originSeal || 'missing',
     },
     advisory_specialists: advisorySpecialists,
     errors,
@@ -1484,7 +1558,7 @@ export function snapshotFromWorktree(options) {
 
   const tempDir = mkdtempSync(resolve(tmpdir(), 'shipguard-snapshot-'));
   let gitTreeOid = '';
-  let effectiveChanges = [];
+  const effectiveChanges = [];
   const files = [];
   const trackedModified = [];
   const staged = [];

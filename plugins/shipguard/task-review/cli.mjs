@@ -58,15 +58,27 @@ function loadSentinels(sentinelsPath) {
   const parsed = readJsonFile(sentinelsPath);
   if (Array.isArray(parsed)) return parsed;
   if (Array.isArray(parsed.sentinels)) return parsed.sentinels;
-  throw new Error('sentinels_file_must_be_array_or_object_with_sentinels');
+  throw new Error('sentinels_file_invalid');
 }
 
-function fail(code, errorCode, message) {
+function mergeSentinels(flagSentinels, stateSentinels) {
+  const merged = new Set();
+  for (const source of [flagSentinels, stateSentinels]) {
+    if (!Array.isArray(source)) continue;
+    for (const item of source) {
+      if (typeof item === 'string' && item.length > 0) {
+        merged.add(item);
+      }
+    }
+  }
+  return [...merged];
+}
+
+function fail(code, errorCode) {
   process.stdout.write(`${JSON.stringify({
     schema_version: SCHEMA_VERSION,
     ok: false,
     error: errorCode,
-    message,
   }, null, 2)}\n`);
   process.exitCode = code;
 }
@@ -83,7 +95,7 @@ function main() {
         return;
       }
       if (!flags.repo) {
-        fail(3, 'missing_repo_or_input', 'snapshot requires --repo or --input');
+        fail(3, 'missing_repo_or_input');
         return;
       }
       const meta = flags.meta ? readJsonFile(flags.meta) : {};
@@ -102,7 +114,7 @@ function main() {
 
     if (command === 'bundle') {
       if (!flags.snapshot || !flags.role) {
-        fail(3, 'missing_required_flag', 'bundle requires --snapshot and --role');
+        fail(3, 'missing_required_flag');
         return;
       }
       const snapshot = readJsonFile(flags.snapshot);
@@ -110,6 +122,7 @@ function main() {
       const seal = flags.seal ? readJsonFile(flags.seal) : undefined;
       const sealedSpecialists = flags.specialists ? readJsonFile(flags.specialists) : undefined;
       const codeExcerpt = flags['code-excerpt'] ? readJsonFile(flags['code-excerpt']) : undefined;
+      const expectedCycle = flags.cycle !== undefined ? Number(flags.cycle) : undefined;
       const result = buildAgentInputBundle(snapshot, {
         target: flags.role,
         seal,
@@ -117,6 +130,8 @@ function main() {
         entry_id: flags['entry-id'],
         code_excerpt: codeExcerpt,
         sentinels,
+        expected_cycle: Number.isInteger(expectedCycle) ? expectedCycle : undefined,
+        allow_trial: flags['allow-trial'] === 'true',
       });
       if (!result.ok) {
         writeJsonOut({ schema_version: SCHEMA_VERSION, ok: false, errors: result.errors }, flags.out);
@@ -128,20 +143,23 @@ function main() {
     }
 
     if (command === 'seal') {
-      if (!flags.snapshot || !flags.role || !flags.input || !flags.identity || !flags.session) {
-        fail(3, 'missing_required_flag', 'seal requires --snapshot, --role, --input, --identity, and --session');
+      if (!flags.snapshot || !flags.role || !flags.input || !flags.identity || !flags.session || !flags.origin) {
+        fail(3, 'missing_required_flag');
         return;
       }
       const snapshot = readJsonFile(flags.snapshot);
       const content = readJsonFile(flags.input);
+      const cycleValue = flags.cycle === undefined ? 0 : Number(flags.cycle);
       const seal = sealAnalysis(snapshot, {
         role: flags.role,
         phase: flags.phase,
         identity_id: flags.identity,
         session_id: flags.session,
         model_family: flags['model-family'],
-        verdict_origin: flags.origin ?? 'live',
+        verdict_origin: flags.origin,
         sealed_at: flags['sealed-at'],
+        revision: flags.revision,
+        cycle: cycleValue,
         content,
       });
       writeJsonOut(seal, flags.out);
@@ -150,11 +168,11 @@ function main() {
 
     if (command === 'check-leak') {
       if (!flags.bundle) {
-        fail(3, 'missing_bundle', 'check-leak requires --bundle');
+        fail(3, 'missing_bundle');
         return;
       }
       const payload = readJsonFile(flags.bundle);
-      const sentinels = loadSentinels(flags.sentinels);
+      const sentinels = mergeSentinels(loadSentinels(flags.sentinels), payload?.sentinels);
       const role = flags.role ?? payload?.role ?? payload?.target ?? '';
       if (role === 'specialist-3') {
         const check = verifySpecialistOutput('specialist-3', payload, { sentinels });
@@ -175,7 +193,7 @@ function main() {
 
     if (command === 'compare-assiette') {
       if (!flags.before || !flags.after) {
-        fail(3, 'missing_required_flag', 'compare-assiette requires --before and --after');
+        fail(3, 'missing_required_flag');
         return;
       }
       const before = readJsonFile(flags.before);
@@ -188,33 +206,35 @@ function main() {
 
     if (command === 'verify') {
       if (!flags.state) {
-        fail(3, 'missing_state', 'verify requires --state');
+        fail(3, 'missing_state');
         return;
       }
       const state = readJsonFile(flags.state);
-      const sentinels = loadSentinels(flags.sentinels);
+      const sentinels = mergeSentinels(loadSentinels(flags.sentinels), state?.sentinels);
       if (flags.repo) {
         const baseRef = flags.base ?? state.snapshot?.base_sha ?? 'HEAD';
         const liveMeta = flags['live-meta'] ? readJsonFile(flags['live-meta']) : {};
+        const hasProp = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
         state.current_snapshot = snapshotFromWorktree({
           repoPath: flags.repo,
           baseRef,
-          decisions: liveMeta.decisions ?? state.snapshot?.decisions ?? [],
-          rules: liveMeta.rules ?? state.snapshot?.rules ?? {},
-          tool_binding: liveMeta.tool_binding ?? state.snapshot?.tool_binding ?? {},
-          write_tracking: liveMeta.write_tracking ?? state.snapshot?.write_tracking,
-          problem_statement: liveMeta.problem_statement ?? state.snapshot?.problem_statement ?? '',
-          old_code_entries: liveMeta.old_code_entries ?? state.snapshot?.old_code_entries ?? [],
-          new_code_entries: liveMeta.new_code_entries ?? state.snapshot?.new_code_entries ?? [],
-          parameters: liveMeta.parameters ?? state.snapshot?.parameters ?? [],
-          resources: liveMeta.resources ?? state.snapshot?.resources ?? [],
-          tests: liveMeta.tests ?? state.snapshot?.tests ?? [],
-          contracts: liveMeta.contracts ?? state.snapshot?.contracts ?? [],
-          dependencies: liveMeta.dependencies ?? state.snapshot?.dependencies ?? [],
-          manifest: liveMeta.manifest ?? state.snapshot?.manifest ?? {},
-          consumer_proofs: liveMeta.consumer_proofs ?? state.snapshot?.consumer_proofs ?? [],
-          issue_pr_context: liveMeta.issue_pr_context ?? state.snapshot?.issue_pr_context ?? null,
-          generated: liveMeta.generated ?? state.snapshot?.repo_state?.generated ?? [],
+          decisions: hasProp(liveMeta, 'decisions') ? liveMeta.decisions : (state.snapshot?.decisions ?? []),
+          rules: hasProp(liveMeta, 'rules') ? liveMeta.rules : (state.snapshot?.rules ?? {}),
+          tool_binding: hasProp(liveMeta, 'tool_binding') ? liveMeta.tool_binding : (state.snapshot?.tool_binding ?? {}),
+          write_tracking: hasProp(liveMeta, 'write_tracking') ? liveMeta.write_tracking : state.snapshot?.write_tracking,
+          problem_statement: hasProp(liveMeta, 'problem_statement') ? liveMeta.problem_statement : (state.snapshot?.problem_statement ?? ''),
+          old_code_entries: hasProp(liveMeta, 'old_code_entries') ? liveMeta.old_code_entries : (state.snapshot?.old_code_entries ?? []),
+          new_code_entries: hasProp(liveMeta, 'new_code_entries') ? liveMeta.new_code_entries : (state.snapshot?.new_code_entries ?? []),
+          parameters: hasProp(liveMeta, 'parameters') ? liveMeta.parameters : (state.snapshot?.parameters ?? []),
+          resources: hasProp(liveMeta, 'resources') ? liveMeta.resources : (state.snapshot?.resources ?? []),
+          tests: hasProp(liveMeta, 'tests') ? liveMeta.tests : (state.snapshot?.tests ?? []),
+          contracts: hasProp(liveMeta, 'contracts') ? liveMeta.contracts : (state.snapshot?.contracts ?? []),
+          dependencies: hasProp(liveMeta, 'dependencies') ? liveMeta.dependencies : (state.snapshot?.dependencies ?? []),
+          manifest: hasProp(liveMeta, 'manifest') ? liveMeta.manifest : (state.snapshot?.manifest ?? {}),
+          consumer_proofs: hasProp(liveMeta, 'consumer_proofs') ? liveMeta.consumer_proofs : (state.snapshot?.consumer_proofs ?? []),
+          author_egm_inventory: hasProp(liveMeta, 'author_egm_inventory') ? liveMeta.author_egm_inventory : (state.snapshot?.author_egm_inventory ?? null),
+          issue_pr_context: hasProp(liveMeta, 'issue_pr_context') ? liveMeta.issue_pr_context : (state.snapshot?.issue_pr_context ?? null),
+          generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
         });
       }
       const evaluation = evaluateReviewState(state, {
@@ -226,10 +246,10 @@ function main() {
       return;
     }
 
-    fail(3, 'unknown_command', `supported commands: snapshot, bundle, seal, check-leak, compare-assiette, verify`);
+    fail(3, 'unknown_command');
   } catch (error) {
-    const code = error?.code === 'ENOENT' || error instanceof SyntaxError ? 3 : 2;
-    fail(code, code === 3 ? 'invalid_input' : 'runtime_error', error?.message ?? String(error));
+    const code = error?.code === 'ENOENT' || error instanceof SyntaxError || error instanceof TypeError ? 3 : 2;
+    fail(code, error?.message || (code === 3 ? 'invalid_input' : 'runtime_error'));
   }
 }
 

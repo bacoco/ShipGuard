@@ -30,18 +30,18 @@ Phase separation is enforced materially by the launcher using `plugins/shipguard
 2. Independently reconstruct the algorithm and list every decision point: conditions, constants, ordering, tie-breaking, error/timeout/retry handling, defaults, caller/callee assumptions, and behavior-preserving choices.
 3. Reconstruct the classification of every text fragment, watch for forgotten consumers, and challenge any dependency caused solely by an added loader.
 4. Search for credible alternatives (including reusing existing code) and concrete counterexamples (such as missing idempotency on timeout retry).
-5. Seal this analysis immutably BEFORE reading any rationale:
+5. Seal this analysis immutably BEFORE reading any rationale (explicit `--origin`, `--cycle`, and non-empty `decision_points` required):
    ```sh
-   node plugins/shipguard/task-review/cli.mjs seal --snapshot=<snapshot.json> --role=agent-b --phase=blind_counter_analysis --identity=<id> --session=<sid> --origin=live --input=<blind-analysis.json> --out=<seal.json>
+   node plugins/shipguard/task-review/cli.mjs seal --snapshot=<snapshot.json> --role=agent-b --phase=blind_counter_analysis --identity=<id> --session=<sid> --origin=live --cycle=0 --input=<blind-analysis.json> --out=<seal.json>
    ```
 
 ### Phase 2 — Reconciliation (only after verified seal)
 
 1. Request the reconciliation bundle with the verified seal (and sealed specialist outputs if enabled):
    ```sh
-   node plugins/shipguard/task-review/cli.mjs bundle --snapshot=<snapshot.json> --role=agent-b-reconcile --seal=<seal.json> --specialists=<specialists.json> --out=<reconcile-bundle.json>
+   node plugins/shipguard/task-review/cli.mjs bundle --snapshot=<snapshot.json> --role=agent-b-reconcile --seal=<seal.json> --cycle=0 --specialists=<specialists.json> --out=<reconcile-bundle.json>
    ```
-   The CLI refuses to emit this bundle if the seal is missing, tampered, belongs to a different snapshot/tree/tool binding, or has the wrong role or phase.
+   The CLI refuses to emit this bundle if the seal is missing, empty, tampered, `trial` (unless `--allow-trial=true`), belongs to a different snapshot/tree/base/revision/cycle/tool binding, or has the wrong role or phase, or if any specialist report leaks forbidden keys/sentinels or uses `trial` origin in a `live` review.
 2. Compare every decision point discovered blind against the recorded decision log entries, author inventory, substantive issue/PR context, consumer proofs, and sealed specialist reports.
 3. Flag omitted decisions, weak rejections, loader-only proofs, unresolved text classifications, and counterexamples. Accept or dismiss specialist observations with explicit reasons (specialists do not vote).
 

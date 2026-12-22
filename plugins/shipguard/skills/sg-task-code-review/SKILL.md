@@ -63,4 +63,6 @@ Emit one structured JSON verdict bound to the exact snapshot:
 - Any modification to the snapshot assiette (code, files, parameters, resources, rules, decisions, manifest, consumer proofs, or substantive issue/PR content) invalidates both Agent A and Agent B verdicts and requires a fresh snapshot and a full dual review.
 - Publishing verdicts, acknowledgements, or non-substantive comments never changes `assiette_digest` and never restarts review.
 - `cycle` counts the number of corrections already performed (`0` initial review, `1` after first correction, `2` after second correction). A 3rd refusal (`cycle >= 2`) yields `arbitration_required` while keeping the block active until both approvals are recorded on the same valid snapshot.
-- If `write_tracking` is absent, `unknown`, or `lost_unproven`, do not approve or certify retroactively.
+- If `write_tracking` (initial or current) is absent, `unknown`, `lost_unproven`, has non-empty `missing_versions`, or lacks a positive integer `sequence_count`, do not approve or certify retroactively.
+- `verdict_origin` must be explicit on both verdicts, the blind seal, and every specialist; `rationale_exposed_at` and `sealed_at` must be valid ISO-8601 timestamps with `sealed_at <= rationale_exposed_at`.
+- `tool_binding.rule_sha256`, non-empty `tool_binding.analyzer_versions`, snapshot code/file evidence, and `consumer_proofs` are required for a real approval.
