@@ -395,3 +395,54 @@ In a throwaway copy, each of these 10 changes makes it fail:
 - A choice in code is not refused: B reviews it as code.
 - No delivery inventory is read yet. A journal kept in the tree therefore always blocks a blind review, even if the shipped package excludes it.
 - A's remark on `NODE_*` still stands: the filter covers the gate process only.
+
+### 21. Complete and concordant product before any delivery; every declared explanation
+
+Requester's request, after review B `7960961499` of `f4a6409b`: before any delivery to B, require full coverage of the delta and agreement with the nature that is actually established, never the declared section alone. Recover every explanation declared by the PDD schema. Handle YAML lists. A missing file must not reach B and then be caught only at `verify`. Keep the forgotten in-tree journal as a separate refusal test.
+
+Replayed through the CLI on throwaway merges with #293 `66418563` (gate 0.12.1, pinned rule, Node 22.14.0): `f67f7bfc` for `f4a6409b`, `6424dfad` for this code. The same cases are in `task-review-smoke-test.mjs`.
+
+| Case (B) | `f4a6409b` | Now |
+|---|---|---|
+| Resource or problem statement with the journal's `content.sole_constraint` | blind bundle delivered | refused, `decision_copy_in_blind_input` |
+| Resource or problem statement with the root `reason` of a revision 2 | delivered | refused |
+| `choice.json` `{"id": …, "chosen": {"title": "Hold"}}` declared in `new_code_entries` | delivered; `verify` approved with `real_approval=false` | refused: `entry_nature_mismatch` and `decision_copy_in_blind_input` |
+| `selected_option: [Hold]`, or `selected_option:` followed by `- Hold` | delivered | refused |
+| A changed product file left out of every entry, not withheld | delivered; refused only at `verify` (`missing_new_code_entry_coverage`) | blind bundle refused, `blind_blocked_missing_new_code_entry_coverage` |
+| A declared entry whose content differs from the tree | delivered | refused, `blind_blocked_new_code_entry_mismatch` |
+| Journal forgotten in the tree, not declared (separate refusal test) | delivered | refused before delivery; file unchanged |
+| `{"label": "Hold", "enabled": true}`, `modes: [- Hold, - Go]`, journal outside the tree | delivered | delivered |
+
+In a throwaway copy, each of these 7 changes makes the smoke test fail:
+- explanations limited to options;
+- the code exemption back on the declared section;
+- the nature check removed from the bundle;
+- the coverage check removed from the bundle;
+- YAML flow lists not read;
+- YAML list items not read;
+- the tree comparison removed from the bundle.
+
+**Choices**
+- **Explanations.** The explanations of a declared decision are its options' `reason`, `content.sole_constraint` and the revision's root `reason`.
+
+  Rejected alternative: adding `problem`, `before`, `after_expected` and `consequences`. These describe the task, and the neutral problem statement may legitimately restate them.
+- **Nature.** The nature of an entry comes from its path:
+  - a code extension or a `#!` first line means code;
+  - `.json`, `.yaml`, `.md`, `.env` and other data extensions mean data;
+  - any other path is unknown.
+
+  The code exemption applies only to established code. A data file declared as code, or code declared as a parameter or resource, refuses the bundle and the verdict with `entry_nature_mismatch`.
+- **Delivery.** Before delivery, the blind bundle runs these checks:
+  - the coverage check that `verify` runs;
+  - the tree comparison of every declared entry.
+
+**CLI contract change.** These are new error codes from `bundle --role agent-b-blind`, and LaFamille #524/#525 must accept them:
+- `blind_blocked_missing_new_code_entry_coverage`, `blind_blocked_missing_old_code_entry_coverage`;
+- `blind_blocked_new_code_entry_mismatch`, `blind_blocked_old_code_entry_mismatch`;
+- `entry_nature_mismatch`.
+
+`entry_nature_mismatch` is also a new verdict error. The command, its arguments and its output schema are unchanged.
+
+**Limits**
+- An unknown extension declared as code keeps the full choice check and is not refused.
+- A choice stated in prose without a choice key, and a paraphrased explanation, are not detected.

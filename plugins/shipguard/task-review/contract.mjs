@@ -140,15 +140,43 @@ function unescaped(text) {
   });
 }
 
+const CODE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts', '.py', '.sh', '.bash', '.zsh', '.rs', '.sql', '.go', '.rb', '.java', '.kt', '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.php', '.swift', '.lua', '.pl']);
+const DATA_EXTENSIONS = new Set(['.json', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.env', '.properties', '.txt', '.md', '.markdown', '.csv', '.tsv', '.xml', '.html', '.htm', '.svg']);
+
+function entryNature(path, content) {
+  const ext = extname(normalizeString(path)).toLowerCase();
+  if (typeof content === 'string' && content.startsWith('#!')) return 'code';
+  if (CODE_EXTENSIONS.has(ext)) return 'code';
+  if (DATA_EXTENSIONS.has(ext) || basename(normalizeString(path)).startsWith('.env')) return 'data';
+  return 'unknown';
+}
+
+function natureMismatches(projection) {
+  const found = [];
+  for (const key of ['old_code_entries', 'new_code_entries', 'parameters', 'resources']) {
+    for (const entry of Array.isArray(projection?.[key]) ? projection[key] : []) {
+      const nature = entryNature(entry?.path, entry?.content);
+      if (key.endsWith('code_entries') ? nature === 'data' : nature === 'code') found.push({ code: 'entry_nature_mismatch', field: `${key}:${normalizeString(entry?.path)}` });
+    }
+  }
+  return found;
+}
+
+function decisionExplanations(decision) {
+  const content = decision?.content && typeof decision.content === 'object' ? decision.content : decision;
+  return [decision?.reason, content?.sole_constraint, ...(Array.isArray(journalOptions(decision)) ? journalOptions(decision).map((option) => option?.reason) : [])]
+    .filter((text) => typeof text === 'string' && folded(text));
+}
+
 function decisionMarks(decisions) {
   const reasons = [];
   const titles = new Set();
   const ids = new Set();
   for (const decision of Array.isArray(decisions) ? decisions : []) {
     if (normalizeString(decision?.id)) ids.add(normalizeString(decision.id));
+    reasons.push(...decisionExplanations(decision).map(folded));
     const options = journalOptions(decision);
     for (const option of Array.isArray(options) ? options : []) {
-      if (typeof option?.reason === 'string' && folded(option.reason)) reasons.push(folded(option.reason));
       if (typeof option?.title === 'string' && option.title.trim()) titles.add(folded(option.title));
     }
   }
@@ -182,11 +210,14 @@ function structuredFacts(text) {
     while (open.length > 0 && open.at(-1).depth >= depth) open.pop();
     const keys = open.map((item) => item.key);
     const split = body.search(/:\s|:$|=/);
+    const values = (value) => (/^\[.*\]$/s.test(value) ? value.slice(1, -1).split(',').map(unquoted).filter(Boolean) : [value]);
     if (split > 0) {
       const key = unquoted(body.slice(0, split));
-      const value = unquoted(body.slice(split + (body[split] === ':' ? 1 : 1)));
-      if (value) facts.push({ keys: [...keys, key], value });
+      const value = unquoted(body.slice(split + 1));
+      if (value) facts.push(...values(value).map((item) => ({ keys: [...keys, key], value: item })));
       else open.push({ depth, key });
+    } else if (/^[ \t]*- /.test(raw)) {
+      facts.push(...values(unquoted(body)).map((item) => ({ keys, value: item })));
     }
     facts.push({ keys, value: body, line: true });
   }
@@ -251,7 +282,7 @@ function blindDisclosures(projection, decisions) {
   if (disclosesDecision(projection?.problem_statement, marks)) found.push('problem_statement');
   for (const key of ['old_code_entries', 'new_code_entries', 'parameters', 'resources']) {
     for (const entry of Array.isArray(projection?.[key]) ? projection[key] : []) {
-      if (disclosesDecision(entry?.content, marks, key.endsWith('code_entries'))) found.push(`${key}:${normalizeString(entry?.path)}`);
+      if (disclosesDecision(entry?.content, marks, key.endsWith('code_entries') && entryNature(entry?.path, entry?.content) === 'code')) found.push(`${key}:${normalizeString(entry?.path)}`);
     }
   }
   return found;
@@ -1717,7 +1748,12 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       .concat(blindDisclosures(bundle, snapshot.decisions).map((field) => ({ code: 'decision_copy_in_blind_input', field })))
       .concat((Array.isArray(snapshot.code_entry_mismatches) ? snapshot.code_entry_mismatches : [])
         .filter((mismatch) => ['withheld_file_consumed', 'withheld_file_in_product', 'withheld_file_code', 'withheld_file_executable', 'withheld_file_shebang', 'withheld_file_mismatch'].includes(mismatch?.kind))
-        .map((mismatch) => ({ code: `blind_blocked_${mismatch.kind}`, field: normalizeString(mismatch.path) })));
+        .map((mismatch) => ({ code: `blind_blocked_${mismatch.kind}`, field: normalizeString(mismatch.path) })))
+      .concat((Array.isArray(snapshot.code_entry_mismatches) ? snapshot.code_entry_mismatches : [])
+        .filter((mismatch) => ['new_code_entry_mismatch', 'old_code_entry_mismatch'].includes(mismatch?.kind))
+        .map((mismatch) => ({ code: `blind_blocked_${mismatch.kind}`, field: normalizeString(mismatch.path) })))
+      .concat(natureMismatches(bundle))
+      .concat(validateChangedCoverage(snapshot).errors.map((error) => ({ code: `blind_blocked_${error.code}`, field: error.field })));
     if (exposedLogs.length > 0) {
       return { ok: false, bundle: null, errors: exposedLogs };
     }
@@ -2388,6 +2424,7 @@ export function evaluateReviewState(state, options = {}) {
   if (!coverageCheck.ok) {
     errors.push(...coverageCheck.errors);
   }
+  errors.push(...natureMismatches(snapshot));
 
   if (Array.isArray(snapshot.code_entry_mismatches) && snapshot.code_entry_mismatches.length > 0) {
     for (const mismatch of snapshot.code_entry_mismatches) {
@@ -2977,7 +3014,7 @@ export function snapshotFromWorktree(options) {
   for (const entry of [...oldCodeEntries, ...newCodeEntries, ...parameters, ...resources]) {
     if (typeof entry?.content === 'string' && isDecisionDocument(normalizeString(entry.path), entry.content)) {
       codeEntryMismatches.push({ kind: 'decision_log_exposed', path: normalizeString(entry.path) || 'invalid' });
-    } else if (disclosesDecision(entry?.content, marks, oldCodeEntries.includes(entry) || newCodeEntries.includes(entry))) {
+    } else if (disclosesDecision(entry?.content, marks, (oldCodeEntries.includes(entry) || newCodeEntries.includes(entry)) && entryNature(entry?.path, entry?.content) === 'code')) {
       codeEntryMismatches.push({ kind: 'decision_copy_exposed', path: normalizeString(entry.path) || 'invalid' });
     }
   }

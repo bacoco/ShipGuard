@@ -510,12 +510,15 @@ assert.ok(evaluateReviewState(makeValidState(baseSnap, { specialists: [trialSp] 
 const legitCodeSnap = makeBaseSnapshot({
   new_code_entries: [
     { path: 'src/notify.mjs', content: 'export function get() { return fetch("https://api.github.com/repos/o/r/issues/1"); }' },
-    { path: 'src/data.json', content: '{"why":"timeout","decisions":["retry"]}' },
   ],
+  parameters: [...makeBaseSnapshot().parameters, { path: 'src/data.json', content: '{"why":"timeout","decisions":["retry"]}' }],
   tests: [{ path: 'test/api.test.mjs', content: 'assert.equal(url, "/issues/1");' }],
 });
 const legitBlind = buildAgentInputBundle(legitCodeSnap, { target: 'agent-b-blind', sentinels: [SENTINEL] });
-assert.equal(legitBlind.ok, true);
+assert.equal(legitBlind.ok, true, JSON.stringify(legitBlind.errors));
+const dataAsCode = makeBaseSnapshot({ new_code_entries: [...legitCodeSnap.new_code_entries, legitCodeSnap.parameters.at(-1)], tests: legitCodeSnap.tests });
+assert.ok(buildAgentInputBundle(dataAsCode, { target: 'agent-b-blind', sentinels: [SENTINEL] }).errors.some((e) => e.code === 'entry_nature_mismatch' && e.field === 'new_code_entries:src/data.json'));
+assert.ok(evaluateReviewState(makeValidState(dataAsCode)).errors.some((e) => e.code === 'entry_nature_mismatch'));
 assert.equal(buildAgentInputBundle(legitCodeSnap, { target: 'specialist-4', sentinels: [SENTINEL] }).ok, true);
 
 for (const [label, snapPatch, code] of [
@@ -1425,19 +1428,47 @@ try {
     ['res/choice.json', `${JSON.stringify({ settings: { decision: [{ name: 'Hold' }] } })}\n`],
     ['res/message.json', `${JSON.stringify({ message: 'Chosen Hold because Less I/O' })}\n`],
     ['res/message.txt', 'Less I/O\n'],
+    ['res/message.json', `${JSON.stringify({ message: 'Only Hold was possible because no spare queue was available.' })}\n`],
+    ['res/message.json', `${JSON.stringify({ message: 'We chose Hold to keep a single writer in the queue.' })}\n`],
+    ['res/choice.yaml', 'selected_option: [Hold]\n'],
+    ['res/choice.yaml', 'selected_option:\n  - Hold\nmode: active\n'],
+    ['res/choice.yaml', 'mode: active\nchoices:\n  - name: Hold\n    chosen: yes\n'],
   ];
   const shortDecision = { id: 'io-mode', title: 'IO mode', options: [{ title: 'Batch', chosen: true, reason: 'Less I/O' }, { title: 'Stream', chosen: false, reason: 'Lower latency' }] };
+  const soleDecision = { ...journalValue, id: 'single-writer', version: 2, reason: 'We chose Hold to keep a single writer in the queue.', content: { ...journalValue.content, title: 'Single writer', sole_constraint: 'Only Hold was possible because no spare queue was available.', options: [{ title: 'Hold', chosen: true, reason: 'Less I/O' }] } };
   for (const [variantPath, variantText] of variants) {
     mkdirSync(resolve(repoDir, variantPath, '..'), { recursive: true });
     writeFileSync(resolve(repoDir, variantPath), variantText);
-    const variant = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision, shortDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: variantPath, content: variantText }] });
+    const variant = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision, shortDecision, soleDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: variantPath, content: variantText }] });
     assert.ok(variant.code_entry_mismatches.some((m) => m.kind === 'decision_copy_exposed' && m.path === variantPath), variantText);
     assert.ok(buildAgentInputBundle(variant, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input'), variantText);
     unlinkSync(resolve(repoDir, variantPath));
   }
+  const forgotten = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, journalValue], repoPath: repoDir, baseRef: initialHead });
+  assert.deepEqual(buildAgentInputBundle(forgotten, { target: 'agent-b-blind', sentinels: [SENTINEL] }).errors.map((e) => `${e.code}:${e.field}`), [`blind_blocked_missing_new_code_entry_coverage:${journalPath}`]);
+  assert.ok(evaluateReviewState(makeValidState(forgotten)).errors.some((e) => e.code === 'missing_new_code_entry_coverage' && e.field === journalPath));
+  assert.equal(readFileSync(resolve(repoDir, journalPath), 'utf8'), journalText);
+  unlinkSync(resolve(repoDir, journalPath));
+  for (const statement of [soleDecision.reason, soleDecision.content.sole_constraint]) {
+    const stated = snapshotFromWorktree({ ...metaBase, problem_statement: `Fixture change. ${statement}`, decisions: [...metaBase.decisions, soleDecision], repoPath: repoDir, baseRef: initialHead });
+    assert.ok(buildAgentInputBundle(stated, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input' && e.field === 'problem_statement'), statement);
+  }
+  const choiceText = `${JSON.stringify({ id: 'queue-mode', chosen: { title: 'Hold' } })}\n`;
+  writeFileSync(resolve(repoDir, 'choice.json'), choiceText);
+  const choiceAsCode = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: repoDir, baseRef: initialHead, new_code_entries: [...metaBase.new_code_entries, { path: 'choice.json', content: choiceText }] });
+  const choiceAsCodeErrors = buildAgentInputBundle(choiceAsCode, { target: 'agent-b-blind', sentinels: [] }).errors.map((e) => `${e.code}:${e.field}`);
+  assert.ok(choiceAsCodeErrors.includes('decision_copy_in_blind_input:new_code_entries:choice.json'), JSON.stringify(choiceAsCodeErrors));
+  assert.ok(choiceAsCodeErrors.includes('entry_nature_mismatch:new_code_entries:choice.json'), JSON.stringify(choiceAsCodeErrors));
+  const drifted = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: repoDir, baseRef: initialHead, parameters: [{ path: 'choice.json', content: '{"max": 4}\n' }] });
+  assert.ok(buildAgentInputBundle(drifted, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'blind_blocked_new_code_entry_mismatch' && e.field === 'choice.json'));
+  const omitted = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: repoDir, baseRef: initialHead });
+  assert.deepEqual(buildAgentInputBundle(omitted, { target: 'agent-b-blind', sentinels: [] }).errors.map((e) => `${e.code}:${e.field}`), ['blind_blocked_missing_new_code_entry_coverage:choice.json']);
+  assert.equal(readFileSync(resolve(repoDir, 'choice.json'), 'utf8'), choiceText);
+  unlinkSync(resolve(repoDir, 'choice.json'));
   for (const [ordinaryPath, ordinaryText, kind] of [
     ['res/labels.json', `${JSON.stringify({ label: 'Hold', enabled: true })}\n`, 'resources'],
     ['res/labels.yaml', 'buttons:\n  - label: Hold\n    enabled: true\nmode: active\n', 'resources'],
+    ['res/modes.yaml', 'modes:\n  - Hold\n  - Go\n', 'resources'],
     ['res/message.json', `${JSON.stringify({ message: 'Ready &#1114112; and \\u{110000}' })}\n`, 'resources'],
     ['res/metrics.json', `${JSON.stringify({ metric: 'Lower latencyMs', unit: 'Less I/Ops' })}\n`, 'resources'],
     ['src/mode.mjs', 'export const selectedMode = "Hold";\n', 'new_code_entries'],
@@ -1447,10 +1478,12 @@ try {
     const ordinaryEntries = kind === 'resources' ? { resources: [{ path: ordinaryPath, content: ordinaryText }] } : { new_code_entries: [...metaBase.new_code_entries, { path: ordinaryPath, content: ordinaryText }] };
     const ordinary = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision, shortDecision], repoPath: repoDir, baseRef: initialHead, ...ordinaryEntries });
     assert.deepEqual(ordinary.code_entry_mismatches, [], ordinaryText);
-    assert.equal(buildAgentInputBundle(ordinary, { target: 'agent-b-blind', sentinels: [] }).ok, true, ordinaryText);
+    const ordinaryBundle = buildAgentInputBundle(ordinary, { target: 'agent-b-blind', sentinels: [] });
+    assert.equal(ordinaryBundle.ok, true, `${ordinaryText} ${JSON.stringify(ordinaryBundle.errors)}`);
     assert.equal(readFileSync(resolve(repoDir, ordinaryPath), 'utf8'), ordinaryText);
     unlinkSync(resolve(repoDir, ordinaryPath));
   }
+  writeFileSync(resolve(repoDir, journalPath), journalText);
   const composed = 'const { readFileSync } = require("node:fs");\nconst file = require("node:path").join(__dirname, "docs", "decisions", "fixture-choice", "0001.json");\nconsole.log(JSON.parse(readFileSync(file, "utf8")).content.constraints[0]);\n';
   const built = 'const { readFileSync, readdirSync } = require("node:fs");\nconst root = ["docs", "decis" + "ions"].join("/");\nfor (const folder of readdirSync(root)) console.log(readFileSync(`${root}/${folder}/0001.json`, "utf8").length);\n';
   for (const [codeText, kind] of [[composed, 'withheld_file_consumed'], [built, 'withheld_file_in_product']]) {
