@@ -475,6 +475,54 @@ Requester's goal, after review B of `25c7951b`: a certain verdict depends on a r
 - Limits: the option lists cover `bash`, `sh`, `dash`, `python*`, `pypy*`, `node` and `nodejs`; another reader with options stays `indeterminate`. Options are read as written, so an option hidden in a variable is a dynamic word and stays `indeterminate`.
 - Version: `pdd-analyzers` 0.11.0.
 
+## D18. No `clean` verdict from an unrecognized variant
+
+Requester's goal, after review B and review A `7960805084` of `bd057023`:
+- A path that may be equivalent to standard input, or a pipeline stage that is not understood, gives `indeterminate`, even when the body holds no known comment marker.
+- No body is concluded to be data because a syntactic variant is not recognized.
+- Cases are kept as executed witnesses.
+
+| Case; what `bash` 3.2 printed (body prints 42 when run) | `bd057023` (0.11.0) | Now (0.12.0) |
+|---|---|---|
+| `cat /dev/./stdin <<'X' \| python3`; 42 (B) | `clean` | `comment@2` |
+| `cat <<'X' \| (python3)`; 42 (B) | `clean` | `indeterminate` |
+| `(python3) <<'X'`, `{ python3; } <<'X'`; 42 | `clean` | `indeterminate` |
+| `cat //dev/stdin`, `cat /dev/fd/./0`, `cat /dev/../dev/stdin` piped into `python3`; 42 | `clean` | `comment@2` |
+| `cat ../../dev/stdin`, `cat /dev/tty`, `python3 /dev/tty` | `clean` | `indeterminate` |
+| `python3 -c 'import sys;exec(sys.stdin.read())'`, also behind `cat - \|` with `-uc`; 42 (A) | `clean` | `indeterminate` |
+| `bash -c 'eval "$(cat)"'`, `node -e 'eval(require("fs").readFileSync(0, "utf8"))'`; 42 (A) | `clean` | `indeterminate` |
+| `python3 -m code <<'X'`; the console runs the body and prints 42 | `clean` | `indeterminate` |
+| `cat <<'X' \| tee /dev/stdout \| python3`; 42 twice (A, witness asked) | `indeterminate` | `indeterminate` |
+| `mail -s hi me <<'EOF'` with `Hello there` | `clean` | `indeterminate` |
+| `python3 -c 'import sys; print(sys.stdin.read(), end="")'`; prints the body | `clean` | `clean` |
+| `cat /dev/null <<'X' \| python3`, `cat other.txt <<'X' \| python3`; nothing, the file | `clean` | `clean` |
+
+- Choice:
+  - Each operand path is resolved for `.`, `..` and repeated `/` before it is compared with `-`, `/dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0`.
+  - Any other path under `/dev` or `/proc`, or a path through `fd`, `stdin` or a leading `..`, may be standard input, so the result is `indeterminate`. `/dev/null` is read as an empty file.
+  - A stage with no command word, such as a subshell or a group fed by a pipe or a here-document, is `indeterminate`.
+  - A command the analyzer does not know is `indeterminate` whatever the body holds. The comment-marker condition is removed.
+  - A `-c`, `-e` or `--eval` program that holds a form that may run its input makes the result `indeterminate` (A's list, plus `Function`, `vm`, `import(` and `require(`).
+  - `python -m` is `indeterminate`.
+  - `tee` to any device path is not exact.
+- Corpus: `mail.sh` moves from `clean` to `indeterminate`, as decided. 21 executed witnesses are added; each keeps the `bash` output in a `bash` field. The corpus now holds 76 cases.
+- Equivalences: on the 810 variants run by `bash`, there are 0 inverted verdicts, the same as for `bd057023`.
+- Tests and mutations: each of these changes, made in a throwaway copy, makes the smoke test fail:
+  - not resolving `.`;
+  - not marking device paths;
+  - a relay with an unknown path read as data;
+  - a stage without a command word read as data;
+  - the comment-marker condition restored;
+  - `/dev/null` handled like other device paths;
+  - an uncertain interpreter operand read as data;
+  - `tee /dev/stdout` treated as exact;
+  - a `-c` program that runs its input read as data;
+  - `python -m` read as data.
+- Limits:
+  - A program that runs its input without any of the listed forms is still data.
+  - A regular file operand that is a symbolic link to standard input is not resolved.
+- Version: `pdd-analyzers` 0.12.0.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

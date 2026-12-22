@@ -402,7 +402,7 @@
       "Hello there",
       "EOF"
     ],
-    "status": "clean",
+    "status": "indeterminate",
     "findings": []
   },
   {
@@ -607,5 +607,282 @@
     ],
     "status": "clean",
     "findings": []
+  },
+  {
+    "file": "cat-dot-stdin.sh",
+    "lines": [
+      "cat /dev/./stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-double-slash.sh",
+    "lines": [
+      "cat //dev/stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-fd-dot.sh",
+    "lines": [
+      "cat /dev/fd/./0 <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-dev-parent.sh",
+    "lines": [
+      "cat /dev/../dev/stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "pipe-subshell.sh",
+    "lines": [
+      "cat <<'X' | (python3)",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "subshell-input.sh",
+    "lines": [
+      "(python3) <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "group-input.sh",
+    "lines": [
+      "{ python3; } <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "python-dot-stdin.sh",
+    "lines": [
+      "python3 /dev/./stdin <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": []
+  },
+  {
+    "file": "cat-dev-null.sh",
+    "lines": [
+      "cat /dev/null <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "cat-file-only.sh",
+    "lines": [
+      "cat other.txt <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "file"
+    ]
+  },
+  {
+    "file": "pipe-group.sh",
+    "lines": [
+      "cat <<'X' | { python3; }",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-tty.sh",
+    "lines": [
+      "cat /dev/tty <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "cat-relative-dev.sh",
+    "lines": [
+      "cat ../../dev/stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "tee-stdout.sh",
+    "lines": [
+      "cat <<'X' | tee /dev/stdout | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42",
+      "42"
+    ]
+  },
+  {
+    "file": "python-tty.sh",
+    "lines": [
+      "python3 /dev/tty <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "python-c-exec.sh",
+    "lines": [
+      "python3 -c 'import sys;exec(sys.stdin.read())' <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "relay-python-c-exec.sh",
+    "lines": [
+      "cat - <<'X' | python3 -uc 'import sys;exec(sys.stdin.read())'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "bash-c-eval.sh",
+    "lines": [
+      "bash -c 'eval \"$(cat)\"' <<'X'",
+      "echo 42 # body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "node-e-eval.sh",
+    "lines": [
+      "node -e 'eval(require(\"fs\").readFileSync(0, \"utf8\"))' <<'X'",
+      "console.log(42)// body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "python-m-code.sh",
+    "lines": [
+      "python3 -m code <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      ">>> 42",
+      ">>>"
+    ]
+  },
+  {
+    "file": "python-c-print.sh",
+    "lines": [
+      "python3 -c 'import sys; print(sys.stdin.read(), end=\"\")' <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "print(42)# body comment"
+    ]
   }
 ]

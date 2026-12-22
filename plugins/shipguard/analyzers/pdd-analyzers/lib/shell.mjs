@@ -13,10 +13,24 @@ const passing = new Set(['tee']);
 const transforming = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'base64', 'rev', 'fold', 'nl', 'expand', 'unexpand', 'iconv']);
 const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
 const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice']);
-const markers = /#|\/\/|--|\/\*/;
 const standardInput = new Set(['-', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
 
 const base = value => value.slice(value.lastIndexOf('/') + 1);
+
+function inputPath(word) {
+  if (word === '-') return 'input';
+  const parts = [];
+  for (const part of word.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..' && parts.length > 0 && parts.at(-1) !== '..') parts.pop();
+    else parts.push(part);
+  }
+  const path = `${word.startsWith('/') ? '/' : ''}${parts.join('/')}`;
+  if (standardInput.has(path)) return 'input';
+  if (path === '/dev/null') return 'file';
+  if (parts.some(part => ['dev', 'proc', 'fd', 'stdin', '..'].includes(part))) return 'unknown';
+  return 'file';
+}
 
 function language(name) {
   if (/^(python|pypy)[0-9.]*$/.test(name)) return 'python';
@@ -44,16 +58,19 @@ const shellFlags = new Set([...'abefhkmnptuvxBCEHPTilrD']);
 const nodeValued = /^(-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--input-type|--env-file|--title)$/;
 const nodeFlags = /^(-i|--interactive|--no-warnings|--no-deprecation|--trace-warnings|--trace-deprecation|--enable-source-maps|--preserve-symlinks|--abort-on-uncaught-exception|--expose-gc|--experimental-[a-z-]+|--no-experimental-[a-z-]+)$/;
 
+const runsInput = /\b(exec|eval|compile|runpy|source|Function|vm)\b|\$\(\s*cat\b|(^|[;&|(\s])\.\s|\bimport\s*\(|\brequire\s*\(/;
+
 function interpreter(kind, name, args) {
   const words = args.map(item => (item.literal ? item.value : null));
   const unknown = { role: 'unknown', reason: name };
+  const program = text => (text === null || text === undefined || runsInput.test(text) ? { role: 'unknown', reason: `${name} with a program that may run its input` } : { role: 'data' });
   const code = { role: 'code', language: kind };
   let k = 0, fromArgument = false, fromInput = false;
   while (k < words.length) {
     const word = words[k];
     if (word === null) return unknown;
     if (word === '--') { k++; break; }
-    if (standardInput.has(word) || !/^[-+]./.test(word)) break;
+    if (word === '-' || !/^[-+]./.test(word)) break;
     if (kind === 'shell') {
       if (word.startsWith('--')) {
         if (/^--(rcfile|init-file)$/.test(word)) { k += 2; continue; }
@@ -75,37 +92,42 @@ function interpreter(kind, name, args) {
       if (word.startsWith('--') || word[0] === '+') return unknown;
       const letters = [...word.slice(1)];
       for (const [index, letter] of letters.entries()) {
-        if (letter === 'c' || letter === 'm') return { role: 'data' };
+        if (letter === 'm') return unknown;
+        if (letter === 'c') return program(index + 1 < letters.length ? letters.slice(index + 1).join('') : words[k + 1]);
         if (letter === 'W' || letter === 'X') { if (index === letters.length - 1) k++; break; }
         if (!pythonFlags.has(letter)) return unknown;
       }
       k++;
       continue;
     }
-    if (/^(-e|-p|-pe|-ep|--eval|--print)$/.test(word) || /^--(eval|print)=/.test(word)) return { role: 'data' };
+    if (/^(-e|-p|-pe|-ep|--eval|--print)$/.test(word)) return program(words[k + 1]);
+    if (/^--(eval|print)=/.test(word)) return program(word.slice(word.indexOf('=') + 1));
     if (nodeValued.test(word)) { k += 2; continue; }
     if (/^--[a-z0-9-]+=/.test(word) || nodeFlags.test(word)) { k++; continue; }
     return unknown;
   }
-  if (fromArgument) return { role: 'data' };
+  if (fromArgument) return program(words[k]);
   if (fromInput || k >= words.length) return code;
   if (words[k] === null) return unknown;
-  return standardInput.has(words[k]) ? code : { role: 'data' };
+  const operand = inputPath(words[k]);
+  return operand === 'input' ? code : operand === 'unknown' ? unknown : { role: 'data' };
 }
 
 function relay(name, args) {
   const words = args.map(item => (item.literal ? item.value : null));
   if (words.includes(null)) return { role: 'unknown', reason: name };
   let k = 0, exact = true;
-  while (k < words.length && /^-./.test(words[k]) && !standardInput.has(words[k])) {
+  while (k < words.length && /^-./.test(words[k])) {
     if (words[k] === '--') { k++; break; }
     if (name === 'cat' ? words[k] !== '-u' : !/^-[aip]+$/.test(words[k])) exact = false;
     k++;
   }
   const operands = words.slice(k);
-  if (name === 'tee') return operands.some(word => ['/dev/stdout', '/dev/fd/1'].includes(word)) ? { role: 'pass', exact: false } : { role: 'pass', exact };
+  if (name === 'tee') return operands.some(word => inputPath(word) !== 'file') ? { role: 'pass', exact: false } : { role: 'pass', exact };
   if (operands.length === 0) return { role: 'pass', exact };
-  const reading = operands.filter(word => standardInput.has(word)).length;
+  const kinds = operands.map(inputPath);
+  if (kinds.includes('unknown')) return { role: 'unknown', reason: `${name} ${operands.join(' ')}`, unresolved: true };
+  const reading = kinds.filter(kind => kind === 'input').length;
   if (reading === 0) return { role: 'data' };
   return { role: 'pass', exact: exact && reading === operands.length };
 }
@@ -114,7 +136,11 @@ function stdin(name, args) {
   const kind = language(name);
   if (kind) return interpreter(kind, name, args);
   const valueAt = index => args[index]?.literal ? args[index].value : null;
-  if (name === 'source' || name === '.') return standardInput.has(valueAt(0)) && valueAt(0) !== '-' ? { role: 'code', language: 'shell' } : args[0] && !args[0].literal ? { role: 'unknown', reason: name } : { role: 'data' };
+  if (name === 'source' || name === '.') {
+    if (args[0] && !args[0].literal) return { role: 'unknown', reason: name, unresolved: true };
+    const operand = valueAt(0) === null || valueAt(0) === '-' ? 'file' : inputPath(valueAt(0));
+    return operand === 'input' ? { role: 'code', language: 'shell' } : operand === 'unknown' ? { role: 'unknown', reason: name, unresolved: true } : { role: 'data' };
+  }
   if (name === 'eval' || ignoring.has(name)) return { role: 'data' };
   if (others.has(name)) return { role: 'other', interpreter: name };
   if (name === 'cat' || passing.has(name)) return relay(name, args);
@@ -127,7 +153,7 @@ function follow(pipeline, index, via = null, entry = index) {
   if (stage.inputs > (index === entry ? 1 : 0)) return { role: 'unknown', reason: 'several standard inputs', unresolved: true };
   const command = resolve(stage.words);
   if (command.unresolved) return { role: 'unknown', reason: command.unresolved, unresolved: true };
-  if (!command.name) return { role: 'data' };
+  if (!command.name) return { role: 'unknown', reason: 'a stage without a command word', unresolved: true };
   const use = stdin(command.name, command.args);
   if (use.role === 'code' && via) return { role: 'unknown', reason: `${via} | ${command.name}` };
   if (use.role !== 'pass') return use;
@@ -152,7 +178,7 @@ export function analyze(text) {
     const use = follow(pipeline, stage);
     if (use.role === 'other') unclear(say('heredoc-other', { interpreters: use.interpreter }), opened);
     if (use.role === 'unknown' && use.unresolved) unclear(say('heredoc-unknown', { command: use.reason }), opened);
-    if (use.role === 'unknown' && markers.test(content)) unclear(say('heredoc-reader', { command: use.reason }), opened);
+    if (use.role === 'unknown') unclear(say('heredoc-reader', { command: use.reason }), opened);
     if (use.role === 'code' && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: use.language }), opened);
     if (use.role === 'code') { regions.push({ language: use.language, extension: extensionOf[use.language], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets }); return; }
     const command = resolve(pipeline.stages[stage].words);

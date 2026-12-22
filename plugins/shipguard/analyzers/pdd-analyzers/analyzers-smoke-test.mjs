@@ -320,8 +320,8 @@ try {
     ['stdin-for-bash-c.sh', "bash -c 'read x; echo $x' <<'EOF'\n# shown\nEOF\n"],
     ['stdin-for-script.sh', "node app.js <<'EOF'\n// data line\nEOF\n"],
     ['stdout-to-file.sh', 'cat <<EOF > notes.txt | python3\nhello # world\nEOF\n'],
-    ['mail-body.sh', "mail -s hi me <<'EOF'\nHello there\nEOF\n"],
   ]) assert.equal(clean(name, text).inventory.length > 0, true, name);
+  status('mail-body.sh', "mail -s hi me <<'EOF'\nHello there\nEOF\n", 'indeterminate', 3);
   violations('stdin-dash.sh', "python3 - <<'PY'\nprint(42) # body comment\nPY\n", ['comment@2:11']);
   violations('env-quoted.sh', "cat <<'PY' |\nprint(42) # body comment\nPY\nenv -i 'python3'\n", ['comment@2:11']);
   violations('env-assignment.sh', "x=1 env python3 <<'EOF'\nprint(1) # c\nEOF\n", ['comment@2:10']);
