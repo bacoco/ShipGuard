@@ -101,34 +101,55 @@ function merge(entry, part, label, region = null) {
   }
 }
 
+const blockLanguages = [['python', '.py'], ['javascript', '.js'], ['shell', '.sh']];
+
+function place(region, parent) {
+  if (!parent) return region;
+  return { ...region, line: parent.line + region.line - 1, offsets: region.offsets.map((offset, index) => offset + (parent.offsets[region.line - 1 + index] ?? 0)) };
+}
+
+function descend(entry, { regions = [], blocks = [] }, parent) {
+  return [
+    ...regions.map(region => ({ entry, ...place(region, parent), region: place(region, parent) })),
+    ...blocks.flatMap(block => blockLanguages.map(([language, extension]) => ({ entry, language, extension, text: block.text, block: place(block, parent) }))),
+  ];
+}
+
 async function run(args) {
   const identity = { name: manifest.name, version: manifest.version };
   if (!args.length || args.some(arg => arg.startsWith('-'))) return { code: 3, report: { schema: 'pdd-analyzers/1', analyzer: identity, error: 'usage: analyze.mjs <file>...' } };
   const entries = args.map(inspect).map(entry => ({ findings: [], inventory: [], ...entry }));
   const pending = entries.filter(entry => entry.text !== undefined);
   const results = await analyzeUnits(pending);
-  const documents = [];
+  let work = [];
   pending.forEach((entry, index) => {
-    const { regions = [], ...result } = results[index];
+    const { regions, blocks, ...result } = results[index];
     entry.status = 'clean';
     merge(entry, result, '');
-    if (entry.language === 'markdown') documents.push({ entry, regions });
+    work.push(...descend(entry, { regions, blocks }, null));
+    if (entry.language === 'markdown') work.push(...['python-program', 'javascript-program'].map(language => ({ entry, language, text: entry.text, probe: true })));
   });
-  const probes = documents.flatMap(({ entry }) => ['python-program', 'javascript-program'].map(language => ({ entry, language, text: entry.text })));
-  const embedded = documents.flatMap(({ entry, regions }) => regions.map(region => ({ entry, region, ...region })));
-  const units = [...probes, ...embedded];
-  const outcomes = await analyzeUnits(units);
-  units.forEach((unit, index) => {
-    const outcome = outcomes[index];
-    if (unit.region) {
-      merge(unit.entry, outcome, `embedded ${unit.language} block at line ${unit.region.line}: `, unit.region);
-    } else if (outcome.program) {
-      const kind = unit.language === 'python-program' ? 'Python' : 'JavaScript';
-      merge(unit.entry, { status: 'indeterminate', reason: `the content is also a valid ${kind} program (statement at line ${outcome.line}); the extension may be misleading` }, '');
-    } else if (outcome.status) {
-      merge(unit.entry, outcome, '');
-    }
-  });
+  for (let depth = 0; work.length && depth < 4; depth++) {
+    const outcomes = await analyzeUnits(work);
+    const next = [];
+    work.forEach((unit, index) => {
+      const { regions, blocks, ...outcome } = outcomes[index];
+      if (unit.probe) {
+        const kind = unit.language === 'python-program' ? 'Python' : 'JavaScript';
+        if (outcome.program) merge(unit.entry, { status: 'indeterminate', reason: `the content is also a valid ${kind} program (statement at line ${outcome.line}); the extension may be misleading` }, '');
+        else if (outcome.status) merge(unit.entry, outcome, '');
+      } else if (unit.block) {
+        if ((outcome.findings ?? []).some(item => item.rule === 'comment' || item.rule === 'shebang')) {
+          merge(unit.entry, { status: 'indeterminate', reason: `the block without a language at line ${unit.block.line} also reads as ${unit.language} code with a comment; declare its language` }, '');
+        } else if (['unavailable', 'failed'].includes(outcome.status)) merge(unit.entry, outcome, '');
+      } else {
+        merge(unit.entry, outcome, `embedded ${unit.language} block at line ${unit.region.line}: `, unit.region);
+        next.push(...descend(unit.entry, { regions, blocks }, unit.region));
+      }
+    });
+    work = next;
+  }
+  for (const unit of work) merge(unit.entry, { status: 'indeterminate', reason: `embedded code nested more than four levels deep at line ${unit.line}` }, '');
   for (const entry of entries) {
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
     if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';

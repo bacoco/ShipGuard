@@ -1,0 +1,5 @@
+{
+  "python": {
+    "documentation_names": ["__doc__", "getdoc", "getcomments"]
+  }
+}

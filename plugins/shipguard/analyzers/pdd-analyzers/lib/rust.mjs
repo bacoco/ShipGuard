@@ -118,12 +118,26 @@ export function analyze(text) {
     tokens.push({ type: 'punct', value: c, start: i });
     i++;
   }
+  const pairs = { ')': '(', ']': '[', '}': '{' }, open = [];
+  for (const token of tokens) {
+    if (token.type !== 'punct') continue;
+    if ('([{'.includes(token.value)) open.push(token);
+    else if (pairs[token.value] && open.pop()?.value !== pairs[token.value]) return fail('unbalanced delimiters', token.start);
+  }
+  if (open.length) return fail('unbalanced delimiters', open[0].start);
   for (let t = 0; t < tokens.length; t++) {
     if (tokens[t].value !== '#') continue;
     let k = t + 1;
     if (tokens[k]?.value === '!') k++;
-    if (tokens[k]?.value === '[' && tokens[k + 1]?.type === 'ident' && tokens[k + 1].value === 'doc') {
-      findings.push(finding(at, 'doc-reinjection', tokens[t].start, tokens[k + 1].start + 3));
+    if (tokens[k]?.value !== '[') continue;
+    let level = 0;
+    for (let m = k; m < tokens.length; m++) {
+      if (tokens[m].value === '[') level++;
+      if (tokens[m].value === ']' && --level === 0) break;
+      if (tokens[m].type === 'ident' && tokens[m].value === 'doc') {
+        findings.push(finding(at, 'doc-reinjection', tokens[t].start, tokens[m].start + 3));
+        break;
+      }
     }
   }
   findings.sort((a, b) => a.line - b.line || a.column - b.column);

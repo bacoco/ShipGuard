@@ -1,6 +1,7 @@
 import ast
 import io
 import json
+import os
 import sys
 import tokenize
 
@@ -25,11 +26,15 @@ def located(lines, rule, node):
     return entry
 
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "parameters.json"), encoding="utf-8") as handle:
+    DOC_NAMES = tuple(json.load(handle)["python"]["documentation_names"])
+
+
 def python(text):
-    lines = text.splitlines(True) or [""]
+    lines = io.StringIO(text, newline=None).readlines() or [""]
     try:
         tree = ast.parse(text)
-        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+        tokens = list(tokenize.generate_tokens(io.StringIO(text, newline=None).readline))
     except (SyntaxError, tokenize.TokenError, ValueError) as error:
         return {"status": "invalid", "reason": "python syntax: " + str(error.args[0] if error.args else error)}
     findings = []
@@ -52,9 +57,17 @@ def python(text):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (str, bytes)):
             findings.append(located(lines, "docstring" if id(node) in documented else "inert-string", node))
             nested.add(id(node.value))
-        elif isinstance(node, ast.Name) and node.id == "__doc__":
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.JoinedStr):
+            findings.append(located(lines, "inert-string", node))
+            nested.add(id(node.value))
+        elif isinstance(node, ast.Name) and node.id in DOC_NAMES:
             findings.append(located(lines, "doc-reinjection", node))
-        elif isinstance(node, ast.Attribute) and node.attr == "__doc__":
+        elif isinstance(node, ast.Attribute) and node.attr in DOC_NAMES:
+            findings.append(located(lines, "doc-reinjection", node))
+        elif isinstance(node, ast.Constant) and node.value in DOC_NAMES:
+            findings.append(located(lines, "doc-reinjection", node))
+            nested.add(id(node))
+        elif isinstance(node, ast.ImportFrom) and any(alias.name in DOC_NAMES for alias in node.names):
             findings.append(located(lines, "doc-reinjection", node))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in nested and has_space(node.value):
             inventory.append(located(lines, "literal", node))
@@ -117,6 +130,16 @@ def yaml_check(text):
             gap(cursor, start)
         cursor = max(cursor, token.end_mark.index)
         if isinstance(token, yaml.ScalarToken):
+            if token.style in ("|", ">"):
+                header = start + 1
+                while header < len(text) and text[header] in "+-0123456789":
+                    header += 1
+                stop = len(text)
+                for index in range(header, len(text)):
+                    if text[index] in "\r\n":
+                        stop = index
+                        break
+                gap(header, stop)
             if token.style in ("|", ">") or token.start_mark.line != token.end_mark.line:
                 embedded.append(at(start))
             if has_space(token.value):

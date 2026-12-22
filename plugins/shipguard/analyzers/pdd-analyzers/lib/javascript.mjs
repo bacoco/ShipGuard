@@ -1,5 +1,6 @@
 import { locator, finding, literal, hasSpace } from './position.mjs';
 
+const directives = new Set(['use strict', 'use asm', 'use client', 'use server', 'use cache', 'use memo', 'use no memo']);
 const scriptKinds = { '.js': 'JS', '.mjs': 'JS', '.cjs': 'JS', '.jsx': 'JSX', '.ts': 'TS', '.mts': 'TS', '.cts': 'TS', '.tsx': 'TSX' };
 export const extensions = Object.keys(scriptKinds);
 
@@ -34,7 +35,7 @@ export async function analyze(text, extension) {
   const markPrologue = statements => {
     for (const statement of statements) {
       if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
-      prologue.add(statement.expression);
+      if (directives.has(statement.expression.text)) prologue.add(statement.expression);
     }
   };
   const isText = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
@@ -48,8 +49,9 @@ export async function analyze(text, extension) {
       }
     }
     if (ts.isSourceFile(node) || (ts.isBlock(node) && ts.isFunctionLike(node.parent))) markPrologue(node.statements);
-    if (ts.isExpressionStatement(node) && isText(node.expression) && !prologue.has(node.expression)) {
-      inert.add(node.expression);
+    const said = ts.isExpressionStatement(node) ? ts.skipParentheses(node.expression) : null;
+    if (said && (isText(said) || ts.isTemplateExpression(said)) && !prologue.has(said)) {
+      inert.add(said);
       findings.push(finding(at, 'inert-string', node.getStart(file), node.end));
     } else if (prologue.has(node)) {
       inventory.push(literal(at, node.getStart(file), node.end, 'directive'));

@@ -33,7 +33,7 @@ export async function analyze(text) {
   const parser = await load();
   if (!parser) return { status: 'unavailable', reason: 'the markdown-it dependency of pdd-analyzers is not installed' };
   const lines = text.split('\n');
-  const regions = [], unclear = [];
+  const regions = [], blocks = [], unclear = [];
   let body = text;
   if (lines[0].replace(/\r$/, '') === '---') {
     const close = lines.findIndex((line, index) => index > 0 && /^(---|\.\.\.)\r?$/.test(line));
@@ -50,7 +50,10 @@ export async function analyze(text) {
       } else if (token.type === 'fence') {
         const info = token.info.trim().split(/\s+/)[0].toLowerCase();
         if (embedded[info]) regions.push(region(...embedded[info], token.content, at + 1, lines));
-        else if (!inert.has(info)) unclear.push([`embedded ${info} block is not covered`, at]);
+        else if (inert.has(info)) blocks.push(region(null, null, token.content, at + 1, lines));
+        else unclear.push([`embedded ${info} block is not covered`, at]);
+      } else if (token.type === 'code_block') {
+        blocks.push(region(null, null, token.content, at, lines));
       } else if (token.type === 'link_open' || token.type === 'image') {
         const target = token.attrGet(token.type === 'image' ? 'src' : 'href') ?? '';
         const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(target)?.[1].toLowerCase();
@@ -60,6 +63,6 @@ export async function analyze(text) {
     }
   };
   visit(parser.parse(body, {}), 1);
-  if (unclear.length) return { status: 'indeterminate', reason: `markdown: ${unclear[0][0]} at line ${unclear[0][1]}`, findings: [], inventory: [], regions };
-  return { status: 'clean', findings: [], inventory: [], regions };
+  if (unclear.length) return { status: 'indeterminate', reason: `markdown: ${unclear[0][0]} at line ${unclear[0][1]}`, findings: [], inventory: [], regions, blocks };
+  return { status: 'clean', findings: [], inventory: [], regions, blocks };
 }

@@ -138,7 +138,7 @@ try {
   const journal = [
     '# Decision journal', '', 'Version N of a decision is `docs/decisions/<id>/<N>.json`, with N on four digits.', '',
     '## Commands', '', '```bash', 'pdd rule --sha256', 'pdd rule --repo . --install', '```', '',
-    '```text', '# shown as text, never executed', '```', '',
+    '```text', 'decision fictional-choice recorded as version 1', '```', '',
     '- [Contract](docs/contract.md) and [site](https://example.test/docs)', '> Quoted note with `inline code`.', '',
     '| Field | Meaning |', '|---|---|', '| `state` | accepted or superseded |', '',
   ].join('\n');
@@ -202,8 +202,72 @@ try {
   const refused = status('both.md', '<!-- x -->\n\n```python\ny = 2  # c\n```\n', 'indeterminate', 3);
   assert.equal(refused.findings.length, 1, 'embedded findings are still reported when the document is refused');
 
+  const reported = '# Notes\n\n```text\nPDD rule loaded, decision recorded.\n```\n\n```\nversion 1 of fictional-choice\n```\n\n    indented output line\n';
+  clean('plain-blocks.md', reported);
+  hidden('unlabeled.md', '# T\n\n```\nx = 1  # why\n```\n', /block without a language at line 4 also reads as python code with a comment/);
+  hidden('text.md', '# T\n\n```text\nconst a = 1; // why\n```\n', /at line 4 also reads as javascript code with a comment/);
+  hidden('console.md', '# T\n\n```console\n# shown as text, never executed\n```\n', /at line 4 also reads as python code with a comment/);
+  hidden('indented.md', '# T\n\n    echo hi # why\n', /at line 3 also reads as shell code with a comment/);
+  hidden('nested-unlabeled.md', '- item\n\n  ```\n  x = 1  # why\n  ```\n', /at line 4 also reads/);
+
+  violations('dollar-quote.sh', 'grep "fin$" a.txt # why\necho "x"\n', [`comment@1:19`]);
+  violations('dollar-single.sh', 'echo "$\'" # why\necho "x"\n', [`comment@1:11`]);
+  violations('locale.sh', 'echo $"a b" # why\n', [`comment@1:13`]);
+  clean('dollar-end.sh', 'grep "fin$" a.txt\necho "$\'"\n');
+  hidden('param-quote.sh', 'echo "${x:-it\'s}" # why\n', /single quote inside a double-quoted parameter expansion depends on the bash version/);
+  const heredocPython = "python3 - <<'EOF'\nx = 1  # why\nprint(x)\nEOF\n";
+  violations('heredoc-python.sh', heredocPython, [`comment@${where(heredocPython, '# why')}`]);
+  const heredocNode = "cat <<'EOF' | node\nconst a = 1; // why\nEOF\n";
+  violations('heredoc-node.sh', heredocNode, [`comment@${where(heredocNode, '// why')}`]);
+  const heredocTabs = "\tbash <<-'EOF'\n\t\techo a # why\n\tEOF\n";
+  violations('heredoc-tabs.sh', heredocTabs, [`comment@${where(heredocTabs, '# why')}`]);
+  assert.equal(clean('heredoc-data.sh', 'cat <<EOF > notes.txt\nhello # world\nEOF\n').inventory.length, 1);
+  clean('heredoc-clean.sh', "python3 - <<'EOF'\nprint(1)\nEOF\n");
+  hidden('heredoc-expand.sh', 'python3 - <<EOF\nx = "$HOME"\nEOF\n', /here-document expanded before reaching python/);
+  hidden('heredoc-ruby.sh', 'ruby <<EOF\nputs 1\nEOF\n', /here-document passed to ruby, whose code is not covered/);
+  hidden('heredoc-variable.sh', '"$PY" - <<EOF\nx = 1\nEOF\n', /here-document whose command is not a literal word/);
+  const fencedHeredoc = "# T\n\n```bash\npython3 - <<'EOF'\nx = 1  # why\nEOF\n```\n";
+  violations('fenced-heredoc.md', fencedHeredoc, [`comment@${where(fencedHeredoc, '# why')}`]);
+
+  const plpgsql = 'CREATE FUNCTION f() RETURNS int AS $$\nBEGIN\n  RETURN 1; -- why\nEND;\n$$ LANGUAGE plpgsql;\n';
+  violations('plpgsql.sql', plpgsql, [`comment@${where(plpgsql, '-- why')}`]);
+  const block = 'DO $$ BEGIN PERFORM 1; /* why */ END $$;\n';
+  violations('do.sql', block, [`comment@${where(block, '/* why')}`]);
+  const plpython = 'CREATE FUNCTION g() RETURNS int AS $body$\nx = 1  # why\nreturn x\n$body$ LANGUAGE plpython3u;\n';
+  violations('plpython.sql', plpython, [`comment@${where(plpython, '# why')}`]);
+  hidden('plperl.sql', 'CREATE FUNCTION h() RETURNS int AS $$ return 1 $$ LANGUAGE plperl;\n', /function body in plperl is not covered/);
+  hidden('nolang.sql', 'CREATE FUNCTION k() RETURNS int AS $$ SELECT 1 $$;\n', /function body without a declared language/);
+  hidden('quoted-body.sql', "CREATE FUNCTION q() RETURNS int AS 'SELECT 1 -- why' LANGUAGE sql;\n", /function body written as a quoted string/);
+  assert.equal(clean('dollar-data.sql', 'SELECT $$a b -- data$$;\n').inventory.length, 1);
+  status('paren.sql', 'SELECT (1;\n', 'invalid', 3);
+  status('delimiters.rs', 'fn main( {\n', 'invalid', 3);
+
+  const header = status('header.yaml', 'a: | # why\n  text\n', 'indeterminate', 3);
+  assert.deepEqual(found(header), ['comment@1:6']);
+  assert.deepEqual(found(status('keep.yaml', 'b: >-2 # why\n    text\n', 'indeterminate', 3)), ['comment@1:8']);
+  violations('cr.py', 'x=1\r# why\ry=2\r', ['comment@2:1']);
+  violations('crlf.py', 'x = 1\r\n# why\r\ny = 2\r\n', ['comment@2:1']);
+
+  violations('module-sentence.js', "'This module explains itself';\nexport const a = 1;\n", ['inert-string@1:1']);
+  violations('function-sentence.js', "export function f() {\n  'This function explains itself';\n  return 1;\n}\n", ['inert-string@2:3']);
+  violations('paren.js', "('An explanation in parentheses');\nexport const a = 1;\n", ['inert-string@1:1']);
+  violations('template.ts', 'const n = 1;\n`Explains ${n} things`;\nexport { n };\n', ['inert-string@2:1']);
+  const directive = clean('directive.js', "'use client';\nexport const a = 1;\n");
+  assert.deepEqual(directive.inventory.map(item => item.kind), ['directive']);
+  violations('fstring.py', "f'An explanation {1}'\nx = 1\n", ['inert-string@1:1']);
+  violations('getattr.py', "def f(x):\n    return getattr(x, '__doc__')\n", ['doc-reinjection@2:23']);
+  violations('getdoc.py', 'import inspect\n\n\ndef f(x):\n    return inspect.getdoc(x)\n', ['doc-reinjection@5:12']);
+  violations('getcomments.py', 'from inspect import getcomments\n', ['doc-reinjection@1:1']);
+  violations('cfg-attr.rs', '#[cfg_attr(all(), doc = "Notice")]\npub fn f() {}\n', ['doc-reinjection@1:1']);
+  clean('derive.rs', '#[derive(Debug)]\npub struct S;\n');
+
+  const batch = analyze([write('empty.mjs', ''), write('empty.sh', ''), write('filled.py', 'x = 1  # why\n')]);
+  assert.deepEqual(batch.report.files.map(item => item.status), ['clean', 'clean', 'violations'], 'an empty file must not hide the findings of the batch');
+  assert.equal(batch.code, 1);
+  status('empty.json', '', 'invalid', 3);
+
   const bare = join(temp, 'bare');
-  for (const part of ['analyze.mjs', 'package.json', 'lib', 'python']) cpSync(join(here, part), join(bare, part), { recursive: true });
+  for (const part of ['analyze.mjs', 'package.json', 'parameters.json', 'lib', 'python']) cpSync(join(here, part), join(bare, part), { recursive: true });
   const absent = analyze([write('e.js', 'export const a = 1;\n'), write('f.py', 'x = 1\n')], join(bare, 'analyze.mjs'));
   assert.equal(absent.report.files[0].status, 'unavailable');
   assert.equal(absent.report.files[1].status, 'clean');
@@ -212,7 +276,7 @@ try {
   assert.equal(noMarkdown.code, 2);
   assert.equal(absent.code, 2);
 
-  for (const source of ['analyze.mjs', 'lib/position.mjs', 'lib/javascript.mjs', 'lib/rust.mjs', 'lib/shell.mjs', 'lib/sql.mjs', 'lib/json.mjs', 'lib/markdown.mjs', 'python/analyze.py', 'analyzers-smoke-test.mjs']) {
+  for (const source of ['analyze.mjs', 'lib/position.mjs', 'lib/javascript.mjs', 'lib/rust.mjs', 'lib/shell.mjs', 'lib/sql.mjs', 'lib/json.mjs', 'lib/markdown.mjs', 'python/analyze.py', 'parameters.json', 'analyzers-smoke-test.mjs']) {
     const { file } = { file: analyze([join(here, source)]).report.files[0] };
     assert.equal(file.status, 'clean', `${source} must carry no comment: ${JSON.stringify(file.findings)}`);
   }
