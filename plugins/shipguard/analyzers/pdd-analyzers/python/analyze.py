@@ -73,7 +73,7 @@ def textual(node):
 
 
 def pure(node):
-    if isinstance(node, (ast.Constant, ast.Name)):
+    if isinstance(node, ast.Constant):
         return True
     if isinstance(node, ast.JoinedStr):
         return all(pure(part) for part in node.values)

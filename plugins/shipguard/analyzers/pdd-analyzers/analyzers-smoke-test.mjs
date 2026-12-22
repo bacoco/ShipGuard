@@ -254,7 +254,7 @@ try {
   violations('module-sentence.js', "'This module explains itself';\nexport const a = 1;\n", ['inert-string@1:1']);
   violations('function-sentence.js', "export function f() {\n  'This function explains itself';\n  return 1;\n}\n", ['inert-string@2:3']);
   violations('paren.js', "('An explanation in parentheses');\nexport const a = 1;\n", ['inert-string@1:1']);
-  violations('template.ts', 'const n = 1;\n`Explains ${n} things`;\nexport { n };\n', ['inert-string@2:1']);
+  assert.deepEqual(clean('template.ts', 'const n = 1;\n`Explains ${n} things`;\nexport { n };\n').inventory.map(item => item.line), [2]);
   const directive = clean('directive.js', "'use client';\nexport const a = 1;\n");
   assert.deepEqual(directive.inventory.map(item => item.kind), ['directive']);
   violations('fstring.py', "f'An explanation {1}'\nx = 1\n", ['inert-string@1:1']);
@@ -271,7 +271,16 @@ try {
   clean('void-zero.js', 'void 0;\nexport const a = 1;\n');
   violations('ternary.js', 'true ? "Documentation for this module" : "Another documentation";\nexport const a = 1;\n', ['inert-string@1:1']);
   violations('ternary.py', '"Documentation here" if True else "Other text"\nx = 1\n', ['inert-string@1:1']);
-  violations('template-name.js', 'const x = 1;\n`total ${x} items`;\n', ['inert-string@2:1']);
+  assert.deepEqual(clean('template-name.js', 'const x = 1;\n`total ${x} items`;\n').inventory.map(item => item.line), [2]);
+  assert.deepEqual(clean('operand-name.py', 'class Fee:\n    def __add__(self, text):\n        print(text)\nfee = Fee()\nfee + "Order accepted"\n').inventory.map(item => item.line), [5]);
+  assert.deepEqual(clean('shift-name.py', 'import sys\n\n\nclass Flux:\n    def __lshift__(self, text):\n        sys.stdout.write(text)\n        return self\n\n\nout = Flux()\nout << "Sending failed"\n').inventory.map(item => item.line), [11]);
+  assert.deepEqual(clean('pipe-name.py', 'lines | "Write the lines" >> write\n').inventory.map(item => item.line), [1]);
+  assert.deepEqual(clean('format-name.py', 'f"{amount} units"\n').inventory.map(item => item.line), [1]);
+  assert.deepEqual(clean('operand-name.js', 'const amount = { valueOf() { console.log("Order accepted"); return 2; } };\namount + " units";\n').inventory.map(item => item.line), [1, 2]);
+  assert.deepEqual(clean('tuple-name.py', 'reason, "Explain why"\n').inventory.map(item => item.line), [1]);
+  assert.deepEqual(clean('in.js', '"a b" in "c d";\nexport const a = 1;\n').inventory.map(item => item.line), [1, 1]);
+  violations('array.js', '["Explain", "why"];\nexport const a = 1;\n', ['inert-string@1:1']);
+  violations('compare.py', '"Explain why" == "Because"\nx = 1\n', ['inert-string@1:1']);
   assert.deepEqual(clean('interpolated-call.js', 'function pay(text) { console.log(text); }\n`${pay("Order accepted")}`;\n').inventory.map(item => [item.kind, item.line]), [['literal', 2]], 'a call inside an interpolation runs: the statement is not inert and its text stays inventoried');
   assert.deepEqual(clean('interpolated-call.py', 'def pay(text):\n    print(text)\n\n\nf"{pay(\'Order accepted\')}"\n').inventory.map(item => [item.kind, item.line]), [['literal', 5]]);
   assert.deepEqual(clean('ternary-call.js', 'function pay(text) { console.log(text); }\nready ? pay("Order accepted") : pay("Order refused");\n').inventory.length, 2);

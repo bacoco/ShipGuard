@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.5.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.6.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -109,7 +109,7 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 | `comment` | Any comment, including documentation comments and directives written as comments (`# type:`, `// @ts-ignore`, encoding cookies) |
 | `shebang` | Interpreter line at the top of the file |
 | `docstring` | Python module, class or function docstring |
-| `inert-string` | Expression statement with no effect that holds text: an expression made only of literals, names and operators without side effects, for example `'a' + 'b'`, `'a', 'b'`, `void 'a'`, `c ? 'a' : 'b'`, `'a' if c else 'b'`, and f-strings and template literals whose interpolations are themselves without effect; a call anywhere in the statement makes it not inert, and its texts stay in `inventory`; JS/TS prologue strings that are not a known directive |
+| `inert-string` | Expression statement with no effect that holds text: an expression made only of literals and of operators applied to literals, for example `'a' + 'b'`, `'a', 'b'`, `['a', 'b']`, `'a' == 'b'`, `void 'a'`, `true ? 'a' : 'b'`, `'a' if True else 'b'`, and f-strings and template literals whose interpolations are themselves literals; JS/TS prologue strings that are not a known directive. A name, a call, an attribute access, a subscript, or JS `in` and `instanceof` anywhere in the statement makes it not inert, and its texts stay in `inventory`: an operator, a condition or an interpolation applied to a name can run user code (`__add__`, `__lshift__`, `__format__`, `valueOf`, a global getter). Dict and object literals are not reported either: their texts stay in `inventory` |
 | `doc-reinjection` | Python: `__doc__` as a name, an attribute, or any string the analyzer can compute from literals (`'__do' + 'c__'`, `'_' * 2 + 'doc__'`, constant f-strings, `str.join` of literals); `getdoc` or `getcomments` as a name, attribute or import. Rust: `doc = ...`, `doc(...)` or `#[doc]` inside an attribute, `cfg_attr` included; `#[cfg(doc)]` is clean |
 
 `inventory` lists literals that contain whitespace, here-documents that feed no interpreter, and JS

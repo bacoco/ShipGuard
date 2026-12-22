@@ -228,6 +228,46 @@ Two reviews refused `0437260b`. Every case they gave was replayed on `cb9f3a93` 
   (6 analyzer and 3 hook mutations). Inverse witnesses: a call inside an interpolation or a
   conditional stays `clean` with its texts inventoried; a command that writes nothing stays silent.
 
+## D12. Corrections after the reviews A and B of `ee9c3dd7`
+
+Both reviews found useful text refused. An operator applied to a name runs user code in Python
+(`__add__`, `__lshift__`, `__rrshift__`) and in JavaScript (`valueOf`), so the statement prints its
+text. Version 0.5.0 reported it as `inert-string`; deleting it would remove the output.
+
+| Case, fictional content | `ee9c3dd7` (0.5.0) | Now (0.6.0) |
+|---|---|---|
+| `fee + "Order accepted"`, `Fee.__add__` prints its operand (review B) | `inert-string` 5, inventory empty | `clean`, literal 5 in inventory |
+| `amount + " units";`, `valueOf` prints (review B) | `inert-string` 2, inventory 1 | `clean`, inventory 1 and 2 |
+| `sortie << "Envoi impossible"`, `__lshift__` writes (review A) | `inert-string` 11 | `clean`, literal 11 in inventory |
+| `lignes \| "Ecrire les lignes" >> ecrire` (review A) | `inert-string` 9 | `clean`, literal 9 in inventory |
+| `` `total ${x} items`; ``, `f"{amount} units"`, `reason, "Explain why"` | `inert-string` | `clean`, text in inventory |
+| `"a b" in "c d";` (JS, throws `TypeError`) | `inert-string` | `clean`, text in inventory |
+| `'a' + 'b'`, `"a", "b"`, `["a", "b"];`, `"a" == "b"`, `void "a"`, `true ? "a" : "b"`, `f"text {1}"` | `inert-string` | unchanged: `inert-string` |
+| `{"pourquoi": "..."}`, `({ pourquoi: "..." });` | `clean`, text in inventory | unchanged; the contract no longer implies otherwise |
+
+- Choice: `inert-string` is kept for expressions made only of literals and of operators applied to
+  literals. A name or identifier anywhere in the statement makes it active, as a call already did,
+  and its texts go to `inventory` for review. JS `in` and `instanceof` are active too: on a
+  literal right operand they throw.
+- Alternatives rejected: keeping names inert and excluding only operator operands, which still
+  leaves `${x}` and `f"{x}"` (`toString`, `__format__`), sets (`__hash__`), conditions on objects
+  and JS global getters; inferring the type of each name, which needs data flow and imports the
+  analyzer does not have; reporting a new uncertain status, which would change the report schema
+  consumed by the dual review.
+- Dict and object literals. Review A noted that the contract said "made only of literals" while
+  `{"pourquoi": "..."}` and `({ pourquoi: "..." });` were `clean`. Choice: the contract now states
+  that they are not reported and that their texts stay in `inventory`. Alternative not taken:
+  reporting them as `inert-string`, a new refusal rule that needs the requester's agreement first.
+  A `clean` report therefore still requires a review of every `inventory` entry.
+- Tests: review cases above, the JS array rule and the Python comparison rule, which review A found
+  untested. Mutation checks in a throwaway copy: restoring names as inert in Python, restoring
+  identifiers as inert in JavaScript, dropping the `in` exclusion, dropping the array rule and
+  dropping the comparison rule each make `analyzers-smoke-test.mjs` fail.
+- Limits: an operator on two literals of incompatible types (`"a" + 1` in Python, `1n + 1` in JS)
+  raises at run time and is still reported as `inert-string`. The release lot pins the analyzer
+  fingerprint of 0.1.0; it must pin this version once both reviews accept it. No change there.
+- Version: `pdd-analyzers` 0.6.0, because findings change.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

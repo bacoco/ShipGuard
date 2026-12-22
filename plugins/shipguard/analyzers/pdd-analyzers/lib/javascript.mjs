@@ -45,10 +45,9 @@ export async function analyze(text, extension) {
     if (item.kind === K.TrueKeyword || item.kind === K.FalseKeyword || item.kind === K.NullKeyword) return true;
     if (ts.isParenthesizedExpression(item) || ts.isVoidExpression(item) || ts.isTypeOfExpression(item)) return pure(item.expression);
     if (ts.isPrefixUnaryExpression(item)) return item.operator !== K.PlusPlusToken && item.operator !== K.MinusMinusToken && pure(item.operand);
-    if (ts.isBinaryExpression(item)) return !(item.operatorToken.kind >= K.FirstAssignment && item.operatorToken.kind <= K.LastAssignment) && pure(item.left) && pure(item.right);
+    if (ts.isBinaryExpression(item)) return !(item.operatorToken.kind >= K.FirstAssignment && item.operatorToken.kind <= K.LastAssignment) && item.operatorToken.kind !== K.InKeyword && item.operatorToken.kind !== K.InstanceOfKeyword && pure(item.left) && pure(item.right);
     if (ts.isTemplateExpression(item)) return item.templateSpans.every(span => pure(span.expression));
     if (ts.isConditionalExpression(item)) return pure(item.condition) && pure(item.whenTrue) && pure(item.whenFalse);
-    if (ts.isIdentifier(item)) return true;
     if (ts.isArrayLiteralExpression(item)) return item.elements.every(pure);
     return false;
   };
