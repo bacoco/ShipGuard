@@ -1,0 +1,33 @@
+Tue Dec 22 13:14:21 UTC 2026
+9d080cbda1ca2f23796471a7a364142496868dcb
+$ python3 -B scripts/prepare_release_inputs.py "$SHIPGUARD" "$SHIPGUARD_COMMIT" "$PDD" "$PDD_COMMIT"
+{"shipguard": "1af2ce1dc59eeadd128ac9d372911cf320247d53", "analyzer_tree": "f57edd9a9e59f667db61cb52618b0d51311341e5", "pdd": "2ba33766ff18193d140739d157b6c38c6dbd97fc"}
+{
+  "rule": {
+    "version": "1.0.0",
+    "sha256": "5b8b5a7af37745dab26302f56baa6543b06fb2270fd0b5bf305d6fe44f3164d0",
+    "commit": "2ba33766ff18193d140739d157b6c38c6dbd97fc"
+  },
+  "analyzers": {
+    "version": "0.3.0",
+    "source_sha256": "70d80c1eaa79ef73016eaf7e9bb9533c5e7312f2dc4bee72784cab2df1781401",
+    "rule": {
+      "version": "1.0.0",
+      "sha256": "5b8b5a7af37745dab26302f56baa6543b06fb2270fd0b5bf305d6fe44f3164d0"
+    }
+  }
+}
+$ python3 -B scripts/prepare_release_inputs.py "$target" "$integrated" "$PDD" "$PDD_COMMIT"
+{"shipguard": "9f598ea1935352071662679711405bc5036ee91c", "analyzer_tree": "f57edd9a9e59f667db61cb52618b0d51311341e5", "pdd": "2ba33766ff18193d140739d157b6c38c6dbd97fc"}
+MATCH analyzer tree and proposal. Only rule commit differs from previous rehearsal.
+$ git rev-parse HEAD HEAD^{tree}
+11ad07c04413edb32973d0b348a851d260acb6d3
+164f300712e69a189b6773ad7b6b860f36142194
+$ python3 -B scripts/release_evidence.py build v2.18.7 "$(git rev-parse HEAD)" "$STAGE" --pdd "$PDD"
+added 8 packages in 746ms
+Staged local artifacts. Provenance has not been verified.
+Bundle identical 527 768b3ebbaf247b6de7fd122b2fb9506147a96bad9a03fdb49e5793269fe562ec
+Manifest SHA-256 aecdd4dfc61f6393db83d5e1672fe64f294906c6183f54c0f7e7c4a6b0d489d4
+$ python3 -B scripts/release_evidence.py verify v2.18.7 "$(git rev-parse HEAD)" "$STAGE"
+Error: HTTP 404: Not Found
+exit 1, empty stdout

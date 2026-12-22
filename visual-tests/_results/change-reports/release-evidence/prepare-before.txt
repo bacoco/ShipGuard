@@ -1,0 +1,5 @@
+2026-12-22 13:12:08 UTC
+57885ed62fde1d69da1397d956ad5ec30a7067e6
+$ python3 -B scripts/prepare_release_inputs.py "$SHIPGUARD" "$SHIPGUARD_COMMIT" "$PDD" "$PDD_COMMIT"
+python3: can't open file 'scripts/prepare_release_inputs.py': [Errno 2] No such file or directory
+exit 2

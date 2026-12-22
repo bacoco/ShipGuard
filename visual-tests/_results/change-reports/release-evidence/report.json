@@ -9,7 +9,7 @@
   ],
   "revisions": {
     "base": "c198d4bfda33f0e3dcfd63d557bc9cf4f372682e",
-    "head": "b8198bcd04c9021bd965d5011a4162f2b230d6e5"
+    "head": "9d080cbda1ca2f23796471a7a364142496868dcb"
   },
   "changes": [
     {
@@ -96,6 +96,31 @@
       "after": {
         "src": "screenshots/refusal-after.png",
         "caption": "2026-12-22 11:03 UTC at b8198bcd. The same four edits each cause a failed assertion."
+      }
+    },
+    {
+      "id": "prepare-inputs",
+      "title": "Prepare an input proposal from Git objects",
+      "problem": "The version and digest must change together after the reviewed analyzer tree changes.",
+      "decision": "Read explicit commits in two trusted repositories and use the existing fingerprint algorithm. Leave the tracked declaration unchanged.",
+      "impact": "The lot and integrated tree produced identical JSON. A disposable build using the proposal reproduced the previous 527-file bundle.",
+      "risk": "Git object identity alone cannot authenticate publication. The hosted verifier refused the local manifest.",
+      "files": [
+        "docs/pdd/release-evidence.md",
+        "scripts/prepare_release_inputs.py",
+        "scripts/test_release_evidence.py"
+      ],
+      "tests": [
+        "python3 -B scripts/test_release_evidence.py",
+        "Compare input proposals and analyzer tree IDs, then run the ordinary build in a temporary clone."
+      ],
+      "before": {
+        "src": "screenshots/prepare-before.png",
+        "caption": "2026-12-22 13:12 UTC at 57885ed6. Command missing. Interpreter and checkout paths omitted."
+      },
+      "after": {
+        "src": "screenshots/prepare-after.png",
+        "caption": "2026-12-22 13:14 UTC at 9d080cbd. Selected command output. See prepare-after.txt for build and verification details."
       }
     }
   ]

@@ -268,3 +268,31 @@ and compares the complete JSON contract with those bytes, installs locked
 dependencies and probes the package. Only the tagged workflow and the
 existing consumer checks can establish hosted provenance. A local Git
 object ID does not authenticate a repository, reviewer or release.
+
+#### Local comparison
+
+At `9d080cbd`, the [preparation command](../../scripts/prepare_release_inputs.py)
+used #293 at `1af2ce1d` and the [producer PR](https://github.com/bacoco/progressive-disclosure-documentation/pull/9)
+at `2ba33766`. The pinned `60c98271` is an ancestor of that producer.
+The two producer commits differ in code. Both returned the same rule
+contract, version 1.0.0, 3,320 bytes and SHA-256 matching the tracked
+rule. GitHub reported unsigned commits for the two producer revisions
+and the analyzer candidate. These are source comparisons only.
+
+In a temporary clone, apply the full #293 diff and the #291 diff through
+`dd11d412` from `c198d4bf`. The standalone analyzer commit and the
+combined source returned the same analyzer tree and byte-identical
+proposal. Using this proposal only in that clone reproduced the
+[previous installation rehearsal](https://github.com/bacoco/ShipGuard/pull/292#issuecomment-7951938329)
+bundle exactly. The manifest changed to record the new source commits.
+The tracked pins in this PR stayed unchanged. A local replacement ref
+did not change the proposal. A command returning success without the
+JSON failed the regression test.
+
+Compare the [baseline](../../visual-tests/_results/change-reports/release-evidence/prepare-before.txt)
+and [new output](../../visual-tests/_results/change-reports/release-evidence/prepare-after.txt).
+The latter includes the integrated build and real verification attempt.
+GitHub CLI 2.108.0 accepted the policy flags. GitHub returned HTTP 404 for
+the local manifest and verification exited 1 with empty stdout. Before
+release, freeze the inputs, review the final pair and integrated content,
+and require hosted verification on the reviewed stable tag.
