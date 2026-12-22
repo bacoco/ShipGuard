@@ -472,9 +472,10 @@ the three lots under review also change.
 
 Run [Stage release evidence](release-evidence.md#stage-and-verify) on the
 tag, then `release_evidence.py verify` as described above. It needs a `gh`
-that accepts `gh attestation verify --signer-digest`. The installed gh
-2.62.0 refuses that option, so verification needs a newer gh. That is a
-tool update on the machine, not an account or a key.
+that accepts `gh attestation verify --signer-digest`: gh 2.62.0 on Dev
+refuses it, gh 2.103.2 on Prod accepts it. A consumer verifying with
+`--cert-identity`, which gh 2.62.0 accepts, binds the workflow identity
+instead of the signer digest.
 
 ### Method without an attestation
 
@@ -538,11 +539,11 @@ Node 22.14.0, npm 10.9.2, Python 3.9.6, gh 2.62.0.
 
 | Item | State |
 | --- | --- |
-| GitHub Actions on the repository | disabled (Loïc's API check); `release-evidence.yml` has never run; settings unchanged |
+| GitHub Actions on the repository | disabled according to the global control's API check; `release-evidence.yml` has never run; settings unchanged |
 | Workflow actions | pinned by full sha: checkout `11d5960a`, setup-node `49933ea5`, upload-artifact `ea165f8d`, download-artifact `634f93cb`, attest `1e69f48a` |
 | Workflow scripts | `check-consistency.mjs`, `test_release_evidence.py`, `release_evidence.py`, `check-release-components.mjs`, `release-rule.cjs` present and passing locally |
 | Lockfiles | `package-lock.json` (integrity per package); PyYAML archive sha256 in `python-dependencies.json` |
 | Rule pin | `release/inputs.json` rule 1.0.0 `5b8b5a7a…` at `60c98271`, analyzers 0.13.0 `b2c3efaa…` |
 | Tag | none; `prepare-release.mjs` then tag after merge, on the owner's signal |
-| `gh` | 2.62.0 refuses `--signer-digest` |
+| `gh` | `release_evidence.py verify` uses `--signer-digest`, refused by gh 2.62.0 on Dev and available on Prod (gh 2.103.2). The consumer's own check with `--cert-identity` works with gh 2.62.0 |
 | Not verified | a live Claude Code or Codex session obeying the hook answers; the workflow on GitHub |
