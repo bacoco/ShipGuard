@@ -1,0 +1,66 @@
+---
+name: sg-task-code-review
+description: "Task-scoped independent implementation review (Agent A) on a single immutable snapshot. Checks code, tests, contracts, purity, three-family separation, and consumer isolation without documentation or added loaders. Report-only; preserves repository-wide sg-code-audit."
+---
+
+# /sg-task-code-review — Task Implementation Review (Agent A)
+
+Perform a dedicated, task-scoped implementation review on one immutable candidate snapshot. Reuse the verification discipline of `sg-code-audit`, `sg-process-check`, `sg-test-audit`, and `sg-change-report` without launching repository-wide audits for a task change.
+
+## Scope and boundaries
+
+- **Report-only.** Never edit source files, tests, parameters, resources, or external decision records.
+- **Distinct from author and Agent B.** Must run with an `identity_id` and `session_id` distinct from both the task author and the Agent B algorithm reviewer. Avoid sharing a model family with Agent B whenever multiple families are available; record `model_family` explicitly.
+- **Single immutable snapshot.** Review the exact candidate captured by `plugins/shipguard/task-review/cli.mjs snapshot` (including staged, unstaged, untracked, deleted, renamed, mode-changed, and generated files alongside `base_sha`, loaded rules, parameters, resources, contracts, manifest, and consumer proofs).
+- **Preserves repository-wide audits.** `sg-code-audit` remains the separate lane for full-repository inventory, migrations, and wide audits.
+- **Trial verdicts never certify.** When running a pilot, fixture, or rehearsal, emit `verdict_origin: "trial"`. Only a live, independent review on a valid snapshot with `write_tracking.status` equal to `complete` or `replayed_proven` (with proof digest) can produce `verdict_origin: "live"`.
+
+## What Agent A checks (independently of hooks)
+
+1. **Code and contracts** — Correctness of changed behavior, boundary checks, error handling, backward compatibility, and impacted callers/dependencies.
+2. **Purity and zero reinjection** — Zero comments, headers, TODOs, shebang directives in comment syntax, inert explanatory strings, or reinjected documentation in code or generated outputs (including via JSON, annotations, docstrings, decorators, metadata, or generators).
+3. **Three-family separation** — Code stays executable logic and required literals; settings live in validated parameter files; operational texts live in versioned resources consumed explicitly. Developer prose, history, and justifications stay outside the product.
+4. **Consumer isolation** — Verify the product starts and executes its real consumers without external decision records or documentation files. Challenge any dependency created solely by an added loader: compare results with the text, without the text, and without both the text and the added loader.
+5. **Tests and coverage** — Confirm changed and affected tests exercise the authorized action in both the reported and ordinary valid cases and fail if the action is skipped or a required resource/constraint is removed.
+6. **Tool and rule binding** — Verify `snapshot_digest`, `tree_digest`, `tool_version`, `rule_sha256`, and `analyzer_versions` match the snapshot.
+
+## Optional advisory specialists
+
+If the orchestrator activates `sg-task-specialists`, Agent A must seal its own initial analysis (`plugins/shipguard/task-review/cli.mjs seal --role=agent-a`) before receiving sealed outputs from specialists 2, 3, or 4. Specialists cannot vote and never replace Agent A's verdict.
+
+## Output verdict contract
+
+Emit one structured JSON verdict bound to the exact snapshot:
+
+```json
+{
+  "role": "agent-a",
+  "identity_id": "<unique-reviewer-id>",
+  "session_id": "<unique-session-id>",
+  "model_family": "<family-or-empty>",
+  "verdict_origin": "live",
+  "cycle": 1,
+  "snapshot_digest": "<sha256>",
+  "tree_digest": "<sha256>",
+  "decisions_digest": "<sha256>",
+  "tool_binding": {
+    "tool_name": "shipguard-task-review",
+    "tool_version": "1.0.0",
+    "rule_sha256": "<sha256>",
+    "analyzer_versions": {}
+  },
+  "decision": "approve | reject | changes_requested | abstain | unavailable",
+  "rationale": "<concise motivated justification citing concrete files, contracts, and evidence>",
+  "findings": [],
+  "loader_challenges": [],
+  "uncovered": []
+}
+```
+
+## Disagreement, invalidation, and cycle limit
+
+- Never read Agent B's verdict before depositing Agent A's verdict.
+- Any modification to the snapshot assiette (code, files, parameters, resources, rules, decisions, manifest, consumer proofs, or substantive issue/PR content) invalidates both Agent A and Agent B verdicts and requires a fresh snapshot and a full dual review.
+- Publishing verdicts, acknowledgements, or non-substantive comments never changes `assiette_digest` and never restarts review.
+- Persistent disagreement is capped at **2 correction cycles** (`cycle > 2` yields `arbitration_required` while keeping the block active until both approvals are recorded on the same valid snapshot).
+- If `write_tracking.status` is `lost_unproven` or `unknown`, do not approve or certify retroactively.

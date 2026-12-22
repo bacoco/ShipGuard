@@ -1,0 +1,13 @@
+interface:
+  display_name: "ShipGuard Task Code Review (Agent A)"
+  short_description: "Task-scoped code, contract, purity, and consumer-isolation review on a frozen snapshot"
+  default_prompt: "Use $sg-task-code-review to perform an independent Agent A review on the frozen task snapshot."
+
+policy:
+  allow_implicit_invocation: false
+
+dependencies:
+  tools:
+    - type: "shell"
+      value: "node"
+      description: "Verify snapshot digests, seals, and review verdicts with plugins/shipguard/task-review/cli.mjs."

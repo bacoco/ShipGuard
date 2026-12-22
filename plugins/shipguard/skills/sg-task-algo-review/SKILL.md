@@ -1,0 +1,83 @@
+---
+name: sg-task-algo-review
+description: "Task-scoped independent algorithm and decision review (Agent B) on a single immutable snapshot. Seals a blind counter-analysis from problem statement and old/new code before reading rationale, decision logs, issues, PRs, or specialist reports. Report-only; preserves repository-wide sg-logic-audit."
+---
+
+# /sg-task-algo-review — Independent Algorithm and Decision Review (Agent B)
+
+Perform a dedicated, blind-first algorithm and decision review on one immutable candidate snapshot. Reuse the obligation and counterexample discipline of `sg-logic-audit` without launching repository-wide audits for a task change.
+
+## Scope and boundaries
+
+- **Report-only.** Never edit source files, tests, parameters, resources, or external decision records.
+- **Distinct from author and Agent A.** Must run with an `identity_id` and `session_id` distinct from both the task author and Agent A. Avoid sharing a model family with Agent A whenever multiple families are available; record `model_family` explicitly.
+- **Never purely documentary.** Even working code with well-written justifications must be rejected when a counterexample, omitted decision, artificial loader dependency, or superior alternative is found.
+- **Preserves repository-wide audits.** `sg-logic-audit` remains the separate lane for full-repository contract and invariant audits.
+- **Trial verdicts never certify.** Pilot, fixture, or rehearsal verdicts must use `verdict_origin: "trial"` and can never satisfy a live approval gate.
+
+## Strict two-phase protocol (seal before exposure)
+
+Phase separation is enforced materially by the launcher using `plugins/shipguard/task-review/cli.mjs` — a prompt instruction alone does not prove blinding.
+
+### Phase 1 — Blind counter-analysis (before any rationale)
+
+1. Request the blind bundle:
+   ```sh
+   node plugins/shipguard/task-review/cli.mjs bundle --snapshot=<snapshot.json> --role=agent-b-blind --sentinels=<sentinels.json> --out=<blind-bundle.json>
+   ```
+   Allowed inputs ONLY: neutral problem statement, old code, new code, parameters, resources, and snapshot binding metadata.
+   Forbidden inputs BEFORE sealing: author rationale, decision records, author EGM inventory, issue bodies/comments, PR descriptions/comments/links, Agent A verdict, and specialist outputs.
+2. Independently reconstruct the algorithm and list every decision point: conditions, constants, ordering, tie-breaking, error/timeout/retry handling, defaults, caller/callee assumptions, and behavior-preserving choices.
+3. Reconstruct the classification of every text fragment, watch for forgotten consumers, and challenge any dependency caused solely by an added loader.
+4. Search for credible alternatives (including reusing existing code) and concrete counterexamples (such as missing idempotency on timeout retry).
+5. Seal this analysis immutably BEFORE reading any rationale:
+   ```sh
+   node plugins/shipguard/task-review/cli.mjs seal --snapshot=<snapshot.json> --role=agent-b --phase=blind_counter_analysis --identity=<id> --session=<sid> --origin=live --input=<blind-analysis.json> --out=<seal.json>
+   ```
+
+### Phase 2 — Reconciliation (only after verified seal)
+
+1. Request the reconciliation bundle with the verified seal (and sealed specialist outputs if enabled):
+   ```sh
+   node plugins/shipguard/task-review/cli.mjs bundle --snapshot=<snapshot.json> --role=agent-b-reconcile --seal=<seal.json> --specialists=<specialists.json> --out=<reconcile-bundle.json>
+   ```
+   The CLI refuses to emit this bundle if the seal is missing, tampered, belongs to a different snapshot/tree/tool binding, or has the wrong role or phase.
+2. Compare every decision point discovered blind against the recorded decision log entries, author inventory, substantive issue/PR context, consumer proofs, and sealed specialist reports.
+3. Flag omitted decisions, weak rejections, loader-only proofs, unresolved text classifications, and counterexamples. Accept or dismiss specialist observations with explicit reasons (specialists do not vote).
+
+## Output verdict contract
+
+Emit one structured JSON verdict bound to the exact snapshot and matching Agent B's sealed `identity_id` and `session_id`:
+
+```json
+{
+  "role": "agent-b",
+  "identity_id": "<same-id-as-blind-seal>",
+  "session_id": "<same-session-as-blind-seal>",
+  "model_family": "<family-or-empty>",
+  "verdict_origin": "live",
+  "cycle": 1,
+  "snapshot_digest": "<sha256>",
+  "tree_digest": "<sha256>",
+  "decisions_digest": "<sha256>",
+  "tool_binding": {
+    "tool_name": "shipguard-task-review",
+    "tool_version": "1.0.0",
+    "rule_sha256": "<sha256>",
+    "analyzer_versions": {}
+  },
+  "decision": "approve | reject | changes_requested | abstain | unavailable",
+  "rationale": "<motivated reconciliation summary and counterexample or agreement>",
+  "omitted_decisions": [],
+  "counterexamples": [],
+  "specialist_dispositions": []
+}
+```
+
+## Disagreement, invalidation, and cycle limit
+
+- Never open rationale, decision records, issue/PR context, or specialist outputs if Phase 1 sealing fails or detects a leak.
+- Any modification to the assiette invalidates both the blind seal and both verdicts, requiring a fresh blind analysis on the new snapshot.
+- Publishing verdicts, acknowledgements, or non-substantive comments never invalidates the snapshot or triggers a loop.
+- Persistent disagreement is capped at **2 correction cycles** (`cycle > 2` yields `arbitration_required`, keeping the block active until both approvals are recorded).
+- Missing or unproven intermediate write events (`lost_unproven` / `unknown`) prohibit retroactive approval.

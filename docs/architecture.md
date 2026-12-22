@@ -6,7 +6,7 @@ Code audit narrows the field. Logic Audit checks declared contracts and invarian
 
 ## Skills Overview
 
-ShipGuard is composed of 23 canonical skills plus one deprecated alias: a cross-skill mission guard, independent verification lanes, self-improvement, macro recording, durable change reports, and a bounded reference-comparison prompt. `sg-ship` orchestrates the applicable verification lanes end to end.
+ShipGuard is composed of 26 canonical skills plus one deprecated alias: a cross-skill mission guard, independent verification lanes, task-scoped dual-review protocols, self-improvement, macro recording, durable change reports, and a bounded reference-comparison prompt. `sg-ship` orchestrates the applicable verification lanes end to end.
 
 | Skill | Purpose | Input | Output |
 |-------|---------|-------|--------|
@@ -18,6 +18,9 @@ ShipGuard is composed of 23 canonical skills plus one deprecated alias: a cross-
 | `sg-model-scope-test` | Probe model and effort combinations for scope-protection behavior | Requested model/effort matrix | `PASS`, `FAIL`, or `UNAVAILABLE` per configuration |
 | `sg-beat-reference` | Build a bounded prompt that compares an artifact against a named, fetchable reference | Quality goal + reference + ceiling | Paste-ready comparison-loop prompt |
 | `sg-gauntlet` | Deprecated compatibility alias for `sg-beat-reference` | Former command | Delegates to canonical skill |
+| `sg-task-code-review` | Task-scoped independent implementation review (Agent A) on a frozen snapshot; report-only | Frozen task snapshot | Bound Agent A verdict JSON |
+| `sg-task-algo-review` | Task-scoped blind-first algorithm and decision review (Agent B) with sealed counter-analysis before rationale exposure; report-only | Blind bundle, then sealed reconciliation bundle | Sealed blind analysis + bound Agent B verdict JSON |
+| `sg-task-specialists` | Four optional non-voting advisory specialists with launcher-enforced input isolation | Bounded per-specialist snapshot bundle | Sealed advisory reports (`voting: false`) |
 | `sg-ship` | Conversational orchestrator -- proposes scope once, then code -> applicable logic and boundary -> process -> visual -> review | User request + repo diff | Unified review across applicable signals |
 | `sg-code-audit` | Parallel AI codebase audit -- dispatches agents to find and fix bugs | Repo source code | `audit-results.json` (structured bug list) |
 | `sg-logic-audit` | Check procedures and algorithms against traceable contracts/invariants; report only | Diff or named procedure/algorithm | `logic-results.json` + `logic-report.md` |

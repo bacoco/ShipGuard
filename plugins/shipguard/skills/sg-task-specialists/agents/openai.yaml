@@ -1,0 +1,13 @@
+interface:
+  display_name: "ShipGuard Task Advisory Specialists"
+  short_description: "Four optional non-voting specialists with launcher-enforced input isolation"
+  default_prompt: "Use $sg-task-specialists to build bounded inputs, seal advisory outputs, and check leaks for the four specialists."
+
+policy:
+  allow_implicit_invocation: false
+
+dependencies:
+  tools:
+    - type: "shell"
+      value: "node"
+      description: "Build bounded specialist bundles, seal reports, and check leaks with plugins/shipguard/task-review/cli.mjs."

@@ -61,7 +61,8 @@ plugins/shipguard/                   # The plugin itself
 ├── hooks/hooks.json                 # Mission-lock + opt-in dialogue checks
 ├── docs/                            # sandbox.md, codex-migration.md
 ├── examples/                        # e.g. client-validation-report.html
-└── skills/                          # 23 canonical skills + 1 deprecated alias
+├── task-review/                     # Dependency-free task review contract, CLI, and smoke test
+└── skills/                          # 26 canonical skills + 1 deprecated alias
     ├── grill-goal/                  # Human interview → confirmed synthesis → standalone Markdown goal
     ├── sg-pre-review/               # Explicit interfaces-first review before coding
     ├── sg-skill-discovery/          # Project skill discovery and review after use
@@ -70,6 +71,9 @@ plugins/shipguard/                   # The plugin itself
     ├── sg-model-scope-test/         # Read-only model/effort scope probes + scorer
     ├── sg-beat-reference/           # Paste-ready compare/improve loop against a named reference
     ├── sg-gauntlet/                 # Deprecated alias for sg-beat-reference
+    ├── sg-task-code-review/         # Task-scoped implementation review (Agent A)
+    ├── sg-task-algo-review/         # Blind-first sealed algorithm and decision review (Agent B)
+    ├── sg-task-specialists/         # Four optional non-voting advisory specialists
     ├── sg-ship/                     # Orchestrator: full pipeline on a diff
     ├── sg-code-audit/               # Parallel audit agents + verification
     ├── sg-logic-audit/              # Contracts, invariants, paths, counterexamples
