@@ -9,7 +9,7 @@
   ],
   "revisions": {
     "base": "c198d4bfda33f0e3dcfd63d557bc9cf4f372682e",
-    "head": "df0dd951412d74e1317bbe8cebc956181ef22c53"
+    "head": "b8198bcd04c9021bd965d5011a4162f2b230d6e5"
   },
   "changes": [
     {
@@ -71,6 +71,31 @@
       "after": {
         "src": "screenshots/isolation-after.png",
         "caption": "2026-12-22 10:54 UTC at 5d58cf8. Same competing package and runtime. All fixture checks pass."
+      }
+    },
+    {
+      "id": "refusal-coverage",
+      "title": "Catch regressions in four release checks",
+      "problem": "The rehearsal passed when any one of four safety checks was skipped in a disposable copy.",
+      "decision": "Run a failing local process and exercise archive members, dependency files and changed source bytes separately. See the four independent edits in the decision record.",
+      "impact": "Each deliberate regression now fails the rehearsal. The normal integrated build produced the same bundle digest as the previous rehearsal.",
+      "risk": "A local process exit tests failure handling only. Hosted attestation remains unverified.",
+      "files": [
+        "docs/pdd/release-evidence.md",
+        "scripts/test_release_evidence.py"
+      ],
+      "tests": [
+        "python3 scripts/test_release_evidence.py with one change per run as described in docs/pdd/release-evidence.md",
+        "Clean fixture on Python 3.14.0 with PDD installed",
+        "Integrated rehearsal on tree 3582fc4b5bc302cd39d7bb4c6f81db609ed5839d"
+      ],
+      "before": {
+        "src": "screenshots/refusal-before.png",
+        "caption": "2026-12-22 11:01 UTC at 6deab601. Exit 0 means the test missed a regression."
+      },
+      "after": {
+        "src": "screenshots/refusal-after.png",
+        "caption": "2026-12-22 11:03 UTC at b8198bcd. The same four edits each cause a failed assertion."
       }
     }
   ]

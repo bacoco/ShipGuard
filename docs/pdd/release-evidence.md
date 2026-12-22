@@ -214,3 +214,20 @@ Exercise archive parsing directly so the outer digest cannot mask a missing
 member check. Supply a controlled npm output directory and change only a
 fixture Git index to isolate the last two checks. Keep the ordinary repeat
 build as the positive control. None of these fixtures can attest a release.
+
+Each edit gave [exit 0 before](../../visual-tests/_results/change-reports/release-evidence/refusal-before.txt)
+and [exit 1 after](../../visual-tests/_results/change-reports/release-evidence/refusal-after.txt)
+at `b8198bcd04c9021bd965d5011a4162f2b230d6e5`. The unmodified rehearsal
+also passed on Python 3.14.0 with PDD installed. It exercises missing,
+truncated and altered bundles, an invalid tag, a missing marketplace,
+unsafe archive modes, links and invalid paths.
+
+The [new integrated rehearsal](../../visual-tests/_results/change-reports/release-evidence/integrated-a.txt)
+used the same two input commits recorded above. The standalone build
+stopped before creating output. Applying the #293 diff in a temporary
+clone yielded tree `3582fc4b5bc302cd39d7bb4c6f81db609ed5839d`.
+The rehearsal and package probes passed and all 346 archive entries
+reproduced the previous bundle digest. The installed gh 2.62.0 rejected
+`--signer-digest`. Keep publication blocked until the accepted integrated
+revision has both reviews and the hosted attestation passes verification
+with a compatible client.
