@@ -76,7 +76,26 @@ Starting from `origin/main` at `c198d4bf`, issue `#289` requests two task-specif
 - **CLI preserves state policy (V8):** `cli.mjs verify` passes `requireDistinctModelFamilies: true` only when the flag is set and `undefined` otherwise, preserving `state.require_distinct_model_families: true`.
 - **Envelope-only forbidden-key/URL checks on blind bundles (V9) and tolerant percent-decoding:** Source file contents (`old_code_entries[].content`, `new_code_entries[].content`, `parameters[].content`, `resources[].content`, `code_excerpt[].content`) remain opaque to forbidden-key and issue/PR-URL checks so legitimate code containing API URLs or JSON keys named `why`/`decisions` is not falsely blocked, while sentinels are always scanned everywhere (including after a stray `%` via `decodePercentSequences`).
 
-### 9. Limits and remaining checks
+### 9. Hardening from second round of independent reviews (A and B)
+
+- **Mandatory live `--repo` in `cli.mjs verify` (B1):** Removed reliance on caller-supplied `current_snapshot` in CLI mode; `verify` requires `--repo` and recomputes freshness directly from the Git working tree (`missing_live_repo` if omitted).
+- **Exact blind-bundle projection matching (B2):** `evaluateReviewState` recomputes `makeBlindProjection(snapshot)` and rejects any missing field, extra key (such as an injected author note), or altered code/parameter/resource payload (`blind_bundle_projection_mismatch`).
+- **Complete changed-file coverage (B3):** `validateChangedCoverage` requires every non-deleted changed path to appear in `new_code_entries`, `parameters`, or `resources`, and every modified/deleted/renamed old path to appear in `old_code_entries`. `snapshotFromWorktree` checks `parameters` and `resources` against disk just like `new_code_entries`.
+- **Consumer-proof provenance and `pure_explanation` sensitivity (B4):** `validateTextProofs` rejects `simulated: true`, requires explicit `verdict_origin: "live"` and `evidence_kind: "measured"`, requires revision binding, and rejects `pure_explanation` entries whose removal alters output (`pure_explanation_changes_output`).
+- **Strict `write_tracking` binding and replay artifact (B5):** `complete` and `replayed_proven` both require matching `base_sha`, `tree_digest`, and `git_tree_oid` (when present) and preserve non-array `missing_versions` so invalid types fail with `invalid_missing_versions_type`. `replayed_proven` rejects all-zero `replay_proof_digest` and requires a matching `replay_proof` object with at least two version entries.
+- **Cycle, specialist independence, and CLI parity:** Verdicts require explicit non-negative `cycle`; specialists must match the active `cycle` and be distinct from `author`, `agent-a`, and `agent-b` before delivery; `check-leak` unwraps `bundle` envelopes and shares `BLIND_CODE_CONTENT_PATHS` (now including `$.tests[]`); boolean flags (`--require-distinct-families`, `--allow-trial`) parse strictly; optional `--expected-rule-sha256` detects mismatched rule digests and all-zero `rule_sha256` is rejected.
+
+#### Interface changes for orchestrators
+
+- `cli.mjs verify` now strictly requires `--repo <path>` (fails with exit `1`, `missing_live_repo` if omitted).
+- `cli.mjs bundle` accepts `--author <file>` (and checks `snapshot.author` automatically when embedded) to reject author-as-specialist before delivery.
+- `cli.mjs snapshot` and `cli.mjs verify` accept optional `--expected-rule-sha256 <hex>`.
+- `write_tracking` (`complete` / `replayed_proven`) requires `base_sha`, `tree_digest`, and `git_tree_oid` (when present); `replayed_proven` additionally requires `replay_proof` matching `replay_proof_digest`.
+- `consumer_proofs[]` entries require `verdict_origin: "live"`, `evidence_kind: "measured"`, `simulated !== true`, and at least one revision binding field (`base_sha`, `tree_digest`, `git_tree_oid`, `snapshot_digest`, or `revision`).
+- Verdicts require an explicit non-negative integer `cycle`.
+- `--require-distinct-families` and `--allow-trial` accept only `true` or `false` (exit `3` otherwise).
+
+### 10. Limits and remaining checks
 
 - `plugins/shipguard/task-review/` validates the deterministic contract and inputs supplied by a caller/orchestrator; it does not by itself launch isolated model sessions or enforce OS-level filesystem sandboxing across external agents.
 - Real multi-model pilot measurements (latency, cost, detection rate, false alarms) for the four optional specialists remain unmeasured and are documented as a separate evaluation step.

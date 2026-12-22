@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import {
-  SCHEMA_VERSION,
+  BLIND_CODE_CONTENT_PATHS,
   FORBIDDEN_BLIND_KEYS,
+  SCHEMA_VERSION,
   buildAgentInputBundle,
   compareAssiette,
   createSnapshot,
@@ -37,6 +38,13 @@ function parseArgs(argv) {
     }
   }
   return { command: positionals[0] ?? '', args: positionals.slice(1), flags };
+}
+
+function parseOptionalBooleanFlag(value, flagName) {
+  if (value === undefined) return undefined;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new TypeError(`invalid_boolean_flag:${flagName}`);
 }
 
 function readJsonFile(pathValue) {
@@ -108,6 +116,11 @@ function main() {
         decisions,
         rules,
       });
+      if (flags['expected-rule-sha256'] && snap.tool_binding.rule_sha256 !== flags['expected-rule-sha256']) {
+        writeJsonOut({ schema_version: SCHEMA_VERSION, ok: false, error: 'unexpected_rule_sha256' }, flags.out);
+        process.exitCode = 1;
+        return;
+      }
       writeJsonOut(snap, flags.out);
       return;
     }
@@ -122,16 +135,23 @@ function main() {
       const seal = flags.seal ? readJsonFile(flags.seal) : undefined;
       const sealedSpecialists = flags.specialists ? readJsonFile(flags.specialists) : undefined;
       const codeExcerpt = flags['code-excerpt'] ? readJsonFile(flags['code-excerpt']) : undefined;
+      const author = flags.author ? readJsonFile(flags.author) : undefined;
       const expectedCycle = flags.cycle !== undefined ? Number(flags.cycle) : undefined;
+      if (flags.cycle !== undefined && (!Number.isInteger(expectedCycle) || expectedCycle < 0)) {
+        fail(3, 'invalid_cycle_flag');
+        return;
+      }
+      const allowTrial = parseOptionalBooleanFlag(flags['allow-trial'], 'allow-trial') ?? false;
       const result = buildAgentInputBundle(snapshot, {
         target: flags.role,
         seal,
         sealed_specialists: Array.isArray(sealedSpecialists) ? sealedSpecialists : undefined,
         entry_id: flags['entry-id'],
         code_excerpt: codeExcerpt,
+        author,
         sentinels,
-        expected_cycle: Number.isInteger(expectedCycle) ? expectedCycle : undefined,
-        allow_trial: flags['allow-trial'] === 'true',
+        expected_cycle: expectedCycle,
+        allow_trial: allowTrial,
       });
       if (!result.ok) {
         writeJsonOut({ schema_version: SCHEMA_VERSION, ok: false, errors: result.errors }, flags.out);
@@ -171,7 +191,10 @@ function main() {
         fail(3, 'missing_bundle');
         return;
       }
-      const payload = readJsonFile(flags.bundle);
+      const rawPayload = readJsonFile(flags.bundle);
+      const payload = rawPayload?.ok === true && rawPayload?.bundle && typeof rawPayload.bundle === 'object'
+        ? rawPayload.bundle
+        : rawPayload;
       const sentinels = mergeSentinels(loadSentinels(flags.sentinels), payload?.sentinels);
       const role = flags.role ?? payload?.role ?? payload?.target ?? '';
       if (role === 'specialist-3') {
@@ -185,6 +208,7 @@ function main() {
         sentinels,
         forbiddenKeys: forbidBlind ? FORBIDDEN_BLIND_KEYS : new Set(),
         forbidIssuePrLinks: forbidBlind,
+        opaqueContentPaths: forbidBlind ? BLIND_CODE_CONTENT_PATHS : new Set(),
       });
       writeJsonOut({ schema_version: SCHEMA_VERSION, ...check }, flags.out);
       process.exitCode = check.ok ? 0 : 1;
@@ -209,37 +233,50 @@ function main() {
         fail(3, 'missing_state');
         return;
       }
+      if (!flags.repo) {
+        writeJsonOut({
+          schema_version: SCHEMA_VERSION,
+          status: 'blocked',
+          approved: false,
+          real_approval: false,
+          blocked: true,
+          errors: [{ code: 'missing_live_repo', field: '--repo' }],
+        }, flags.out);
+        process.exitCode = 1;
+        return;
+      }
+      const requireDistinctModelFamilies = parseOptionalBooleanFlag(flags['require-distinct-families'], 'require-distinct-families');
       const state = readJsonFile(flags.state);
       const sentinels = mergeSentinels(loadSentinels(flags.sentinels), state?.sentinels);
-      if (flags.repo) {
-        const baseRef = flags.base ?? state.snapshot?.base_sha ?? 'HEAD';
-        const liveMeta = flags['live-meta'] ? readJsonFile(flags['live-meta']) : {};
-        const hasProp = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-        state.current_snapshot = snapshotFromWorktree({
-          repoPath: flags.repo,
-          baseRef,
-          decisions: hasProp(liveMeta, 'decisions') ? liveMeta.decisions : (state.snapshot?.decisions ?? []),
-          rules: hasProp(liveMeta, 'rules') ? liveMeta.rules : (state.snapshot?.rules ?? {}),
-          tool_binding: hasProp(liveMeta, 'tool_binding') ? liveMeta.tool_binding : (state.snapshot?.tool_binding ?? {}),
-          write_tracking: hasProp(liveMeta, 'write_tracking') ? liveMeta.write_tracking : state.snapshot?.write_tracking,
-          problem_statement: hasProp(liveMeta, 'problem_statement') ? liveMeta.problem_statement : (state.snapshot?.problem_statement ?? ''),
-          old_code_entries: hasProp(liveMeta, 'old_code_entries') ? liveMeta.old_code_entries : (state.snapshot?.old_code_entries ?? []),
-          new_code_entries: hasProp(liveMeta, 'new_code_entries') ? liveMeta.new_code_entries : (state.snapshot?.new_code_entries ?? []),
-          parameters: hasProp(liveMeta, 'parameters') ? liveMeta.parameters : (state.snapshot?.parameters ?? []),
-          resources: hasProp(liveMeta, 'resources') ? liveMeta.resources : (state.snapshot?.resources ?? []),
-          tests: hasProp(liveMeta, 'tests') ? liveMeta.tests : (state.snapshot?.tests ?? []),
-          contracts: hasProp(liveMeta, 'contracts') ? liveMeta.contracts : (state.snapshot?.contracts ?? []),
-          dependencies: hasProp(liveMeta, 'dependencies') ? liveMeta.dependencies : (state.snapshot?.dependencies ?? []),
-          manifest: hasProp(liveMeta, 'manifest') ? liveMeta.manifest : (state.snapshot?.manifest ?? {}),
-          consumer_proofs: hasProp(liveMeta, 'consumer_proofs') ? liveMeta.consumer_proofs : (state.snapshot?.consumer_proofs ?? []),
-          author_egm_inventory: hasProp(liveMeta, 'author_egm_inventory') ? liveMeta.author_egm_inventory : (state.snapshot?.author_egm_inventory ?? null),
-          issue_pr_context: hasProp(liveMeta, 'issue_pr_context') ? liveMeta.issue_pr_context : (state.snapshot?.issue_pr_context ?? null),
-          generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
-        });
-      }
+      const baseRef = flags.base ?? state.snapshot?.base_sha ?? 'HEAD';
+      const liveMeta = flags['live-meta'] ? readJsonFile(flags['live-meta']) : {};
+      const hasProp = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+      state.current_snapshot = snapshotFromWorktree({
+        repoPath: flags.repo,
+        baseRef,
+        decisions: hasProp(liveMeta, 'decisions') ? liveMeta.decisions : (state.snapshot?.decisions ?? []),
+        rules: hasProp(liveMeta, 'rules') ? liveMeta.rules : (state.snapshot?.rules ?? {}),
+        tool_binding: hasProp(liveMeta, 'tool_binding') ? liveMeta.tool_binding : (state.snapshot?.tool_binding ?? {}),
+        write_tracking: hasProp(liveMeta, 'write_tracking') ? liveMeta.write_tracking : state.snapshot?.write_tracking,
+        author: hasProp(liveMeta, 'author') ? liveMeta.author : (state.author ?? state.snapshot?.author ?? null),
+        problem_statement: hasProp(liveMeta, 'problem_statement') ? liveMeta.problem_statement : (state.snapshot?.problem_statement ?? ''),
+        old_code_entries: hasProp(liveMeta, 'old_code_entries') ? liveMeta.old_code_entries : (state.snapshot?.old_code_entries ?? []),
+        new_code_entries: hasProp(liveMeta, 'new_code_entries') ? liveMeta.new_code_entries : (state.snapshot?.new_code_entries ?? []),
+        parameters: hasProp(liveMeta, 'parameters') ? liveMeta.parameters : (state.snapshot?.parameters ?? []),
+        resources: hasProp(liveMeta, 'resources') ? liveMeta.resources : (state.snapshot?.resources ?? []),
+        tests: hasProp(liveMeta, 'tests') ? liveMeta.tests : (state.snapshot?.tests ?? []),
+        contracts: hasProp(liveMeta, 'contracts') ? liveMeta.contracts : (state.snapshot?.contracts ?? []),
+        dependencies: hasProp(liveMeta, 'dependencies') ? liveMeta.dependencies : (state.snapshot?.dependencies ?? []),
+        manifest: hasProp(liveMeta, 'manifest') ? liveMeta.manifest : (state.snapshot?.manifest ?? {}),
+        consumer_proofs: hasProp(liveMeta, 'consumer_proofs') ? liveMeta.consumer_proofs : (state.snapshot?.consumer_proofs ?? []),
+        author_egm_inventory: hasProp(liveMeta, 'author_egm_inventory') ? liveMeta.author_egm_inventory : (state.snapshot?.author_egm_inventory ?? null),
+        issue_pr_context: hasProp(liveMeta, 'issue_pr_context') ? liveMeta.issue_pr_context : (state.snapshot?.issue_pr_context ?? null),
+        generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
+      });
       const evaluation = evaluateReviewState(state, {
         sentinels,
-        requireDistinctModelFamilies: flags['require-distinct-families'] === 'true' ? true : undefined,
+        requireDistinctModelFamilies,
+        expectedRuleSha256: flags['expected-rule-sha256'],
       });
       writeJsonOut(evaluation, flags.out);
       process.exitCode = evaluation.approved ? 0 : 1;

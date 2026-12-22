@@ -101,6 +101,15 @@ export const FORBIDDEN_SPECIALIST_3_KEYS = new Set([
   'pr_body',
 ]);
 
+export const BLIND_CODE_CONTENT_PATHS = new Set([
+  '$.old_code_entries[]',
+  '$.new_code_entries[]',
+  '$.parameters[]',
+  '$.resources[]',
+  '$.code_excerpt[]',
+  '$.tests[]',
+]);
+
 const ISSUE_PR_URL_PATTERN = new RegExp('(?:(?:github\\.com|gitlab\\.com|bitbucket\\.org)\\/[^\\s"<>]+)?\\/(?:issues|pull|merge_requests|pull-requests)\\/\\d+', 'i');
 const GENERIC_PR_ISSUE_REF_PATTERN = new RegExp('(?:^|[\\s(\\[])(?:(?:PR|MR|issue)\\s*#\\d+|[a-z0-9_.-]+\\/[a-z0-9_.-]+#\\d+)(?:[\\s.,;:!?\\])]|$)', 'i');
 const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -162,8 +171,8 @@ function decodePercentSequences(value) {
   });
 }
 
-function isHexSha256(value) {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+function isNonTrivialHexSha256(value) {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) && !/^0{64}$/.test(value);
 }
 
 function isValidIsoTimestamp(value) {
@@ -291,11 +300,13 @@ function normalizeToolBinding(binding) {
   };
 }
 
-function validateToolBinding(binding) {
+function validateToolBinding(binding, expectedRuleSha256 = '') {
   const errors = [];
   const norm = normalizeToolBinding(binding);
-  if (!isHexSha256(norm.rule_sha256)) {
+  if (!isNonTrivialHexSha256(norm.rule_sha256)) {
     errors.push({ code: 'missing_or_invalid_rule_sha256', field: 'tool_binding.rule_sha256' });
+  } else if (expectedRuleSha256 && norm.rule_sha256 !== expectedRuleSha256) {
+    errors.push({ code: 'unexpected_rule_sha256', field: 'tool_binding.rule_sha256' });
   }
   const entries = Object.entries(norm.analyzer_versions ?? {});
   if (entries.length === 0) {
@@ -317,22 +328,31 @@ function normalizeWriteTracking(writeTracking) {
       sequence_count: 0,
       missing_versions: [],
       replay_proof_digest: '',
+      replay_proof: null,
       base_sha: '',
       tree_digest: '',
+      git_tree_oid: '',
       snapshot_digest: '',
       revision: '',
     };
   }
   const status = normalizeString(writeTracking.status) || 'unknown';
+  const missingVersions = writeTracking.missing_versions === undefined
+    ? []
+    : writeTracking.missing_versions;
   return {
     status: VALID_WRITE_TRACKING_STATUSES.has(status) ? status : 'unknown',
     sequence_count: Number.isInteger(writeTracking.sequence_count) && writeTracking.sequence_count >= 0
       ? writeTracking.sequence_count
       : 0,
-    missing_versions: Array.isArray(writeTracking.missing_versions) ? writeTracking.missing_versions : [],
+    missing_versions: missingVersions,
     replay_proof_digest: normalizeString(writeTracking.replay_proof_digest),
+    replay_proof: writeTracking.replay_proof && typeof writeTracking.replay_proof === 'object' && !Array.isArray(writeTracking.replay_proof)
+      ? canonicalize(writeTracking.replay_proof)
+      : null,
     base_sha: normalizeString(writeTracking.base_sha),
     tree_digest: normalizeString(writeTracking.tree_digest),
+    git_tree_oid: normalizeString(writeTracking.git_tree_oid),
     snapshot_digest: normalizeString(writeTracking.snapshot_digest),
     revision: normalizeString(writeTracking.revision),
   };
@@ -353,7 +373,13 @@ function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
     });
   }
 
-  if (wt.missing_versions.length > 0) {
+  if (!Array.isArray(wt.missing_versions)) {
+    retroactiveForbidden = true;
+    errors.push({
+      code: tag('invalid_missing_versions_type'),
+      field: `${field}.missing_versions`,
+    });
+  } else if (wt.missing_versions.length > 0) {
     retroactiveForbidden = true;
     errors.push({
       code: tag('write_sequence_missing_versions'),
@@ -369,43 +395,120 @@ function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
         field: `${field}.sequence_count`,
       });
     }
-  }
-
-  if (wt.status === 'replayed_proven') {
-    if (!isHexSha256(wt.replay_proof_digest)) {
+    if (!wt.base_sha) {
       retroactiveForbidden = true;
       errors.push({
-        code: tag('missing_replay_proof'),
-        field: `${field}.replay_proof_digest`,
+        code: tag('write_tracking_missing_base_sha'),
+        field: `${field}.base_sha`,
       });
-    }
-    if (wt.base_sha && wt.base_sha !== snapshot.base_sha) {
+    } else if (wt.base_sha !== snapshot.base_sha) {
       retroactiveForbidden = true;
       errors.push({
-        code: tag('replay_proof_revision_mismatch'),
+        code: tag('write_tracking_base_sha_mismatch'),
         field: `${field}.base_sha`,
       });
     }
-    if (wt.tree_digest && wt.tree_digest !== snapshot.tree_digest) {
+    if (!wt.tree_digest) {
       retroactiveForbidden = true;
       errors.push({
-        code: tag('replay_proof_tree_mismatch'),
+        code: tag('write_tracking_missing_tree_digest'),
         field: `${field}.tree_digest`,
+      });
+    } else if (wt.tree_digest !== snapshot.tree_digest) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('write_tracking_tree_mismatch'),
+        field: `${field}.tree_digest`,
+      });
+    }
+    if (snapshot.git_tree_oid) {
+      if (!wt.git_tree_oid) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('write_tracking_missing_git_tree_oid'),
+          field: `${field}.git_tree_oid`,
+        });
+      } else if (wt.git_tree_oid !== snapshot.git_tree_oid) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('write_tracking_git_tree_oid_mismatch'),
+          field: `${field}.git_tree_oid`,
+        });
+      }
+    } else if (wt.git_tree_oid) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('write_tracking_git_tree_oid_mismatch'),
+        field: `${field}.git_tree_oid`,
       });
     }
     if (wt.snapshot_digest && wt.snapshot_digest !== snapshot.snapshot_digest) {
       retroactiveForbidden = true;
       errors.push({
-        code: tag('replay_proof_snapshot_mismatch'),
+        code: tag('write_tracking_snapshot_mismatch'),
         field: `${field}.snapshot_digest`,
       });
     }
     if (wt.revision && !allowedSnapshotRevisions(snapshot).has(wt.revision)) {
       retroactiveForbidden = true;
       errors.push({
-        code: tag('replay_proof_revision_mismatch'),
+        code: tag('write_tracking_revision_mismatch'),
         field: `${field}.revision`,
       });
+    }
+  }
+
+  if (wt.status === 'replayed_proven') {
+    if (!isNonTrivialHexSha256(wt.replay_proof_digest)) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('missing_or_invalid_replay_proof'),
+        field: `${field}.replay_proof_digest`,
+      });
+    }
+    if (!wt.replay_proof) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('missing_replay_proof_artifact'),
+        field: `${field}.replay_proof`,
+      });
+    } else {
+      const rp = wt.replay_proof;
+      const versions = Array.isArray(rp.versions) ? rp.versions : [];
+      const versionsValid = versions.length >= 2 && versions.every((v) => (
+        v && typeof v === 'object'
+        && normalizeString(v.version).length > 0
+        && isNonTrivialHexSha256(v.sha256)
+      ));
+      if (!versionsValid) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('invalid_replay_proof_versions'),
+          field: `${field}.replay_proof.versions`,
+        });
+      }
+      if (rp.base_sha !== snapshot.base_sha || rp.tree_digest !== snapshot.tree_digest) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('replay_proof_revision_mismatch'),
+          field: `${field}.replay_proof`,
+        });
+      }
+      if ((snapshot.git_tree_oid || rp.git_tree_oid) && normalizeString(rp.git_tree_oid) !== (snapshot.git_tree_oid ?? '')) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('replay_proof_git_tree_oid_mismatch'),
+          field: `${field}.replay_proof.git_tree_oid`,
+        });
+      }
+      const computedDigest = sha256Hex(canonicalJson(rp));
+      if (wt.replay_proof_digest && computedDigest !== wt.replay_proof_digest) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('replay_proof_digest_mismatch'),
+          field: `${field}.replay_proof_digest`,
+        });
+      }
     }
   }
 
@@ -453,6 +556,7 @@ export function createSnapshot(input) {
   const problemStatement = typeof input.problem_statement === 'string' ? input.problem_statement : '';
   const oldCodeEntries = Array.isArray(input.old_code_entries) ? input.old_code_entries : [];
   const newCodeEntries = Array.isArray(input.new_code_entries) ? input.new_code_entries : [];
+  const codeEntryMismatches = Array.isArray(input.code_entry_mismatches) ? input.code_entry_mismatches : [];
   const parameters = Array.isArray(input.parameters) ? input.parameters : [];
   const resources = Array.isArray(input.resources) ? input.resources : [];
   const tests = Array.isArray(input.tests) ? input.tests : [];
@@ -460,7 +564,7 @@ export function createSnapshot(input) {
   const manifest = input.manifest && typeof input.manifest === 'object' ? input.manifest : {};
   const consumerProofs = Array.isArray(input.consumer_proofs) ? input.consumer_proofs : [];
   const writeTracking = normalizeWriteTracking(input.write_tracking);
-  const codeEntryMismatches = Array.isArray(input.code_entry_mismatches) ? input.code_entry_mismatches : [];
+  const author = input.author && typeof input.author === 'object' ? canonicalize(input.author) : null;
 
   const treeDigest = sha256Hex(canonicalJson(computeTreePayload({
     base_sha: baseSha,
@@ -508,6 +612,7 @@ export function createSnapshot(input) {
     files,
     tool_binding: toolBinding,
     write_tracking: writeTracking,
+    author,
     problem_statement: problemStatement,
     old_code_entries: oldCodeEntries,
     new_code_entries: newCodeEntries,
@@ -961,19 +1066,19 @@ export function verifySpecialistOutput(specialistRole, output, options = {}) {
   };
 }
 
-function validateSpecialistsForDelivery(specialists, snapshot, parentOrigin, allowedRoles, sentinels, blockedActors = []) {
+function validateSpecialistsForDelivery(specialists, snapshot, parentOrigin, allowedRoles, sentinels, blockedActors = [], expectedCycle = undefined) {
   const errors = [];
   const verified = [];
   const blockedIds = new Set(blockedActors.map((a) => normalizeString(a?.identity_id)).filter(Boolean));
   const blockedSessions = new Set(blockedActors.map((a) => normalizeString(a?.session_id)).filter(Boolean));
   for (const sp of specialists) {
     const spRole = normalizeString(sp?.role);
-    const spCheck = verifySeal(sp, snapshot);
+    const spCheck = verifySeal(sp, snapshot, { expectedCycle });
     if (!spCheck.ok || !allowedRoles.has(spRole)) {
-      errors.push({
-        code: 'invalid_specialist_seal',
-        field: spRole || 'specialist',
-      });
+      const cycleErr = spCheck.errors.find((err) => err.code === 'seal_cycle_mismatch');
+      errors.push(cycleErr
+        ? { code: 'specialist_cycle_mismatch', field: `${spRole || 'specialist'}.cycle` }
+        : { code: 'invalid_specialist_seal', field: spRole || 'specialist' });
       continue;
     }
     if (blockedIds.has(normalizeString(sp?.identity_id))) {
@@ -1007,13 +1112,66 @@ function validateSpecialistsForDelivery(specialists, snapshot, parentOrigin, all
   return { ok: errors.length === 0, errors, verified };
 }
 
-const BLIND_CODE_CONTENT_PATHS = new Set([
-  '$.old_code_entries[]',
-  '$.new_code_entries[]',
-  '$.parameters[]',
-  '$.resources[]',
-  '$.code_excerpt[]',
-]);
+function validateChangedCoverage(snapshot) {
+  const errors = [];
+  const effectiveChanges = Array.isArray(snapshot.effective_changes) ? snapshot.effective_changes : [];
+  const newPaths = new Set(
+    (Array.isArray(snapshot.new_code_entries) ? snapshot.new_code_entries : [])
+      .concat(Array.isArray(snapshot.parameters) ? snapshot.parameters : [])
+      .concat(Array.isArray(snapshot.resources) ? snapshot.resources : [])
+      .map((entry) => normalizeString(entry?.path))
+      .filter(Boolean),
+  );
+  const oldPaths = new Set(
+    (Array.isArray(snapshot.old_code_entries) ? snapshot.old_code_entries : [])
+      .map((entry) => normalizeString(entry?.path))
+      .filter(Boolean),
+  );
+
+  if (effectiveChanges.length > 0) {
+    for (const change of effectiveChanges) {
+      const status = normalizeString(change?.status);
+      const path = normalizeString(change?.path);
+      const oldPath = normalizeString(change?.old_path);
+      if (status !== 'D' && path && !newPaths.has(path)) {
+        errors.push({ code: 'missing_new_code_entry_coverage', field: path });
+      }
+      if ((status === 'M' || status === 'D' || status === 'R') && (oldPath || path)) {
+        const refPath = oldPath || path;
+        if (!oldPaths.has(refPath)) {
+          errors.push({ code: 'missing_old_code_entry_coverage', field: refPath });
+        }
+      }
+    }
+  } else {
+    const files = Array.isArray(snapshot.files) ? snapshot.files : [];
+    for (const file of files) {
+      const kind = normalizeString(file?.change_kind);
+      const path = normalizeString(file?.path);
+      if (kind !== 'deleted' && path && !newPaths.has(path)) {
+        errors.push({ code: 'missing_new_code_entry_coverage', field: path });
+      }
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+function makeBlindProjection(snapshot) {
+  return {
+    schema_version: SCHEMA_VERSION,
+    target: 'agent-b-blind',
+    snapshot_digest: snapshot.snapshot_digest,
+    tree_digest: snapshot.tree_digest,
+    base_sha: snapshot.base_sha,
+    tool_binding: snapshot.tool_binding,
+    problem_statement: snapshot.problem_statement,
+    old_code_entries: snapshot.old_code_entries,
+    new_code_entries: snapshot.new_code_entries,
+    parameters: snapshot.parameters,
+    resources: snapshot.resources,
+  };
+}
 
 export function buildAgentInputBundle(snapshot, options = {}) {
   const integrity = verifySnapshotDigest(snapshot);
@@ -1023,23 +1181,12 @@ export function buildAgentInputBundle(snapshot, options = {}) {
   const target = normalizeString(options.target);
   const sentinels = Array.isArray(options.sentinels) ? options.sentinels : [];
   const allowTrial = Boolean(options.allow_trial);
+  const authorActor = options.author ?? snapshot.author ?? null;
   let bundle = null;
   let leakOptions = { sentinels, forbiddenKeys: new Set(), forbidIssuePrLinks: false };
 
   if (target === 'agent-b-blind') {
-    bundle = {
-      schema_version: SCHEMA_VERSION,
-      target: 'agent-b-blind',
-      snapshot_digest: snapshot.snapshot_digest,
-      tree_digest: snapshot.tree_digest,
-      base_sha: snapshot.base_sha,
-      tool_binding: snapshot.tool_binding,
-      problem_statement: snapshot.problem_statement,
-      old_code_entries: snapshot.old_code_entries,
-      new_code_entries: snapshot.new_code_entries,
-      parameters: snapshot.parameters,
-      resources: snapshot.resources,
-    };
+    bundle = makeBlindProjection(snapshot);
     leakOptions = {
       sentinels,
       forbiddenKeys: FORBIDDEN_BLIND_KEYS,
@@ -1069,9 +1216,12 @@ export function buildAgentInputBundle(snapshot, options = {}) {
         errors: [{ code: 'reconcile_blocked_trial_seal', field: 'seal.verdict_origin' }],
       };
     }
+    const effectiveCycle = Number.isInteger(options.expected_cycle) ? options.expected_cycle : options.seal.cycle;
     const specialists = Array.isArray(options.sealed_specialists) ? options.sealed_specialists : [];
     const allowedB = new Set(['specialist-1', 'specialist-2', 'specialist-3', 'specialist-4']);
-    const spResult = validateSpecialistsForDelivery(specialists, snapshot, options.seal.verdict_origin, allowedB, sentinels, [options.seal]);
+    const blockedActors = [options.seal];
+    if (authorActor) blockedActors.push(authorActor);
+    const spResult = validateSpecialistsForDelivery(specialists, snapshot, options.seal.verdict_origin, allowedB, sentinels, blockedActors, effectiveCycle);
     if (!spResult.ok) {
       return { ok: false, bundle: null, errors: spResult.errors };
     }
@@ -1112,8 +1262,11 @@ export function buildAgentInputBundle(snapshot, options = {}) {
           errors: [{ code: 'agent_a_blocked_trial_seal', field: 'seal.verdict_origin' }],
         };
       }
+      const effectiveCycle = Number.isInteger(options.expected_cycle) ? options.expected_cycle : options.seal.cycle;
       const allowedA = new Set(['specialist-2', 'specialist-3', 'specialist-4']);
-      const spResult = validateSpecialistsForDelivery(specialists, snapshot, options.seal.verdict_origin, allowedA, sentinels, [options.seal]);
+      const blockedActors = [options.seal];
+      if (authorActor) blockedActors.push(authorActor);
+      const spResult = validateSpecialistsForDelivery(specialists, snapshot, options.seal.verdict_origin, allowedA, sentinels, blockedActors, effectiveCycle);
       if (!spResult.ok) {
         return { ok: false, bundle: null, errors: spResult.errors };
       }
@@ -1214,6 +1367,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       sentinels,
       forbiddenKeys: FORBIDDEN_BLIND_KEYS,
       forbidIssuePrLinks: true,
+      opaqueContentPaths: BLIND_CODE_CONTENT_PATHS,
     };
   } else {
     return {
@@ -1243,7 +1397,34 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
   const list = Array.isArray(consumerProofs) ? consumerProofs : [];
   for (const proof of list) {
     const id = normalizeString(proof?.id) || 'unnamed_proof';
+    if (proof?.simulated === true) {
+      errors.push({ code: 'simulated_consumer_proof', field: `${id}.simulated` });
+      continue;
+    }
+    const origin = normalizeString(proof?.verdict_origin);
+    if (!origin) {
+      errors.push({ code: 'consumer_proof_missing_origin', field: `${id}.verdict_origin` });
+      continue;
+    }
+    if (origin !== 'live') {
+      errors.push({ code: 'non_live_consumer_proof', field: `${id}.verdict_origin` });
+      continue;
+    }
+    const evidenceKind = normalizeString(proof?.evidence_kind).toLowerCase();
+    if (evidenceKind !== 'measured') {
+      errors.push({ code: 'consumer_proof_not_measured', field: `${id}.evidence_kind` });
+      continue;
+    }
     if (snapshot && typeof snapshot === 'object') {
+      const hasBinding = proof?.base_sha !== undefined
+        || proof?.tree_digest !== undefined
+        || proof?.git_tree_oid !== undefined
+        || proof?.snapshot_digest !== undefined
+        || proof?.revision !== undefined;
+      if (!hasBinding) {
+        errors.push({ code: 'consumer_proof_missing_revision_binding', field: id });
+        continue;
+      }
       if (proof?.base_sha !== undefined && normalizeString(proof.base_sha) !== snapshot.base_sha) {
         errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.base_sha` });
         continue;
@@ -1252,7 +1433,7 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
         errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.tree_digest` });
         continue;
       }
-      if (proof?.git_tree_oid !== undefined && normalizeString(proof.git_tree_oid) !== snapshot.git_tree_oid) {
+      if (proof?.git_tree_oid !== undefined && normalizeString(proof.git_tree_oid) !== (snapshot.git_tree_oid ?? '')) {
         errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.git_tree_oid` });
         continue;
       }
@@ -1292,9 +1473,11 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
         errors.push({ code: 'missing_consumer_comparison', field: id });
         continue;
       }
-      if (classification === 'operational_resource'
-        && canonicalJson(proof.with_text_result) === canonicalJson(proof.without_text_result)) {
+      const equalResults = canonicalJson(proof.with_text_result) === canonicalJson(proof.without_text_result);
+      if (classification === 'operational_resource' && equalResults) {
         errors.push({ code: 'insensitive_consumer_proof', field: id });
+      } else if (classification === 'pure_explanation' && !equalResults) {
+        errors.push({ code: 'pure_explanation_changes_output', field: id });
       }
     }
   }
@@ -1325,7 +1508,7 @@ export function verifyVerdictBinding(verdict, snapshot, expectedRole, expectedCy
   if (verdict.base_sha !== undefined && verdict.base_sha !== snapshot.base_sha) {
     errors.push({ code: 'verdict_base_sha_mismatch', field: `${expectedRole}.base_sha` });
   }
-  if (verdict.git_tree_oid !== undefined && verdict.git_tree_oid !== snapshot.git_tree_oid) {
+  if (verdict.git_tree_oid !== undefined && verdict.git_tree_oid !== (snapshot.git_tree_oid ?? '')) {
     errors.push({ code: 'verdict_git_tree_oid_mismatch', field: `${expectedRole}.git_tree_oid` });
   }
   if (verdict.revision !== undefined && !allowedSnapshotRevisions(snapshot).has(normalizeString(verdict.revision))) {
@@ -1342,7 +1525,9 @@ export function verifyVerdictBinding(verdict, snapshot, expectedRole, expectedCy
   if (!normalizeString(verdict.rationale)) {
     errors.push({ code: 'verdict_missing_rationale', field: `${expectedRole}.rationale` });
   }
-  if (Number.isInteger(expectedCycle) && verdict.cycle !== undefined && verdict.cycle !== expectedCycle) {
+  if (!Number.isInteger(verdict.cycle) || verdict.cycle < 0) {
+    errors.push({ code: 'verdict_missing_cycle', field: `${expectedRole}.cycle` });
+  } else if (Number.isInteger(expectedCycle) && verdict.cycle !== expectedCycle) {
     errors.push({ code: 'verdict_cycle_mismatch', field: `${expectedRole}.cycle` });
   }
   return { ok: errors.length === 0, errors };
@@ -1390,7 +1575,8 @@ export function evaluateReviewState(state, options = {}) {
     };
   }
 
-  const bindingCheck = validateToolBinding(snapshot.tool_binding);
+  const expectedRuleSha256 = normalizeString(options.expectedRuleSha256 ?? state?.expected_rule_sha256);
+  const bindingCheck = validateToolBinding(snapshot.tool_binding, expectedRuleSha256);
   if (!bindingCheck.ok) {
     errors.push(...bindingCheck.errors);
   }
@@ -1413,6 +1599,11 @@ export function evaluateReviewState(state, options = {}) {
         errors.push({ code: 'invalid_code_entry', field: `${fieldName}[${idx}]` });
       }
     }
+  }
+
+  const coverageCheck = validateChangedCoverage(snapshot);
+  if (!coverageCheck.ok) {
+    errors.push(...coverageCheck.errors);
   }
 
   if (Array.isArray(snapshot.code_entry_mismatches) && snapshot.code_entry_mismatches.length > 0) {
@@ -1523,6 +1714,10 @@ export function evaluateReviewState(state, options = {}) {
         field: leak.path,
       })));
     }
+    const expectedProjection = makeBlindProjection(snapshot);
+    if (canonicalJson(state.agent_b_blind_bundle) !== canonicalJson(expectedProjection)) {
+      errors.push({ code: 'blind_bundle_projection_mismatch', field: 'agent_b_blind_bundle' });
+    }
   }
 
   const originA = normalizeString(state.agent_a_verdict?.verdict_origin);
@@ -1550,7 +1745,7 @@ export function evaluateReviewState(state, options = {}) {
   const rawSpecialists = Array.isArray(state.specialists) ? state.specialists : [];
   for (const sp of rawSpecialists) {
     const spRole = normalizeString(sp?.role);
-    const spSealCheck = verifySeal(sp, snapshot);
+    const spSealCheck = verifySeal(sp, snapshot, { expectedCycle: cycle });
     const spOutputCheck = verifySpecialistOutput(spRole, sp?.content, { sentinels });
     const spOriginValid = VALID_VERDICT_ORIGINS.has(normalizeString(sp?.verdict_origin));
     if (!spSealCheck.ok) {
@@ -1822,22 +2017,26 @@ export function snapshotFromWorktree(options) {
 
   const oldCodeEntries = Array.isArray(options.old_code_entries) ? options.old_code_entries : [];
   const newCodeEntries = Array.isArray(options.new_code_entries) ? options.new_code_entries : [];
+  const parameters = Array.isArray(options.parameters) ? options.parameters : [];
+  const resources = Array.isArray(options.resources) ? options.resources : [];
   const codeEntryMismatches = [];
 
-  for (const entry of newCodeEntries) {
-    if (!entry || typeof entry !== 'object' || !normalizeString(entry.path) || typeof entry.content !== 'string') {
-      codeEntryMismatches.push({ kind: 'new_code_entry_mismatch', path: normalizeString(entry?.path) || 'invalid' });
-      continue;
-    }
-    const absPath = resolve(repoPath, entry.path);
-    const rel = relative(repoPath, absPath);
-    if (rel.startsWith('..') || isAbsolute(rel) || !existsSync(absPath) || !lstatSync(absPath).isFile()) {
-      codeEntryMismatches.push({ kind: 'new_code_entry_mismatch', path: entry.path });
-      continue;
-    }
-    const actual = readFileSync(absPath, 'utf8');
-    if (actual !== entry.content) {
-      codeEntryMismatches.push({ kind: 'new_code_entry_mismatch', path: entry.path });
+  for (const entries of [newCodeEntries, parameters, resources]) {
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object' || !normalizeString(entry.path) || typeof entry.content !== 'string') {
+        codeEntryMismatches.push({ kind: 'new_code_entry_mismatch', path: normalizeString(entry?.path) || 'invalid' });
+        continue;
+      }
+      const absPath = resolve(repoPath, entry.path);
+      const rel = relative(repoPath, absPath);
+      if (rel.startsWith('..') || isAbsolute(rel) || !existsSync(absPath) || !lstatSync(absPath).isFile()) {
+        codeEntryMismatches.push({ kind: 'new_code_entry_mismatch', path: entry.path });
+        continue;
+      }
+      const actual = readFileSync(absPath, 'utf8');
+      if (actual !== entry.content) {
+        codeEntryMismatches.push({ kind: 'new_code_entry_mismatch', path: entry.path });
+      }
     }
   }
 
@@ -1873,12 +2072,13 @@ export function snapshotFromWorktree(options) {
     rules: options.rules ?? {},
     tool_binding: options.tool_binding ?? {},
     write_tracking: options.write_tracking,
+    author: options.author ?? null,
     problem_statement: options.problem_statement ?? '',
     old_code_entries: oldCodeEntries,
     new_code_entries: newCodeEntries,
     code_entry_mismatches: codeEntryMismatches,
-    parameters: options.parameters ?? [],
-    resources: options.resources ?? [],
+    parameters,
+    resources,
     tests: options.tests ?? [],
     contracts: options.contracts ?? [],
     dependencies: options.dependencies ?? [],
