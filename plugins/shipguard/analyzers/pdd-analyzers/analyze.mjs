@@ -102,7 +102,8 @@ function merge(entry, part, label, region = null) {
   }
 }
 
-const blockLanguages = [['python', '.py'], ['javascript', '.js'], ['shell', '.sh']];
+const blockLanguages = [['python', '.py', false], ['javascript', '.js', false], ['shell', '.sh', false], ['sql', '.sql', true], ['rust', '.rs', true]];
+const written = /^(--|\/\/|\/\*)(\s|$)/u;
 
 function place(region, parent) {
   if (!parent) return region;
@@ -112,7 +113,7 @@ function place(region, parent) {
 function descend(entry, { regions = [], blocks = [] }, parent) {
   return [
     ...regions.map(region => ({ entry, ...place(region, parent), region: place(region, parent) })),
-    ...blocks.flatMap(block => blockLanguages.map(([language, extension]) => ({ entry, language, extension, text: block.text, block: place(block, parent) }))),
+    ...blocks.flatMap(block => blockLanguages.map(([language, extension, spaced]) => ({ entry, language, extension, spaced, text: block.text, block: place(block, parent) }))),
   ];
 }
 
@@ -140,7 +141,8 @@ async function run(args) {
         if (outcome.program) merge(unit.entry, { status: 'indeterminate', reason: say('program', { kind, line: outcome.line }) }, '');
         else if (outcome.status) merge(unit.entry, outcome, '');
       } else if (unit.block) {
-        if ((outcome.findings ?? []).some(item => item.rule === 'comment' || item.rule === 'shebang')) {
+        const lines = unit.text.split('\n');
+        if ((outcome.findings ?? []).some(item => (item.rule === 'comment' || item.rule === 'shebang') && (!unit.spaced || written.test([...lines[item.line - 1] ?? ''].slice(item.column - 1).join(''))))) {
           merge(unit.entry, { status: 'indeterminate', reason: say('unlabeled', { line: unit.block.line, language: unit.language }) }, '');
         } else if (['unavailable', 'failed'].includes(outcome.status)) merge(unit.entry, outcome, '');
       } else {

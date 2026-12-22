@@ -208,6 +208,9 @@ try {
   hidden('text.md', '# T\n\n```text\nconst a = 1; // why\n```\n', /at line 4 also reads as javascript code with a comment/);
   hidden('console.md', '# T\n\n```console\n# shown as text, never executed\n```\n', /at line 4 also reads as python code with a comment/);
   hidden('indented.md', '# T\n\n    echo hi # why\n', /at line 3 also reads as shell code with a comment/);
+  hidden('sql-text.md', '# T\n\n```text\nSELECT 1; -- why\n```\n', /at line 4 also reads as sql code with a comment/);
+  hidden('rust-text.md', '# T\n\n```\nfn main() { // why\n}\n```\n', /at line 4 also reads as rust code with a comment/);
+  clean('cli-text.md', '# T\n\n```text\npdd rule --sha256\n| name | value |\n|------|-------|\nsee https://example.test/a/b and src/*.js\n```\n');
   hidden('nested-unlabeled.md', '- item\n\n  ```\n  x = 1  # why\n  ```\n', /at line 4 also reads/);
 
   violations('dollar-quote.sh', 'grep "fin$" a.txt # why\necho "x"\n', [`comment@1:19`]);
