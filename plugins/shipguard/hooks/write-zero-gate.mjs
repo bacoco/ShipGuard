@@ -38,9 +38,10 @@ export function workRoot(cwd) {
 }
 
 export function changedSince(root, since) {
-  const files = [], repositories = [];
+  const files = [], repositories = [], directories = [];
   let entries = 0, truncated = false;
   const visit = directory => {
+    try { if (statSync(directory, { bigint: true }).ctimeNs >= since) directories.push(directory); } catch {}
     let items;
     try { items = readdirSync(directory, { withFileTypes: true }); } catch { return; }
     if (items.some(item => item.name === '.git')) repositories.push(directory);
@@ -56,7 +57,7 @@ export function changedSince(root, since) {
     }
   };
   visit(root);
-  return { files, repositories, truncated };
+  return { files, repositories, directories, truncated };
 }
 
 function owner(path, repositories) {
@@ -149,7 +150,7 @@ export function writtenFiles(input, scratch) {
   if (tool.run_in_background === true) notes.push(say('background'));
   const roots = [...new Set([before, workRoot(cwd)].filter(Boolean))];
   const walks = roots.map(root => changedSince(root, since));
-  const walked = { files: [...new Set(walks.flatMap(item => item.files))], repositories: [...new Set(walks.flatMap(item => item.repositories))], truncated: walks.some(item => item.truncated) };
+  const walked = { files: [...new Set(walks.flatMap(item => item.files))], repositories: [...new Set(walks.flatMap(item => item.repositories))], directories: [...new Set(walks.flatMap(item => item.directories))], truncated: walks.some(item => item.truncated) };
   const root = roots.join(', ');
   if (walked.truncated) notes.push(say('truncated', { limit: LIMITS.entries, root }));
   const ignored = ignoredFiles(walked.files, walked.repositories);
@@ -159,6 +160,7 @@ export function writtenFiles(input, scratch) {
   const labels = extractCommits(commits.slice(0, LIMITS.commits), scratch, cwd);
   const kept = walked.files.filter(path => !ignored.has(path));
   if (kept.length) notes.push(say('versions', { count: kept.length }));
+  if (walked.directories.length) notes.push(say('entries', { count: walked.directories.length, example: relative(roots[0], walked.directories[0]) || '.' }));
   return { files: [...kept, ...labels.keys()], notes, labels };
 }
 

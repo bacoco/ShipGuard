@@ -95,6 +95,13 @@ try {
   assert.doesNotMatch(quietWrite, /quiet\.sh: /, 'the final version itself is clean');
   const overwritten = shell('printf "x = 1  # note\\n" > twice.py && printf "x = 1\\n" > twice.py').output;
   assert.match(overwritten, /intermediate versions are not observed\. Coverage is unknown/, 'a version overwritten within one command is declared unobserved');
+  mkdirSync(join(temp, 'away'), { recursive: true });
+  const transient = shell(`printf "x = 1  # note\\n" > transient.py && mv transient.py ${join(temp, 'away')}/`).output;
+  assert.match(transient, /exit 3/, 'a file written then moved out of the tree is never silent');
+  assert.match(transient, /Entries were added, removed or renamed in 1 directories during this shell command, for example \.: a file removed or moved out of the walked directory is not checked\. Coverage is unknown/);
+  const inPlace = shell('printf "echo hi\\n" > quiet.sh').output;
+  assert.match(inPlace, /only their final and committed versions are checked/);
+  assert.doesNotMatch(inPlace, /Entries were added/, 'rewriting an existing file adds no entry');
   for (const tool of SHELL_TOOLS) {
     const twice = shell(`printf "y = 2  # note\\n" > ${tool}.py && printf "y = 2\\n" > ${tool}.py`, 'PostToolUse', tool);
     assert.match(twice.output, /exit 3/, tool);

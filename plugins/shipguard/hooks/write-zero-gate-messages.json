@@ -17,5 +17,6 @@
   "crash": "ShipGuard write gate could not run: {error}. Coverage is unknown, not verified.",
   "incomplete": "the gate exited with {status} without a complete JSON report",
   "versions": "{count} files were written by this shell command: only their final and committed versions are checked, intermediate versions are not observed. Coverage is unknown, not verified.",
-  "background": "This shell command runs in the background: its later writes are not observed. Coverage is unknown, not verified."
+  "background": "This shell command runs in the background: its later writes are not observed. Coverage is unknown, not verified.",
+  "entries": "Entries were added, removed or renamed in {count} directories during this shell command, for example {example}: a file removed or moved out of the walked directory is not checked. Coverage is unknown, not verified."
 }
