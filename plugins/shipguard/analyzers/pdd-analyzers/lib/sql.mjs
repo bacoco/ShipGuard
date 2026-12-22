@@ -12,7 +12,7 @@ export function analyze(text) {
   const opens = () => {
     if (last === 'AS' || last === 'DO') return last;
     const current = words.filter(item => item.statement === statement);
-    return current[0]?.word === 'DO' && current.length === 3 && current[1].word === 'LANGUAGE' ? 'DO' : null;
+    return current.length === 3 && !current[0].quoted && current[0].word === 'DO' && !current[1].quoted && current[1].word === 'LANGUAGE' ? 'DO' : null;
   };
   const fail = (reason, index) => ({ status: 'invalid', reason: say('sql-reason', { reason, line: at(index).line }) });
   let i = 0;
@@ -58,6 +58,9 @@ export function analyze(text) {
       let j = i + 1;
       while (j < n && !(text[j] === c && text[j + 1] !== c)) j += text[j] === c ? 2 : 1;
       if (j >= n) return fail(say('sql-unterminated-quoted'), i);
+      const name = text.slice(i + 1, j);
+      words.push({ word: name === name.toLowerCase() ? name.toUpperCase() : name, statement, quoted: true });
+      last = null;
       i = j + 1;
       continue;
     }
@@ -90,7 +93,7 @@ export function analyze(text) {
   }
   if (opened.length) return fail(say('unbalanced-parentheses'), opened[0]);
   for (const body of pending) {
-    const routine = body.kind === 'DO' || words.some(item => item.statement === body.statement && (item.word === 'FUNCTION' || item.word === 'PROCEDURE'));
+    const routine = body.kind === 'DO' || words.some(item => item.statement === body.statement && !item.quoted && (item.word === 'FUNCTION' || item.word === 'PROCEDURE'));
     if (body.quoted) {
       if (routine) unclear.push([say('sql-quoted-body'), body.start]);
       continue;

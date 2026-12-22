@@ -302,7 +302,48 @@ in shell and Rust rated `clean`. The gate is run with the rule pinned (`5b8b5a7a
   Restoring the 0.6.0 `shell.mjs`, `sql.mjs` or `rust.mjs` in a throwaway copy makes it fail.
 - Limits: `true` and other commands with no effect, and parenthesized Rust literals, are not
   reported; their texts stay in `inventory`.
-- Version: `pdd-analyzers` 0.7.0, because findings change. #292 pins this version.
+- Version: `pdd-analyzers` 0.7.0, because findings change.
+
+## D14. Corrections after the reviews A and B of `f5067b06`
+
+Both reviews confirmed D13's six cases. Review B found three used texts now reported, and a SQL body
+still missed; review A found the Rust macro case and an untested redirection rule. `bash` 3.2 and
+`rustc` 1.88 ran the programs; no SQL server was used.
+
+| Case, fictional content | `1e0ed895` (0.6.0) | `f5067b06` (0.7.0) | Now (0.8.0) |
+|---|---|---|---|
+| `cat <<'X' \|` … `python3 # this is data` … `grep python3`; bash prints the line (B) | `clean` | `comment@2` | `clean`, line 2 in inventory |
+| `: "Order accepted"` then `printf '%s\n' "$_"`; bash prints the text (B) | `clean` | `inert-string@1` | `clean`, line 1 in inventory |
+| `say! { "Order accepted"; }`, the macro prints it (B) | `clean` | `inert-string@6` | `clean`, line 6 in inventory |
+| `lines! { "hello world"; "second line"; }`, the macro prints both (A) | `clean` | `inert-string@4`, `@5` | `clean`, lines 4 and 5 in inventory |
+| `DO LANGUAGE "plpgsql" $$ … -- body comment … $$;` (B) | `clean` | `clean` | `comment@2` |
+| `: "a note here" > out.txt`, creates `out.txt` (A) | `clean` | `clean`, untested | `clean`, tested |
+| `cat <<'PY' \|` … `timeout 5 python3` | `clean` | `comment@2` | `indeterminate`, reason names `timeout` and `python3` |
+| `cat <<'PY' \|` … `python3`; `tee /dev/null \|` then `python3` | `clean` | `comment@2` | unchanged: `comment@2` |
+| `fn main() { "…"; }`, `if true { "…"; }` | `clean` | `inert-string` | unchanged |
+
+- Choice, consumer: only the command word of each pipeline stage selects the interpreter. An
+  interpreter name given as an argument to a known text reader (`cat`, `grep`, `sed`, `awk`, `tee`
+  and the others listed in the contract) is data. Given to any other command (`timeout`, `xargs`,
+  `sudo -u`), the reader cannot be established and the file is `indeterminate` with that reason:
+  never `clean`, never a comment finding. The 0.7.0 finding for `timeout 5 python3` was right, but
+  it rested on the rule that broke `grep python3`; the case is now explicitly unresolved.
+- Choice, `:`: a file that reads `$_` or `${_}` keeps every `:` text in `inventory`, because the
+  next command can read it. The redirection rule now has its witness.
+- Choice, Rust: a literal inside a macro invocation or a `macro_rules!` body, at any depth, is
+  macro input and stays in `inventory`. Statements in ordinary blocks, nested or not, are still
+  reported.
+- Choice, SQL: a quoted identifier is now a word of the statement. A lower-case quoted language
+  name matches its plain name; another quoted name (`"PlPgSql"`) is an unknown language and
+  `indeterminate`, as before for unknown languages.
+- Alternatives rejected: refusing every multi-line pipeline (ordinary data piped to `grep` would be
+  refused); following data flow through `$_` or macro expansion (the analyzers have no evaluator);
+  removing the 0.7.0 notes rules (shell and Rust inert notes would pass again).
+- Tests: every row above is in `analyzers-smoke-test.mjs`. Disabling each new rule in a throwaway
+  copy makes it fail.
+- Limits: a reader outside the list with a runner argument is `indeterminate` even when it only
+  reads text (`xargs echo python3`); a macro that ignores its input keeps the text in `inventory`.
+- Version: `pdd-analyzers` 0.8.0, because findings change. 0.7.0 was never pinned; #292 pins 0.8.0.
 
 ## Not changed here
 

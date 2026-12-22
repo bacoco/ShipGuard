@@ -142,8 +142,16 @@ export function analyze(text) {
       }
     }
   }
-  for (let t = 1; t < tokens.length - 1; t++) {
-    if (tokens[t].type === 'string' && tokens[t].text && ['{', ';', '}'].includes(tokens[t - 1].value) && tokens[t + 1].value === ';') findings.push(finding(at, 'inert-string', tokens[t].start, tokens[t].end));
+  const enclosing = [];
+  for (let t = 0; t < tokens.length; t++) {
+    const token = tokens[t];
+    if (token.type === 'punct' && '([{'.includes(token.value)) {
+      const macro = tokens[t - 1]?.value === '!' || (tokens[t - 1]?.type === 'ident' && tokens[t - 2]?.value === '!');
+      enclosing.push(macro || enclosing.at(-1) === true);
+      continue;
+    }
+    if (token.type === 'punct' && ')]}'.includes(token.value)) { enclosing.pop(); continue; }
+    if (token.type === 'string' && token.text && enclosing.length && !enclosing.at(-1) && ['{', ';', '}'].includes(tokens[t - 1]?.value) && tokens[t + 1]?.value === ';') findings.push(finding(at, 'inert-string', token.start, token.end));
   }
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
   return { status: findings.length ? 'violations' : 'clean', findings, inventory };

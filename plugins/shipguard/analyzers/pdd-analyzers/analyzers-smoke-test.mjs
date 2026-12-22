@@ -304,6 +304,16 @@ try {
   clean('colon-redefined.sh', 'function :() { echo "$@"; }\n: "a note here"\n');
   violations('note.rs', 'fn main() { "this explains the next line"; }\n', ['inert-string@1:13']);
   violations('raw-note.rs', 'fn main() {\n    let a = 1;\n    r#"this explains the next line"#;\n    let _ = a;\n}\n', ['inert-string@3:5']);
+  assert.deepEqual(clean('grep-argument.sh', "cat <<'X' |\npython3 # this is data\nX\ngrep python3\n").inventory.map(item => item.line), [2]);
+  status('wrapped-runner.sh', "cat <<'PY' |\nprint(42) # body comment\nPY\ntimeout 5 python3\n", 'indeterminate', 3);
+  violations('tee-pipeline.sh', "cat <<'PY' |\nprint(42) # body comment\nPY\ntee /dev/null |\npython3\n", ['comment@2:11']);
+  assert.deepEqual(clean('colon-underscore.sh', ': "Order accepted"\nprintf \'%s\\n\' "$_"\n').inventory.map(item => item.line), [1]);
+  assert.deepEqual(clean('colon-redirect.sh', ': "a note here" > out.txt\n').inventory.map(item => item.line), [1]);
+  assert.deepEqual(clean('macro-input.rs', 'macro_rules! say {\n    ($s:literal;) => { println!("{}", $s) };\n    () => {};\n}\nfn main() {\n    say! { "Order accepted"; }\n}\n').inventory.map(item => item.line), [6]);
+  assert.deepEqual(clean('macro-lines.rs', 'macro_rules! lines { ($($s:expr;)*) => { $(println!("{}", $s);)* } }\nfn main() {\n    lines! {\n        "hello world";\n        "second line";\n    }\n}\n').inventory.map(item => item.line), [4, 5]);
+  violations('nested-note.rs', 'fn main() {\n    if true { "inside if block note"; }\n}\n', ['inert-string@2:15']);
+  violations('do-quoted-language.sql', 'DO LANGUAGE "plpgsql" $$ BEGIN\n-- body comment\nRAISE NOTICE \'hello\';\nEND $$;\n', ['comment@2:1']);
+  status('do-quoted-other.sql', 'DO LANGUAGE "PlPgSql" $$ BEGIN\n-- body comment\nEND $$;\n', 'indeterminate', 3);
   assert.deepEqual(clean('rust-values.rs', 'fn main() { let s = "keep this text"; println!("{}", s); let a = ["x y"; 2]; let f = || "x y"; }\nfn g() -> &\'static str { "tail value here" }\n').inventory.length, 4);
   const level = (depth, body) => depth ? `bash <<'L${depth}'\n${level(depth - 1, body)}L${depth}\n` : body;
   const deep = `# T\n\n\`\`\`bash\n${level(4, 'echo a\n')}\`\`\`\n`;

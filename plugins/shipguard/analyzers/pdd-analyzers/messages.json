@@ -34,6 +34,7 @@
   "at-line": "{reason} at line {line}",
   "heredoc-substitution": "command substitution with # inside an expanding here-document",
   "heredoc-unknown": "here-document whose command is not a literal word",
+  "heredoc-argument": "here-document in a pipeline where {command} receives {interpreter} as an argument, so its reader is not established",
   "heredoc-other": "here-document passed to {interpreters}, whose code is not covered",
   "heredoc-expanded": "here-document expanded before reaching {interpreter}",
   "unterminated-single": "unterminated single quote",

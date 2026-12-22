@@ -9,6 +9,7 @@ const separators = new Set([';', '&', '|', '(', ')', '\n']);
 const prefixes = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time', 'env', 'exec', 'command', 'builtin', 'sudo', 'doas', 'nice', 'nohup']);
 const others = new Set(['ruby', 'perl', 'php', 'lua', 'luajit', 'Rscript', 'R', 'osascript', 'psql', 'sqlite3', 'mysql', 'deno', 'bun', 'tsx', 'ts-node', 'zsh', 'ksh', 'mksh', 'fish', 'pwsh', 'tclsh', 'expect']);
 const extensionOf = { python: '.py', javascript: '.js', shell: '.sh' };
+const readers = new Set(['cat', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'tee', 'printf', 'echo', 'diff', 'cmp']);
 
 function runner(word) {
   const name = word.slice(word.lastIndexOf('/') + 1);
@@ -22,14 +23,16 @@ export function analyze(text) {
   const at = locator(text);
   const findings = [], inventory = [], pending = [], regions = [];
   const n = text.length;
-  const redefined = /(^|[\s;&|(])(function[ \t]+:|:[ \t]*\(\s*\)|alias[ \t]+:=)/m.test(text);
+  const redefined = /(^|[\s;&|(])(function[ \t]+:|:[ \t]*\(\s*\)|alias[ \t]+:=)/m.test(text) || /\$\{?_(?![A-Za-z0-9_])/.test(text);
   const unclear = (reason, index) => { throw new Unclear(say('at-line', { reason, line: at(index).line })); };
   const broken = (reason, index) => { throw new Broken(say('at-line', { reason, line: at(index).line })); };
 
   const settle = ({ content, lines, offsets, body, stop, expand, opened, consumer }) => {
     if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
     if (consumer.unknown) unclear(say('heredoc-unknown'), opened);
-    const languages = [...new Set(consumer.words.map(runner).filter(Boolean))];
+    const languages = [...new Set(consumer.commands.map(runner).filter(Boolean))];
+    const passed = consumer.args.find(item => runner(item.word) && !readers.has(item.stage.slice(item.stage.lastIndexOf('/') + 1)));
+    if (passed) unclear(say('heredoc-argument', { command: passed.stage, interpreter: passed.word }), opened);
     if (languages.length > 1 || languages.some(language => !extensionOf[language])) unclear(say('heredoc-other', { interpreters: languages.join(', ') }), opened);
     if (languages.length && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: languages[0] }), opened);
     if (languages.length) regions.push({ language: languages[0], extension: extensionOf[languages[0]], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets });
@@ -127,7 +130,8 @@ export function analyze(text) {
 
   function command(i, terminator) {
     let wordStart = true, depth = 0, word = '', fresh = true, target = false, piped = false;
-    let consumer = { words: [], unknown: false, redirect: false };
+    let consumer = { words: [], commands: [], args: [], unknown: false, redirect: false };
+    let stage = '';
     let colon = null, dynamic = false, begin = -1;
     const waiting = [];
     const nested = terminator !== null;
@@ -145,8 +149,11 @@ export function analyze(text) {
         if (colon) colon.literal = false;
       } else {
         if (!word.includes('\0')) consumer.words.push(word);
+        if (!fresh && !word.includes('\0')) consumer.args.push({ word, stage });
         if (fresh && !prefixes.has(word) && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
           fresh = false;
+          stage = word;
+          if (!word.includes('\0')) consumer.commands.push(word);
           if (word.includes('\0')) consumer.unknown = true;
           if (word === ':') colon = { literal: true, text: -1, end: i, mark: inventory.length };
         } else if (colon) {
@@ -187,7 +194,7 @@ export function analyze(text) {
           i = heredocs(i + 1, waiting);
           if (!piped) {
             waiting.splice(0).forEach(settle);
-            consumer = { words: [], unknown: false, redirect: false };
+            consumer = { words: [], commands: [], args: [], unknown: false, redirect: false };
           }
           continue;
         }
