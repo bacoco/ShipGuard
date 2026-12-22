@@ -1525,21 +1525,38 @@ try {
     ['res/choice.yaml', 'selected_option:\n  Hold\n'],
     ['res/choice.yaml', 'selected_option: >-\n  Hold\n'],
     ['res/choice.yaml', '{chosen: true, label: Hold}\n'],
-    ['res/choice.yaml', '<<: {selected_option: Hold}\n'],
     ['res/choice.yaml', 'selected_option: "Ho\\\n  ld"\n'],
+    ['res/choice.yaml', '&row {selected_option: Hold}\n'],
+    ['res/choice.yaml', '!!map {selected_option: Hold}\n'],
+    ['res/choice.yaml', 'selected_option: !!str Hold\n'],
+    ['res/choice.yaml', 'label: &h Hold\nselected_option: *h\n'],
+    ['res/choice.yaml', '{selected_option: !!str Hold}\n'],
+    ['res/choice.yaml', '&a {selected_option: "Ho\\\n  ld"}\n'],
+    ['res/choice.yaml', 'chosen: true\nlabel: Hold\n'],
+    ['res/choice.yaml', 'item:\n  chosen: yes\n  label: Hold\n'],
+    ['res/choice.yaml', 'selected_option: "\\U00000048old"\n'],
+    ['res/choice.yaml', 'why: "Less I/\\U0000004F"\n'],
+    ['res/choice.txt', 'note = "Less I/\\U0000004F"\n'],
+    ['res/choice.yaml', '{label: &h Hold, selected_option: *h}\n'],
+    ['res/choice.yaml', 'selected_option: Hold\n  queue\n'],
+    ['res/choice.yaml', 'selected_option: >-\n  Hold\n  queue\n'],
+    ['res/choice.yaml', 'Hold: 0x1\n'],
+    ['res/choice.yaml', 'Hold: !!bool "true"\n'],
+    ['res/choice.yaml', '- chosen: on\n  label: Hold\n'],
   ];
   const shortDecision = { id: 'io-mode', title: 'IO mode', options: [{ title: 'Batch', chosen: true, reason: 'Less I/O' }, { title: 'Stream', chosen: false, reason: 'Lower latency' }] };
   const soleDecision = { ...journalValue, id: 'single-writer', version: 2, reason: 'We chose Hold to keep a single writer in the queue.', content: { ...journalValue.content, title: 'Single writer', sole_constraint: 'Only Hold was possible because no spare queue was available.', options: [{ title: 'Hold', chosen: true, reason: 'Less I/O' }] } };
+  const queueDecision = { id: 'queue-pick', title: 'Queue pick', options: [{ title: 'Hold queue', chosen: true, reason: 'Keeps one writer busy.' }, { title: 'Drop queue', chosen: false, reason: 'Loses pending work.' }] };
   for (const [variantPath, variantText] of variants) {
     mkdirSync(resolve(repoDir, variantPath, '..'), { recursive: true });
     writeFileSync(resolve(repoDir, variantPath), variantText);
-    const variant = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision, shortDecision, soleDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: variantPath, content: variantText }] });
+    const variant = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision, shortDecision, soleDecision, queueDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: variantPath, content: variantText }] });
     assert.ok(variant.code_entry_mismatches.some((m) => m.kind === 'decision_copy_exposed' && m.path === variantPath), variantText);
     assert.ok(buildAgentInputBundle(variant, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input'), variantText);
     unlinkSync(resolve(repoDir, variantPath));
   }
   mkdirSync(resolve(repoDir, 'res'), { recursive: true });
-  for (const complexText of ['? selected_option\n: Hold\n', '&row {selected_option: Hold}\n', '!!map {selected_option: Hold}\n', 'selected_option: !!str Hold\n', 'label: &h Hold\nselected_option: *h\n', '{selected_option: !!str Hold}\n', '* Hold the line\n', '&a {selected_option: "Ho\\\n  ld"}\n']) {
+  for (const complexText of ['? selected_option\n: Hold\n', '* Hold the line\n', '<<: {selected_option: Hold}\n', 'selected_option: !custom Hold\n', '%YAML 1.1\n---\nselected_option: Hold\n', 'label: Hold\nselected_option: *missing\n', 'selected_option: Hold\nmode: a: b\n', '- Hold the line\nPress Go when ready.\n', 'selected_option: Go\nselected_option: Hold\n', `label: Hold\n${Array.from({ length: 40 }, (_, at) => `l${at + 1}: &l${at + 1} [${at ? `*l${at}, *l${at}` : 'x, x'}]`).join('\n')}\n`]) {
     writeFileSync(resolve(repoDir, 'res/complex.yaml'), complexText);
     const complex = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, parameters: [{ path: 'res/complex.yaml', content: complexText }] });
     assert.ok(complex.code_entry_mismatches.some((m) => m.kind === 'decision_structure_indeterminate' && m.path === 'res/complex.yaml'), complexText);
@@ -1556,6 +1573,10 @@ try {
   for (const statement of [soleDecision.reason, soleDecision.content.sole_constraint]) {
     const stated = snapshotFromWorktree({ ...metaBase, problem_statement: `Fixture change. ${statement}`, decisions: [...metaBase.decisions, soleDecision], repoPath: repoDir, baseRef: initialHead });
     assert.ok(buildAgentInputBundle(stated, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input' && e.field === 'problem_statement'), statement);
+  }
+  for (const [statement, code] of [['chosen: true\nlabel: Hold\n', 'decision_copy_in_blind_input'], ['Fixture change.\nchosen: true\nlabel: Hold\n', 'decision_structure_indeterminate'], ['Fixture change. Keep the queue moving.', null]]) {
+    const stated = snapshotFromWorktree({ ...metaBase, problem_statement: statement, decisions: [...metaBase.decisions, quotedDecision], repoPath: repoDir, baseRef: initialHead });
+    assert.deepEqual(buildAgentInputBundle(stated, { target: 'agent-b-blind', sentinels: [] }).errors.filter((e) => e.field === 'problem_statement').map((e) => e.code), code ? [code] : [], statement);
   }
   const choiceText = `${JSON.stringify({ id: 'queue-mode', chosen: { title: 'Hold' } })}\n`;
   writeFileSync(resolve(repoDir, 'choice.json'), choiceText);
@@ -1598,7 +1619,10 @@ try {
     ['res/labels.yaml', 'buttons:\n  - label: Hold\n    enabled: true\nmode: active\n', 'resources'],
     ['res/modes.yaml', 'modes:\n  - Hold\n  - Go\n', 'resources'],
     ['res/buttons.yaml', 'buttons: [{label: Hold}, {label: Go}]\nmode: active # Hold\n', 'resources'],
-    ['res/help.md', '- Hold the line\nPress Go when ready.\n## Steps\n', 'resources'],
+    ['res/help.md', '# Steps\nPress Hold to pause.\nThen press Go.\n', 'resources'],
+    ['res/row.yaml', 'row: &row {label: Hold, enabled: true}\nretries: 0x10\n', 'resources'],
+    ['res/tips.yaml', "tip: it's fine to press Hold\nlabel: Hold\n", 'resources'],
+    ['res/note.yaml', "tip: it's fine # note: Hold\n", 'resources'],
     ['res/anchors.yaml', 'base: &defaults {retries: 3}\nservice: *defaults\nmode: active\n', 'resources'],
     ['res/message.json', `${JSON.stringify({ message: 'Ready &#1114112; and \\u{110000}' })}\n`, 'resources'],
     ['res/metrics.json', `${JSON.stringify({ metric: 'Lower latencyMs', unit: 'Less I/Ops' })}\n`, 'resources'],

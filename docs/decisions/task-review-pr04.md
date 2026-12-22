@@ -615,3 +615,100 @@ The gate itself (#293, on `main`) is unchanged.
 Removing the normalization makes the smoke test fail. Keeping the raw path of an outside entry is not the only guard: `verify` also validates the live gate report, which carries the absolute outside path.
 
 **Format change for LaFamille #524/#525.** The command, its arguments, the error codes and the output schema are unchanged, but `snapshot.gate_result.files[].path` is now relative to `--repo`. A snapshot frozen with an earlier head of #291 stored absolute paths. Verified with this head, its gate digest differs, and it is reported `stale_snapshot`, even in the same folder. Such snapshots must be frozen again with this head. Gate reports supplied through `--gate-result` or `gate_result` in the meta are normalized the same way.
+
+**Activation point: the tool location stays part of the proof.** As relayed by the requester, an independent run by t13c used the real LaFamille #524, #291 `cea36575` and `main` `c50f847b`, on the same Mac with the same PDD. Results:
+- the reviewed repository moved alone with identical bytes was accepted;
+- a changed or added file was refused;
+- the restored repository was accepted;
+- a copy of ShipGuard in another folder gave `stale_snapshot`, and no wrong approval.
+
+The cause is in the gate report, which this decision leaves unchanged.
+- `analyzers.path` holds the absolute directory of the analyzers used, which defaults to the folder of the ShipGuard checkout.
+- `rule.command` holds the `pdd` command that was run.
+
+Both are in the frozen report and its digest. Moving or reinstalling ShipGuard, the analyzers or `pdd` therefore changes the digest, and `verify` reports `stale_snapshot`. This is deliberate: it binds the proof to the tools that produced it, and this head does not weaken it. Before activation, the limit is:
+- a proof is valid only with the same tool installation;
+- after moving, copying or reinstalling these tools, every snapshot must be frozen again and the proofs regenerated.
+
+### 24. A full tree reader for a defined YAML subset
+
+**Request.** Review B `7963051314` of `93b34761` showed four forms that PyYAML 6.0.3 loads as the choice of Hold, but that reached B:
+- `chosen: true` and `label: Hold` on two lines of one block mapping;
+- `selected_option: "\U00000048old"`;
+- `why: "Less I/\U0000004F"`, a declared reason hidden by the same escape;
+- the title `Hold queue` split over two lines, as a plain scalar or `>-`.
+
+B also showed that the legitimate `&row {label: Hold, enabled: true}` was refused. The requester asked to treat the common cause of equivalent forms, rather than adding fixes for each example. That means a safe analyzer, or a subset whose interpretation is established. Uncertain forms must be refused before delivery, without altering the original. Plain parameters, their changes and deletions must still reach B in full, notably the change from 7 to 9.
+
+**Cause.** The reader split text into lines and lines into facts. Each form that spans lines, or that a scalar rule changes, was a separate gap: fields of one mapping, an escape, a folded scalar. Node properties that were legitimate had to be refused, because they were not resolved.
+
+**Decision.** The repository has no dependency and no YAML library. `parseYaml` in `contract.mjs` is a reader for a defined subset of YAML 1.1. Each document becomes a full tree with the values that PyYAML `safe_load` gives. The choice checks then run on the trees (decision 22), so fields of the same mapping are seen together. The subset covers:
+- block mappings and sequences, including compact `- key:` items and sequences at the indentation of their key;
+- flow mappings and sequences over several lines;
+- plain scalars folded over several lines;
+- single and double-quoted scalars with line folding, every YAML escape (`\0 \a \b \t \n \v \f \r \e \  \" \/ \\ \N \_ \L \P \xXX \uXXXX \UXXXXXXXX`) and escaped line breaks;
+- `|` and `>` block scalars, with chomping and indentation indicators;
+- comments;
+- anchors and aliases, resolved to the anchored value;
+- the standard tags `!!str`, `!!map`, `!!seq`, `!!bool`, `!!int`, `!!float`, `!!null`;
+- YAML 1.1 scalars: `yes`/`no`/`on`/`off`/`true`/`false`, null, and binary, octal, hexadecimal, sexagesimal and decimal numbers;
+- several documents separated by `---`.
+
+Everything else is uncertain:
+- another tag;
+- a merge key `<<`;
+- a `?` complex key;
+- a `%` directive;
+- a duplicate key;
+- an alias without an anchor;
+- more than 100000 nodes after alias expansion;
+- any text that is not valid in the subset.
+
+No tag is executed and no code runs. When a text is uncertain and names an option title or the decision id, it is `decision_structure_indeterminate`, as in decision 22. That covers the problem statement, a parameter or a resource. `unescaped()` also decodes `\UXXXXXXXX`, so the reason views see the decoded text. Files are never changed.
+
+**Comparison with PyYAML 6.0.3.** The corpus has 4664 texts:
+- 4000 values generated at random (strings with YAML indicators, quotes, tabs, Unicode, numbers, booleans and null, nested up to four levels) and written by PyYAML in 12 styles: block, flow, the four quote and block styles, narrow widths, explicit start and indentation 4;
+- the 575 grid texts and 74 corpus texts of decision 22;
+- 15 number forms.
+
+| Result | Texts |
+|---|---|
+| Read with the same value as PyYAML | 3380 |
+| Read with a different value | **0** |
+| Uncertain | 1283 |
+| Read where PyYAML fails | 1 (`selected_option:<tab>Hold`, read as the choice and refused) |
+
+Of the 1221 generated texts that are uncertain, at least 1213 contain a `?` complex key, which PyYAML writes for multi-line or long keys. The 70 other uncertain texts are 8 generated texts and 62 handwritten grid and corpus texts, which hold constructs outside the subset on purpose.
+
+**Replay through the bundle.** Each text went through `buildAgentInputBundle` as a resource and as a parameter, with the decisions `queue-mode` (Hold), `io-mode` (reason `Less I/O`) and `queue-pick` (`Hold queue`).
+
+| Texts | `93b34761` | This head |
+|---|---|---|
+| 16 runs of B's forms and their variants (`chosen: true↵label: Hold`, `\U00000048old`, `Less I/\U0000004F`, `chosen: yes`, `- chosen: on`, `Hold: 0x1`, `Hold: 0b1`, …) | **delivered** | `decision_copy_in_blind_input` |
+| `&row {label: Hold, enabled: true}`, `x: &a {label: Hold}↵y: *a` | indeterminate | delivered |
+| Grid, 1150 runs | 0 delivered | 0 delivered (1048 copies, 102 indeterminate) |
+| Corpus of decision 22, 148 runs | 0 choices delivered | 0 choices delivered; 18 ordinary texts delivered |
+
+No file was changed in any run.
+
+**Normal path kept.** The smoke test still delivers a consumed parameter changed from 7 to 9 and a deleted resource with their previous bytes. It also delivers `row: &row {label: Hold, enabled: true}` with `retries: 0x10`, and a tip containing `it's` and the title.
+
+**Smoke test.** It adds:
+- B's four forms;
+- `chosen: yes` nested, `- chosen: on`, `Hold: 0x1` and `Hold: !!bool "true"`, all refused as copies;
+- as indeterminate: an unknown tag, a `%YAML` directive, an unknown alias, a duplicate key, invalid YAML, prose naming a title, and an alias expansion beyond the node limit;
+- a problem statement as a block mapping (copy), as invalid YAML with a choice (indeterminate), and as ordinary prose (delivered);
+- `note = "Less I/\U0000004F"` in a text file and `{label: &h Hold, selected_option: *h}`, refused as copies;
+- `tip: it's fine # note: Hold`, delivered, because the apostrophe does not open a quote and the comment is removed.
+
+**Mutations.** 16 mutations of the reader were tried.
+- The smoke test catches 14: duplicate keys allowed; `\U` dropped in quoted scalars; `\U` dropped in `unescaped()`; `yes` and `on` no longer booleans; plain scalars no longer continued; hexadecimal read as text; no node limit (the test process aborts, exit -6); other tags accepted; every quote opening; aliases resolved to null; anchors inside flow collections dropped; merge keys allowed; YAML trees left out of the checks; a failed reading treated as certain.
+- Two do not change any detection, because titles and reasons are compared with whitespace folded: `>` read as `|`, and quoted line breaks kept. The comparison with PyYAML catches them, with 37 and 203 different values instead of 0.
+
+**Format change for LaFamille #524/#525.** The command, its arguments, the error codes and the output schema are unchanged. Two results change:
+- texts that were refused as indeterminate because of a legitimate anchor, alias or standard tag are now delivered;
+- texts that are not valid YAML, and that name an option title or the decision id, are now indeterminate in the problem statement, a parameter or a resource. This includes Markdown or prose such as `- Hold the line` followed by a plain line.
+
+**Limits.**
+- The reader covers a subset. A valid YAML text outside it is indeterminate when it names a title; it is never delivered with a guessed reading.
+- Prose that names an option title and is not valid YAML is indeterminate. The author can write it as valid YAML text, or leave the title out.

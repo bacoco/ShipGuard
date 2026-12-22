@@ -130,7 +130,8 @@ function codePoint(value, original) {
 }
 
 function unescaped(text) {
-  return text.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv0]|.)/g, (all, code) => {
+  return text.replace(/\\(u\{[0-9a-fA-F]+\}|U[0-9a-fA-F]{8}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv0]|.)/g, (all, code) => {
+    if (code[0] === 'U' && code.length === 9) return codePoint(Number.parseInt(code.slice(1), 16), all);
     if (code[0] === 'u' && code.length > 1) return codePoint(Number.parseInt(code.replace(/[u{}]/g, ''), 16), all);
     if (code[0] === 'x' && code.length === 3) return String.fromCharCode(Number.parseInt(code.slice(1), 16));
     return { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', 0: '\0' }[code] ?? code;
@@ -197,14 +198,20 @@ function walkFacts(value, keys, facts) {
   } else facts.push({ keys, value });
 }
 
+function quoteOpens(text, at) {
+  const before = text.slice(0, at).replace(/\s+$/, '');
+  return before === '' || /[-?:,[{]$/.test(before) || /(^|\s)[&!][^\s,[\]{}]*$/.test(before);
+}
+
 function uncommented(text) {
   let quote = null;
   for (let at = 0; at < text.length; at++) {
     const char = text[at];
     if (quote) {
       if (char === '\\' && quote === '"') at++;
+      else if (char === quote && quote === "'" && text[at + 1] === "'") at++;
       else if (char === quote) quote = null;
-    } else if (char === '"' || char === "'") quote = char;
+    } else if ((char === '"' || char === "'") && quoteOpens(text, at)) quote = char;
     else if (char === '#' && (at === 0 || /\s/.test(text[at - 1]))) return text.slice(0, at);
   }
   return text;
@@ -219,164 +226,440 @@ function flowDepth(text) {
       if (char === '\\' && quote === '"') at++;
       else if (char === quote && quote === "'" && text[at + 1] === "'") at++;
       else if (char === quote) quote = null;
-    } else if (char === '"' || char === "'") quote = char;
+    } else if ((char === '"' || char === "'") && quoteOpens(text, at)) quote = char;
+    else if (char === '#' && (at === 0 || /\s/.test(text[at - 1]))) while (at + 1 < text.length && text[at + 1] !== '\n') at++;
     else if (char === '{' || char === '[') depth++;
     else if (char === '}' || char === ']') depth--;
   }
   return quote ? depth + 1 : depth;
 }
 
-function yamlScalar(text) {
-  return /^(true|false)$/i.test(text) ? text.toLowerCase() === 'true' : text;
+const YAML_UNCERTAIN = new Error('yaml_uncertain');
+const YAML_PLAIN_START = /^(?![-?:](\s|$))[^,[\]{}#&*!|>'"%@`\s]/;
+const YAML_DOCUMENT_MARK = /^(---|\.\.\.)(\s|$)/;
+const YAML_BOOLEANS = new Map([...['yes', 'Yes', 'YES', 'true', 'True', 'TRUE', 'on', 'On', 'ON'].map((word) => [word, true]), ...['no', 'No', 'NO', 'false', 'False', 'FALSE', 'off', 'Off', 'OFF'].map((word) => [word, false])]);
+const YAML_ESCAPES = { 0: '\0', a: '\x07', b: '\b', t: '\t', '\t': '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b', ' ': ' ', '"': '"', '/': '/', '\\': '\\', N: '\x85', _: '\xa0', L: '\u2028', P: '\u2029' };
+const YAML_MAX_NODES = 100000;
+
+function yamlUncertain() {
+  throw YAML_UNCERTAIN;
 }
 
-function flowValue(text) {
-  let at = 0;
-  const space = () => {
-    while (at < text.length && (/\s/.test(text[at]) || (text[at] === '#' && (at === 0 || /\s/.test(text[at - 1]))))) {
-      if (text[at] === '#') while (at < text.length && text[at] !== '\n') at++;
-      else at++;
-    }
+const YAML_INT = /^(?:[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+)$/;
+const YAML_FLOAT = /^(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+][0-9]+)?|\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/;
+
+function yamlSexagesimal(digits) {
+  return digits.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+function yamlPlain(text) {
+  if (YAML_BOOLEANS.has(text)) return YAML_BOOLEANS.get(text);
+  if (/^(~|null|Null|NULL|)$/.test(text)) return null;
+  if (YAML_INT.test(text)) {
+    const sign = text[0] === '-' ? -1 : 1;
+    const digits = text.replace(/_/g, '').replace(/^[-+]/, '');
+    if (digits === '0') return 0;
+    if (digits.startsWith('0b')) return sign * Number.parseInt(digits.slice(2), 2);
+    if (digits.startsWith('0x')) return sign * Number.parseInt(digits.slice(2), 16);
+    if (digits.startsWith('0')) return sign * Number.parseInt(digits.slice(1), 8);
+    return sign * (digits.includes(':') ? yamlSexagesimal(digits) : Number(digits));
+  }
+  if (YAML_FLOAT.test(text)) {
+    const sign = text[0] === '-' ? -1 : 1;
+    const digits = text.replace(/_/g, '').replace(/^[-+]/, '').toLowerCase();
+    if (digits === '.inf') return sign * Infinity;
+    if (digits === '.nan') return Number.NaN;
+    return sign * (digits.includes(':') ? yamlSexagesimal(digits.split('.')[0]) + Number(`0.${digits.split('.')[1] || 0}`) : Number(digits));
+  }
+  return text;
+}
+
+function yamlFold(lines) {
+  let out = lines[0].replace(/[ \t]+$/, '');
+  let breaks = 0;
+  for (const line of lines.slice(1)) {
+    const text = line.trim();
+    if (!text) { breaks++; continue; }
+    out += breaks ? '\n'.repeat(breaks) : ' ';
+    out += text;
+    breaks = 0;
+  }
+  return out;
+}
+
+function yamlDefine(target, key, value) {
+  if (Object.prototype.hasOwnProperty.call(target, key)) yamlUncertain();
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+function yamlTagged(tag, value, raw) {
+  if (!tag) return value;
+  if (tag === '!!str') return typeof value === 'string' ? value : (raw ?? yamlUncertain());
+  if (tag === '!!map') return value && typeof value === 'object' && !Array.isArray(value) ? value : yamlUncertain();
+  if (tag === '!!seq') return Array.isArray(value) ? value : yamlUncertain();
+  const text = raw ?? (typeof value === 'string' ? value : null);
+  const resolved = text === null ? value : yamlPlain(text);
+  if (tag === '!!bool' && typeof resolved === 'boolean') return resolved;
+  if (tag === '!!null' && resolved === null) return resolved;
+  if (tag === '!!int' && Number.isInteger(resolved)) return resolved;
+  if (tag === '!!float' && typeof resolved === 'number') return resolved;
+  return yamlUncertain();
+}
+
+function yamlNodes(value, seen = new Map()) {
+  if (!value || typeof value !== 'object') return 1;
+  if (seen.has(value)) return seen.get(value);
+  let count = 1;
+  for (const child of Object.values(value)) {
+    count += yamlNodes(child, seen);
+    if (count > YAML_MAX_NODES) yamlUncertain();
+  }
+  seen.set(value, count);
+  return count;
+}
+
+function parseYaml(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+  const anchors = new Map();
+  let row = 0;
+  const blank = (line) => /^\s*(#.*)?$/.test(line);
+  const skip = () => { while (row < lines.length && blank(lines[row])) row++; };
+  const indentOf = (line) => {
+    const indent = line.match(/^ */)[0].length;
+    if (line[indent] === '\t') yamlUncertain();
+    return indent;
   };
-  const node = () => {
-    space();
-    const open = text[at];
-    if (open === '{' || open === '[') {
-      const close = open === '{' ? '}' : ']';
-      const out = open === '{' ? {} : [];
+  const flowParse = (source) => {
+    let at = 0;
+    const space = () => {
+      while (at < source.length) {
+        if (/\s/.test(source[at])) at++;
+        else if (source[at] === '#' && (at === 0 || /\s/.test(source[at - 1]))) while (at < source.length && source[at] !== '\n') at++;
+        else break;
+      }
+    };
+    const quoted = (quote) => {
+      let out = '';
+      let kept = 0;
       at++;
       for (;;) {
-        space();
-        if (text[at] === close) { at++; return out; }
-        const key = node();
-        space();
-        let value = null;
-        let pair = open === '{';
-        if (text[at] === ':') {
-          at++;
-          pair = true;
-          space();
-          if (![',', '}', ']'].includes(text[at])) value = node();
+        if (at >= source.length) yamlUncertain();
+        const char = source[at++];
+        if (char === quote) {
+          if (quote === "'" && source[at] === "'") { out += "'"; at++; continue; }
+          return out;
         }
-        if (open === '{') out[String(key)] = value;
-        else out.push(pair ? { [String(key)]: value } : key);
+        if (quote === '"' && char === '\\') {
+          const code = source[at++];
+          if (code === '\n') { while (/[ \t]/.test(source[at] ?? '')) at++; kept = out.length; continue; }
+          const width = { x: 2, u: 4, U: 8 }[code];
+          if (width) {
+            const hex = source.slice(at, at + width);
+            if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length !== width || Number.parseInt(hex, 16) > 0x10ffff) yamlUncertain();
+            out += String.fromCodePoint(Number.parseInt(hex, 16));
+            at += width;
+          } else if (Object.prototype.hasOwnProperty.call(YAML_ESCAPES, code)) out += YAML_ESCAPES[code];
+          else yamlUncertain();
+          kept = out.length;
+          continue;
+        }
+        if (char === '\n') {
+          out = out.slice(0, kept) + out.slice(kept).replace(/[ \t]+$/, '');
+          let breaks = 0;
+          for (;;) {
+            while (/[ \t]/.test(source[at] ?? '')) at++;
+            if (source[at] !== '\n') break;
+            breaks++;
+            at++;
+          }
+          out += breaks ? '\n'.repeat(breaks) : ' ';
+          kept = out.length;
+          continue;
+        }
+        out += char;
+      }
+    };
+    const plain = () => {
+      const begin = at;
+      if (!YAML_PLAIN_START.test(source.slice(at))) yamlUncertain();
+      while (at < source.length && !/[,[\]{}]/.test(source[at])
+        && !(source[at] === ':' && /[\s,[\]{}]|^$/.test(source[at + 1] ?? ''))
+        && !(source[at] === '#' && /\s/.test(source[at - 1]))) at++;
+      const raw = yamlFold(source.slice(begin, at).trim().split('\n'));
+      if (!raw) yamlUncertain();
+      return raw;
+    };
+    const node = () => {
+      space();
+      let anchor = null;
+      let tag = null;
+      for (let props = source.slice(at).match(/^([&!])([^\s,[\]{}]*)/); props; props = source.slice(at).match(/^([&!])([^\s,[\]{}]*)/)) {
+        if (props[1] === '&') {
+          if (!props[2] || anchor !== null) yamlUncertain();
+          anchor = props[2];
+        } else {
+          if (tag !== null) yamlUncertain();
+          tag = props[0];
+        }
+        at += props[0].length;
         space();
-        if (text[at] === ',') at++;
-        else if (text[at] !== close) throw new Error('flow');
       }
-    }
-    if (open === '"' || open === "'") {
-      let raw = '';
-      at++;
-      while (at < text.length) {
-        const char = text[at++];
-        if (char === open && open === "'" && text[at] === "'") { raw += "'"; at++; continue; }
-        if (char === open) return open === '"' ? unescaped(raw) : raw;
-        if (char === '\\' && open === '"' && text[at] === '\n') { at++; while (/[ \t]/.test(text[at] ?? '')) at++; continue; }
-        if (char === '\\' && open === '"') { raw += char + (text[at++] ?? ''); continue; }
-        if (char === '\n') { raw = raw.replace(/[ \t]+$/, ''); while (/[ \t]/.test(text[at] ?? '')) at++; raw += ' '; continue; }
-        raw += char;
+      let out;
+      let raw;
+      const open = source[at];
+      if (open === '*') {
+        const alias = source.slice(at).match(/^\*([^\s,[\]{}]+)/);
+        if (!alias || anchor !== null || tag !== null || !anchors.has(alias[1])) yamlUncertain();
+        at += alias[0].length;
+        return anchors.get(alias[1]);
       }
-      throw new Error('quote');
-    }
-    if (open === undefined || /[&*!|>%@`,\]}#]/.test(open)) throw new Error('plain');
-    const begin = at;
-    while (at < text.length && !/[,[\]{}]/.test(text[at]) && !(text[at] === ':' && /[\s,[\]{}]|^$/.test(text[at + 1] ?? '')) && !(text[at] === '#' && /\s/.test(text[at - 1]))) at++;
-    const plain = text.slice(begin, at).trim();
-    if (!plain) throw new Error('plain');
-    return yamlScalar(plain);
-  };
-  try {
+      if (open === '{' || open === '[') {
+        const close = open === '{' ? '}' : ']';
+        out = open === '{' ? {} : [];
+        at++;
+        for (;;) {
+          space();
+          if (source[at] === close) { at++; break; }
+          if (source[at] === '?' && /\s/.test(source[at + 1] ?? '')) yamlUncertain();
+          const key = node();
+          space();
+          let value = null;
+          let pair = open === '{';
+          if (source[at] === ':') {
+            at++;
+            pair = true;
+            space();
+            if (![',', '}', ']'].includes(source[at])) value = node();
+          }
+          if (pair && key && typeof key === 'object') yamlUncertain();
+          if (open === '{') yamlDefine(out, String(key), value);
+          else if (pair) { const single = {}; yamlDefine(single, String(key), value); out.push(single); }
+          else out.push(key);
+          space();
+          if (source[at] === ',') at++;
+          else if (source[at] !== close) yamlUncertain();
+        }
+      } else if (open === '"' || open === "'") out = quoted(open);
+      else { raw = plain(); out = yamlPlain(raw); }
+      out = yamlTagged(tag, out, raw);
+      if (anchor !== null) anchors.set(anchor, out);
+      return out;
+    };
     const value = node();
     space();
-    return at === text.length ? { ok: true, value } : { ok: false };
+    if (at !== source.length) yamlUncertain();
+    return value;
+  };
+  const keyOf = (content) => {
+    if (content[0] === '"' || content[0] === "'") {
+      let at = 1;
+      for (; at < content.length; at++) {
+        if (content[0] === '"' && content[at] === '\\') at++;
+        else if (content[at] === content[0] && content[0] === "'" && content[at + 1] === "'") at++;
+        else if (content[at] === content[0]) break;
+      }
+      if (at >= content.length) return null;
+      const colon = content.slice(at + 1).match(/^[ \t]*:(\s|$)/);
+      return colon ? { key: String(flowParse(content.slice(0, at + 1))), rest: content.slice(at + 1 + colon[0].length) } : null;
+    }
+    if (/^\?(\s|$)/.test(content)) yamlUncertain();
+    if (!YAML_PLAIN_START.test(content)) return null;
+    const cut = uncommented(content);
+    const colon = cut.search(/:(\s|$)/);
+    if (colon <= 0) return null;
+    const key = cut.slice(0, colon).trimEnd();
+    if (key === '<<') yamlUncertain();
+    return { key: String(yamlPlain(key)), rest: cut.slice(colon + 1) };
+  };
+  const flowFrom = (first, parent) => {
+    let joined = first;
+    while (flowDepth(joined) > 0) {
+      row++;
+      if (row >= lines.length) yamlUncertain();
+      if (lines[row].trim() && indentOf(lines[row]) <= parent) yamlUncertain();
+      joined += `\n${lines[row]}`;
+    }
+    row++;
+    return flowParse(joined);
+  };
+  const plainFrom = (first, parent) => {
+    if (!YAML_PLAIN_START.test(first) || /:(\s|$)/.test(first)) yamlUncertain();
+    const parts = [first];
+    let ended = uncommented(lines[row]) !== lines[row];
+    row++;
+    let pending = 0;
+    while (!ended && row < lines.length) {
+      const line = lines[row];
+      if (!line.trim()) { pending++; row++; continue; }
+      if (YAML_DOCUMENT_MARK.test(line) || line.trim()[0] === '#' || indentOf(line) <= parent) break;
+      const text = uncommented(line).trim();
+      if (/:(\s|$)/.test(text)) yamlUncertain();
+      for (; pending > 0; pending--) parts.push('');
+      parts.push(text);
+      ended = text !== line.trim();
+      row++;
+    }
+    const raw = yamlFold(parts);
+    return { value: yamlPlain(raw), raw };
+  };
+  const blockScalar = (header, parent) => {
+    const form = header.match(/^([|>])(?:([1-9])([-+]?)|([-+])([1-9]?))?$/);
+    if (!form) yamlUncertain();
+    const increment = Number(form[2] || form[5] || 0);
+    const chomp = form[3] || form[4] || '';
+    row++;
+    const body = [];
+    let indent = increment ? Math.max(parent + 1, 1) + increment - 1 : null;
+    while (row < lines.length) {
+      const line = lines[row];
+      if (!line.trim()) { body.push(''); row++; continue; }
+      const at = indentOf(line);
+      if (indent === null) {
+        if (at <= parent) break;
+        indent = at;
+      }
+      if (at < indent) break;
+      body.push(line.slice(indent));
+      row++;
+    }
+    let trailing = 0;
+    while (body.length > 0 && body.at(-1) === '') { body.pop(); trailing++; }
+    let out = '';
+    if (form[1] === '|') out = body.join('\n');
+    else {
+      let breaks = 0;
+      let previous = null;
+      for (const line of body) {
+        if (line === '') { breaks++; continue; }
+        const normal = !/^[ \t]/.test(line);
+        if (previous === null) out = '\n'.repeat(breaks) + line;
+        else out += (normal && previous ? (breaks ? '\n'.repeat(breaks) : ' ') : '\n'.repeat(breaks + 1)) + line;
+        previous = normal;
+        breaks = 0;
+      }
+    }
+    if (body.length === 0) return '';
+    if (chomp === '-') return out;
+    return chomp === '+' ? `${out}\n${'\n'.repeat(trailing)}` : `${out}\n`;
+  };
+  const value = (rest, parent, sequenceAtParent) => {
+    let text = uncommented(rest).trim();
+    let anchor = null;
+    let tag = null;
+    for (let props = text.match(/^([&!])([^\s,[\]{}]*)(\s+|$)/); props; props = text.match(/^([&!])([^\s,[\]{}]*)(\s+|$)/)) {
+      if (props[1] === '&') {
+        if (!props[2] || anchor !== null) yamlUncertain();
+        anchor = props[2];
+      } else {
+        if (tag !== null) yamlUncertain();
+        tag = `${props[1]}${props[2]}`;
+      }
+      text = text.slice(props[0].length);
+    }
+    let out;
+    let raw;
+    if (!text) {
+      row++;
+      out = block(parent + 1, sequenceAtParent ? parent : null);
+    } else if (text[0] === '|' || text[0] === '>') out = blockScalar(text, parent);
+    else if (text[0] === '*') {
+      const alias = text.match(/^\*([^\s,[\]{}]+)$/);
+      if (!alias || anchor !== null || tag !== null || !anchors.has(alias[1])) yamlUncertain();
+      row++;
+      return anchors.get(alias[1]);
+    } else if ('{["\''.includes(text[0])) out = flowFrom(text, parent);
+    else ({ value: out, raw } = plainFrom(text, parent));
+    out = yamlTagged(tag, out, raw);
+    if (anchor !== null) anchors.set(anchor, out);
+    return out;
+  };
+  const mapping = (indent) => {
+    const out = {};
+    for (;;) {
+      skip();
+      if (row >= lines.length || YAML_DOCUMENT_MARK.test(lines[row])) break;
+      const at = indentOf(lines[row]);
+      if (at < indent) break;
+      if (at > indent) yamlUncertain();
+      const content = lines[row].slice(at);
+      if (/^-(\s|$)/.test(content)) break;
+      const pair = keyOf(content);
+      if (!pair) yamlUncertain();
+      yamlDefine(out, pair.key, value(pair.rest, indent, true));
+    }
+    return out;
+  };
+  const sequence = (indent) => {
+    const out = [];
+    for (;;) {
+      skip();
+      if (row >= lines.length || YAML_DOCUMENT_MARK.test(lines[row])) break;
+      const at = indentOf(lines[row]);
+      if (at < indent) break;
+      if (at > indent) yamlUncertain();
+      const content = lines[row].slice(at);
+      if (!/^-(\s|$)/.test(content)) break;
+      const rest = content.slice(1);
+      const lead = rest.match(/^ */)[0].length;
+      const inner = rest.slice(lead);
+      if (inner[0] === '\t') yamlUncertain();
+      if (!uncommented(inner).trim()) { out.push(value('', indent, false)); continue; }
+      const column = at + 1 + lead;
+      if (/^-(\s|$)/.test(inner)) { lines[row] = ' '.repeat(column) + inner; out.push(sequence(column)); continue; }
+      if (keyOf(inner)) { lines[row] = ' '.repeat(column) + inner; out.push(mapping(column)); continue; }
+      out.push(value(inner, indent, false));
+    }
+    return out;
+  };
+  const block = (minimum, sequenceIndent = null) => {
+    skip();
+    if (row >= lines.length || YAML_DOCUMENT_MARK.test(lines[row])) return null;
+    const at = indentOf(lines[row]);
+    const content = lines[row].slice(at);
+    const dash = /^-(\s|$)/.test(content);
+    if (sequenceIndent !== null && at === sequenceIndent && dash) return sequence(at);
+    if (at < minimum) return null;
+    if (dash) return sequence(at);
+    if (keyOf(content)) return mapping(at);
+    return value(content, minimum - 1, false);
+  };
+  try {
+    const docs = [];
+    for (;;) {
+      skip();
+      if (row >= lines.length) break;
+      if (lines[row][0] === '%') yamlUncertain();
+      if (/^\.\.\.(\s|$)/.test(lines[row])) { row++; continue; }
+      if (/^---(\s|$)/.test(lines[row])) {
+        const rest = lines[row].slice(3);
+        if (uncommented(rest).trim()) docs.push(value(rest, -1, false));
+        else { row++; docs.push(block(0)); }
+      } else docs.push(block(0));
+      skip();
+      if (row < lines.length && !YAML_DOCUMENT_MARK.test(lines[row])) yamlUncertain();
+    }
+    for (const doc of docs) yamlNodes(doc);
+    return { ok: true, docs };
   } catch {
-    return { ok: false };
+    return { ok: false, docs: [] };
   }
-}
-
-const YAML_PLAIN_START = /^(?![-?:](\s|$))[^,[\]{}#&*!|>'"%@`\s]/;
-
-function quotedEnd(text) {
-  const quote = text[0];
-  for (let at = 1; at < text.length; at++) {
-    if (quote === '"' && text[at] === '\\') at++;
-    else if (text[at] === quote && quote === "'" && text[at + 1] === "'") at++;
-    else if (text[at] === quote) return at + 1;
-  }
-  return -1;
 }
 
 function structuredFacts(text) {
   const facts = [];
   const trees = [];
-  const unsure = [];
   const parsed = parseJson(text);
   if (parsed.ok) walkFacts(parsed.value, [], facts);
-  const open = [];
-  const lines = unescaped(text).split(/\r\n|\r|\n/);
-  const node = (source, keys, at) => {
-    const value = uncommented(source).trim();
-    if (!value) return { open: true, at };
-    if (/^[|>][-+0-9]*$/.test(value)) return { open: true, block: true, at };
-    if (value[0] === '{' || value[0] === '[' || value[0] === '"' || value[0] === "'") {
-      let joined = value;
-      while (flowDepth(joined) > 0 && at + 1 < lines.length) joined += `\n${lines[++at]}`;
-      const read = flowValue(joined);
-      if (!read.ok) { unsure.push(at); return { at }; }
-      if (read.value && typeof read.value === 'object') trees.push(read.value);
-      walkFacts(read.value, keys, facts);
-      return { at };
-    }
-    if (!YAML_PLAIN_START.test(value) || /:(\s|$)/.test(value)) { unsure.push(at); return { at }; }
-    facts.push({ keys, value: yamlScalar(value) });
-    return { at };
-  };
-  for (let at = 0; at < lines.length; at++) {
-    const raw = lines[at];
-    const indent = raw.match(/^[ \t]*/)[0].length;
-    if (open.length > 0 && open.at(-1).block && open.at(-1).depth < indent && raw.trim()) {
-      facts.push({ keys: open.map((item) => item.key), value: raw.trim() });
-      continue;
-    }
-    const depth = raw.match(/^[ \t]*(-( +|$))*/)[0].length;
-    const whole = raw.slice(depth).trim();
-    let body = uncommented(raw.slice(depth)).trim();
-    if (/^---(\s|$)/.test(body) && depth === 0) body = body.slice(3).trim();
-    if (!body || body === '...') continue;
-    while (open.length > 0 && open.at(-1).depth >= depth) open.pop();
-    const keys = open.map((item) => item.key);
-    facts.push({ keys, value: whole, line: true });
-    const assign = body.match(/^([\p{L}\p{N}_.$-]+)\s*=\s*(.*)$/u);
-    if (assign) facts.push({ keys: [...keys, assign[1]], value: unquoted(assign[2]) });
-    let key = null;
-    let rest = body;
-    if (body[0] === '"' || body[0] === "'") {
-      const close = quotedEnd(body);
-      const after = close > 0 ? body.slice(close).trimStart() : '';
-      if (close > 0 && /^:(\s|$)/.test(after)) {
-        key = flowValue(body.slice(0, close)).value;
-        rest = after.slice(1);
-      }
-    } else {
-      const split = body.search(/:(\s|$)/);
-      if (split > 0 && !/^[{[]/.test(body)) {
-        key = body.slice(0, split).trim();
-        rest = body.slice(split + 1);
-        if (!YAML_PLAIN_START.test(key) || /\s#/.test(key)) { unsure.push(at); continue; }
-      }
-    }
-    if (key !== null) {
-      const read = node(rest, [...keys, String(key)], at);
-      if (read.open) open.push({ depth, key: String(key), block: read.block === true });
-      at = read.at;
-    } else if (assign && YAML_PLAIN_START.test(body)) {
-      continue;
-    } else {
-      at = node(body, keys, at).at;
-    }
+  for (const line of unescaped(text).split(/\r\n|\r|\n/)) {
+    const assign = line.trim().match(/^([\p{L}\p{N}_.$-]+)\s*=\s*(.*)$/u);
+    if (assign) facts.push({ keys: [assign[1]], value: unquoted(assign[2]) });
   }
-  return { facts, trees, unsure };
+  const yaml = parseYaml(text);
+  for (const doc of yaml.docs) {
+    if (doc && typeof doc === 'object') trees.push(doc);
+    walkFacts(doc, [], facts);
+  }
+  return { facts, trees, unsure: yaml.ok ? [] : [text] };
 }
 
 function namesTitle(value, titles) {
