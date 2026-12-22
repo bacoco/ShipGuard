@@ -188,40 +188,168 @@ function unquoted(text) {
   return /^(["'`]).*\1$/s.test(value) ? value.slice(1, -1) : value;
 }
 
+function walkFacts(value, keys, facts) {
+  if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      if (!Array.isArray(value)) facts.push({ keys, value: key, key: true, siblings: value });
+      walkFacts(child, Array.isArray(value) ? keys : [...keys, key], facts);
+    }
+  } else facts.push({ keys, value });
+}
+
+function uncommented(text) {
+  let quote = null;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (quote) {
+      if (char === '\\' && quote === '"') at++;
+      else if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '#' && (at === 0 || /\s/.test(text[at - 1]))) return text.slice(0, at);
+  }
+  return text;
+}
+
+function flowDepth(text) {
+  let depth = 0;
+  let quote = null;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (quote) {
+      if (char === '\\' && quote === '"') at++;
+      else if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '{' || char === '[') depth++;
+    else if (char === '}' || char === ']') depth--;
+  }
+  return depth;
+}
+
+function yamlScalar(text) {
+  return /^(true|false)$/i.test(text) ? text.toLowerCase() === 'true' : text;
+}
+
+function flowValue(text) {
+  let at = 0;
+  const space = () => { while (at < text.length && /\s/.test(text[at])) at++; };
+  const node = () => {
+    space();
+    const open = text[at];
+    if (open === '{' || open === '[') {
+      const close = open === '{' ? '}' : ']';
+      const out = open === '{' ? {} : [];
+      at++;
+      for (;;) {
+        space();
+        if (text[at] === close) { at++; return out; }
+        const key = node();
+        space();
+        let value = null;
+        let pair = open === '{';
+        if (text[at] === ':') {
+          at++;
+          pair = true;
+          space();
+          if (![',', '}', ']'].includes(text[at])) value = node();
+        }
+        if (open === '{') out[String(key)] = value;
+        else out.push(pair ? { [String(key)]: value } : key);
+        space();
+        if (text[at] === ',') at++;
+        else if (text[at] !== close) throw new Error('flow');
+      }
+    }
+    if (open === '"' || open === "'") {
+      let raw = '';
+      at++;
+      while (at < text.length) {
+        const char = text[at++];
+        if (char === open && open === "'" && text[at] === "'") { raw += "'"; at++; continue; }
+        if (char === open) return open === '"' ? unescaped(raw) : raw;
+        if (char === '\\' && open === '"') { raw += char + (text[at++] ?? ''); continue; }
+        raw += char;
+      }
+      throw new Error('quote');
+    }
+    if (open === undefined || /[&*!|>%@`,\]}#]/.test(open)) throw new Error('plain');
+    const begin = at;
+    while (at < text.length && !/[,[\]{}]/.test(text[at]) && !(text[at] === ':' && /[\s,[\]{}]|^$/.test(text[at + 1] ?? '')) && !(text[at] === '#' && /\s/.test(text[at - 1]))) at++;
+    const plain = text.slice(begin, at).trim();
+    if (!plain) throw new Error('plain');
+    return yamlScalar(plain);
+  };
+  try {
+    const value = node();
+    space();
+    return at === text.length ? { ok: true, value } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
 function structuredFacts(text) {
   const facts = [];
+  const trees = [];
+  const unsure = [];
   const parsed = parseJson(text);
-  if (parsed.ok) {
-    const walk = (value, keys) => {
-      if (value && typeof value === 'object') {
-        for (const [key, child] of Object.entries(value)) {
-          if (!Array.isArray(value)) facts.push({ keys, value: key, key: true, siblings: value });
-          walk(child, Array.isArray(value) ? keys : [...keys, key]);
-        }
-      } else facts.push({ keys, value });
-    };
-    walk(parsed.value, []);
-  }
+  if (parsed.ok) walkFacts(parsed.value, [], facts);
+  const anchors = new Map();
   const open = [];
-  for (const raw of unescaped(text).split(/\r\n|\r|\n/)) {
+  const lines = unescaped(text).split(/\r\n|\r|\n/);
+  const node = (source, keys, at) => {
+    let value = uncommented(source).trim();
+    let anchor = null;
+    for (let props = value.match(/^(![^\s]*|&[^\s]+)(\s+|$)/); props; props = value.match(/^(![^\s]*|&[^\s]+)(\s+|$)/)) {
+      if (props[1][0] === '&') anchor = props[1].slice(1);
+      value = value.slice(props[0].length);
+    }
+    if (!value || /^[|>][-+0-9]*$/.test(value)) return { open: true, at };
+    if (/^\*[^\s,[\]{}]+$/.test(value)) {
+      if (!anchors.has(value.slice(1))) { unsure.push(at); return { at }; }
+      const target = anchors.get(value.slice(1));
+      trees.push(target);
+      walkFacts(target, keys, facts);
+      return { at };
+    }
+    if (value[0] === '{' || value[0] === '[' || value[0] === '"' || value[0] === "'") {
+      let joined = value;
+      while (flowDepth(joined) > 0 && at + 1 < lines.length) joined += ` ${uncommented(lines[++at]).trim()}`;
+      const read = flowValue(joined);
+      if (!read.ok) { unsure.push(at); return { at }; }
+      if (anchor !== null) anchors.set(anchor, read.value);
+      trees.push(read.value);
+      walkFacts(read.value, keys, facts);
+      return { at };
+    }
+    if (/^[@%?]/.test(value)) { unsure.push(at); return { at }; }
+    const scalar = yamlScalar(unquoted(value));
+    if (anchor !== null) anchors.set(anchor, scalar);
+    facts.push({ keys, value: scalar });
+    return { at };
+  };
+  for (let at = 0; at < lines.length; at++) {
+    const raw = lines[at];
     const depth = raw.match(/^[ \t]*(- +)?/)[0].length;
-    const body = raw.slice(depth).trim();
-    if (!body) continue;
+    const whole = raw.slice(depth).trim();
+    let body = uncommented(raw.slice(depth)).trim();
+    if (/^---(\s|$)/.test(body)) body = body.slice(3).trim();
+    if (!body || body === '...') continue;
     while (open.length > 0 && open.at(-1).depth >= depth) open.pop();
     const keys = open.map((item) => item.key);
-    const split = body.search(/:\s|:$|=/);
-    const values = (value) => (/^\[.*\]$/s.test(value) ? value.slice(1, -1).split(',').map(unquoted).filter(Boolean) : [value]);
+    facts.push({ keys, value: whole, line: true });
+    if (/^[?:](\s|$)/.test(body) || (depth === 0 && body[0] === '%')) { unsure.push(at); continue; }
+    const listed = /^[ \t]*- /.test(raw);
+    const split = /^[{[]/.test(body) ? -1 : body.search(/:\s|:$|=/);
     if (split > 0) {
       const key = unquoted(body.slice(0, split));
-      const value = unquoted(body.slice(split + 1));
-      if (value) facts.push(...values(value).map((item) => ({ keys: [...keys, key], value: item })));
-      else open.push({ depth, key });
-    } else if (/^[ \t]*- /.test(raw)) {
-      facts.push(...values(unquoted(body)).map((item) => ({ keys, value: item })));
+      const read = node(body.slice(split + 1), [...keys, key], at);
+      if (read.open) open.push({ depth, key });
+      at = read.at;
+    } else if (listed || /^[{["'*&!]/.test(body) || (open.length > 0 && open.at(-1).depth < depth)) {
+      at = node(body, keys, at).at;
     }
-    facts.push({ keys, value: body, line: true });
   }
-  return facts;
+  return { facts, trees, unsure };
 }
 
 function namesTitle(value, titles) {
@@ -263,26 +391,30 @@ function holdsReason(view, reason) {
 
 function disclosesDecision(text, marks, code = false) {
   if (typeof text !== 'string' || text.length === 0) return false;
-  const facts = structuredFacts(text);
+  const { facts, trees, unsure } = structuredFacts(text);
   const views = [text, unescaped(text), ...facts.map((fact) => String(fact.value))].map(folded);
-  if (views.some((view) => marks.reasons.some((reason) => holdsReason(view, reason)))) return true;
+  if (views.some((view) => marks.reasons.some((reason) => holdsReason(view, reason)))) return 'decision_copy_exposed';
   const parsed = parseJson(text);
-  if (parsed.ok) {
-    const visit = (value) => marks.copies.has(canonicalJson(value))
-      || (Boolean(value) && typeof value === 'object' && Object.values(value).some(visit));
-    if (visit(parsed.value)) return true;
-  }
+  const values = parsed.ok ? [parsed.value, ...trees] : trees;
+  const visit = (value) => marks.copies.has(canonicalJson(value))
+    || (Boolean(value) && typeof value === 'object' && Object.values(value).some(visit));
+  if (values.some(visit)) return 'decision_copy_exposed';
   if (code) return false;
-  return facts.some((fact) => choiceFact(fact, marks)) || (parsed.ok && selectionProjection(parsed.value, marks));
+  if (facts.some((fact) => choiceFact(fact, marks)) || values.some((value) => selectionProjection(value, marks))) return 'decision_copy_exposed';
+  const named = folded(unescaped(text));
+  if (unsure.length > 0 && [...marks.titles, ...marks.ids].some((mark) => holdsReason(named, folded(mark)))) return 'decision_structure_indeterminate';
+  return false;
 }
 
 function blindDisclosures(projection, decisions) {
   const marks = decisionMarks(decisions);
   const found = [];
-  if (disclosesDecision(projection?.problem_statement, marks)) found.push('problem_statement');
+  const problem = disclosesDecision(projection?.problem_statement, marks);
+  if (problem) found.push({ kind: problem, field: 'problem_statement' });
   for (const key of ['old_code_entries', 'new_code_entries', 'parameters', 'resources']) {
     for (const entry of Array.isArray(projection?.[key]) ? projection[key] : []) {
-      if (disclosesDecision(entry?.content, marks, key.endsWith('code_entries') && entryNature(entry?.path, entry?.content) === 'code')) found.push(`${key}:${normalizeString(entry?.path)}`);
+      const kind = disclosesDecision(entry?.content, marks, key.endsWith('code_entries') && entryNature(entry?.path, entry?.content) === 'code');
+      if (kind) found.push({ kind, field: `${key}:${normalizeString(entry?.path)}` });
     }
   }
   return found;
@@ -1745,7 +1877,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
         .filter((entry) => typeof entry?.content === 'string')
         .filter((entry) => isDecisionDocument(normalizeString(entry.path), entry.content))
         .map((entry) => ({ code: 'decision_log_in_blind_input', field: `${key}:${normalizeString(entry.path)}` })))
-      .concat(blindDisclosures(bundle, snapshot.decisions).map((field) => ({ code: 'decision_copy_in_blind_input', field })))
+      .concat(blindDisclosures(bundle, snapshot.decisions).map(({ kind, field }) => ({ code: kind === 'decision_copy_exposed' ? 'decision_copy_in_blind_input' : kind, field })))
       .concat((Array.isArray(snapshot.code_entry_mismatches) ? snapshot.code_entry_mismatches : [])
         .filter((mismatch) => ['withheld_file_consumed', 'withheld_file_in_product', 'withheld_file_code', 'withheld_file_executable', 'withheld_file_shebang', 'withheld_file_mismatch'].includes(mismatch?.kind))
         .map((mismatch) => ({ code: `blind_blocked_${mismatch.kind}`, field: normalizeString(mismatch.path) })))
@@ -1787,8 +1919,8 @@ export function buildAgentInputBundle(snapshot, options = {}) {
       };
     }
     const unbound = (Array.isArray(snapshot.code_entry_mismatches) ? snapshot.code_entry_mismatches : [])
-      .filter((mismatch) => ['decision_log_unbound', 'decision_log_exposed', 'decision_copy_exposed', 'withheld_file_code', 'withheld_file_mismatch', 'withheld_file_consumed', 'withheld_file_in_product'].includes(mismatch?.kind))
-      .concat(blindDisclosures(makeBlindProjection(snapshot), snapshot.decisions).map((path) => ({ kind: 'decision_copy_exposed', path })));
+      .filter((mismatch) => ['decision_log_unbound', 'decision_log_exposed', 'decision_copy_exposed', 'decision_structure_indeterminate', 'withheld_file_code', 'withheld_file_mismatch', 'withheld_file_consumed', 'withheld_file_in_product'].includes(mismatch?.kind))
+      .concat(blindDisclosures(makeBlindProjection(snapshot), snapshot.decisions).map(({ kind, field }) => ({ kind, path: field })));
     if (unbound.length > 0) {
       return {
         ok: false,
@@ -2448,7 +2580,9 @@ export function evaluateReviewState(state, options = {}) {
                         ? 'withheld_file_read_by_code'
                         : mismatch?.kind === 'withheld_file_in_product'
                           ? 'withheld_product_file_indeterminate'
-                          : 'new_code_entry_tree_mismatch';
+                          : mismatch?.kind === 'decision_structure_indeterminate'
+                            ? 'decision_structure_indeterminate'
+                            : 'new_code_entry_tree_mismatch';
       errors.push({
         code,
         field: normalizeString(mismatch?.path) || 'code_entries',
@@ -3010,12 +3144,14 @@ export function snapshotFromWorktree(options) {
     codeEntryMismatches.push({ kind: read ? 'withheld_file_consumed' : 'withheld_file_in_product', path });
   }
   const marks = decisionMarks(options.decisions);
-  if (disclosesDecision(options.problem_statement, marks)) codeEntryMismatches.push({ kind: 'decision_copy_exposed', path: 'problem_statement' });
+  const problem = disclosesDecision(options.problem_statement, marks);
+  if (problem) codeEntryMismatches.push({ kind: problem, path: 'problem_statement' });
   for (const entry of [...oldCodeEntries, ...newCodeEntries, ...parameters, ...resources]) {
     if (typeof entry?.content === 'string' && isDecisionDocument(normalizeString(entry.path), entry.content)) {
       codeEntryMismatches.push({ kind: 'decision_log_exposed', path: normalizeString(entry.path) || 'invalid' });
-    } else if (disclosesDecision(entry?.content, marks, (oldCodeEntries.includes(entry) || newCodeEntries.includes(entry)) && entryNature(entry?.path, entry?.content) === 'code')) {
-      codeEntryMismatches.push({ kind: 'decision_copy_exposed', path: normalizeString(entry.path) || 'invalid' });
+    } else {
+      const kind = disclosesDecision(entry?.content, marks, (oldCodeEntries.includes(entry) || newCodeEntries.includes(entry)) && entryNature(entry?.path, entry?.content) === 'code');
+      if (kind) codeEntryMismatches.push({ kind, path: normalizeString(entry.path) || 'invalid' });
     }
   }
 

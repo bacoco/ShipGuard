@@ -461,3 +461,60 @@ The smoke test runs a real repository:
 Putting the nature check back on `old_code_entries` makes the smoke test fail. The CLI contract is the same as at `f4a6409b` for `old_code_entries`: clients that already sent data files there keep working.
 
 **Limit reported by review A `7960800988`.** A reason of any length is matched as a whole phrase, in code as well. A one-word reason such as `Simpler` therefore refuses unrelated product text such as `"Simpler setup for new users"`. The refusal names the file, and nothing is removed; the author can reword the journal reason. This follows the requester's instruction to include short reasons.
+
+### 22. YAML read as structure; indeterminate when the reading is uncertain
+
+**Request.** Review B `7961763395` of `d00705cd` reported two problems. The first, previous bytes of a data file, is fixed in decision 21. The second: `{selected_option: Hold}` reached B, while `selected_option: Hold` was refused. PyYAML 6.0.1 loads the same object from both. The requester asked to read YAML structures reliably, or else to return indeterminate when in doubt. Nothing may be handed over early, and no data may be masked.
+
+**Cause.** The reader split each line at its first `:`. For `{selected_option: Hold}` it read the key `{selected_option` and the value `Hold}`, so no choice was found. Comments, tags, anchors, aliases, block scalars and values on the next line were missed the same way.
+
+**Decision.** Each text shown to B is now read as YAML structure as well as line by line.
+- Flow mappings and sequences are parsed as nested data, over one or several lines. Their keys and values can be plain, single-quoted or double-quoted (escapes decoded).
+- Comments are removed outside quotes.
+- Tags (`!!str`) and anchors (`&a`) are skipped. An alias (`*a`) is replaced by its anchored value.
+- Block scalars (`|`, `>`) and a value on the next, deeper line belong to their key.
+- `true` and `false` are booleans.
+- Every parsed collection goes through the same choice checks as JSON: a title under a choice key, the decision id in the key path, a title key with a yes/no value, or a title beside a boolean under a choice key.
+
+A construct outside this reading makes the review indeterminate, but only when the text names an option title or the decision id:
+- a `?` complex key or a `:` line start;
+- a `%` directive;
+- an alias without an anchored value;
+- an unclosed flow collection or quote;
+- a value starting with `@`.
+
+In that case the blind bundle and the verdict are refused with the new code `decision_structure_indeterminate`; reconciliation is refused with `reconcile_blocked_decision_structure_indeterminate`. The file is never changed or removed. The author writes the selection another way, or moves it to the decisions.
+
+**Replay through the bundle.** 41 texts were loaded with PyYAML 6.0.3 and passed as a resource and then as a parameter, with decision `queue-mode` (Hold chosen, Go rejected). Both sections gave the same result for every text, and no file changed.
+
+| Texts | `9b3622d7` | This head |
+|---|---|---|
+| 7 already refused (`selected_option: Hold`, `{"selected_option": "Hold"}`, `queue-mode: Hold`, `selected_option: [Hold]`, …) | refused | refused |
+| 26 that PyYAML loads as a choice (`{selected_option: Hold}`, one written over two lines, `H\x6fld`, `# note`, value on the next line, `\|`, `>-`, `!!str`, `&h`, `*h`, `[selected_option: Hold]`, `--- {…}`, `{Hold: true}`, `{chosen: true, label: Hold}`, …) | **delivered** | `decision_copy_in_blind_input` |
+| `? selected_option` / `: Hold` | **delivered** | `decision_structure_indeterminate` |
+| 7 ordinary texts (`{label: Hold, enabled: true}`, `buttons: [{label: Hold}, {label: Go}]`, `modes: [Hold, Go]`, `help: "Press Hold to pause"`, two comments, `* Hold the line`) | delivered | delivered |
+
+The smoke test adds 10 of these choice forms, the indeterminate case (bundle, verdict, file unchanged) and three ordinary witnesses. Ten mutations were each caught by the test:
+- flow parsing off;
+- indeterminate off;
+- comments kept;
+- next-line value ignored;
+- aliases unresolved;
+- tags not skipped;
+- block scalars ignored;
+- flow trees left out of the boolean check;
+- flow kept to one line;
+- the nature check back on `old_code_entries`.
+
+**Normal path kept.** A consumed parameter changed from 7 to 9 and a deleted resource still reach B with their previous bytes (decision 21).
+
+**CLI contract change for LaFamille #524/#525.** The command, its arguments and its output schema are unchanged. Clients that list error codes must add:
+- `decision_structure_indeterminate`, for the blind bundle and the verdict;
+- `reconcile_blocked_decision_structure_indeterminate`, for reconciliation.
+
+A text that was delivered before can now be refused with `decision_copy_in_blind_input` or this new code.
+
+**Limits.**
+- This is not a full YAML parser. Multi-document streams are read as one text. Merge keys (`<<`) and multi-line plain scalars are read approximately.
+- An approximate reading may refuse more than it should, but it does not deliver a choice that was found.
+- A Markdown or text file that names an option title on a line starting with `?` is indeterminate, because it is valid YAML.

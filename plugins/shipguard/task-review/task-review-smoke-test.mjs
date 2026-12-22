@@ -1433,6 +1433,16 @@ try {
     ['res/choice.yaml', 'selected_option: [Hold]\n'],
     ['res/choice.yaml', 'selected_option:\n  - Hold\nmode: active\n'],
     ['res/choice.yaml', 'mode: active\nchoices:\n  - name: Hold\n    chosen: yes\n'],
+    ['res/choice.yaml', '{selected_option: Hold}\n'],
+    ['res/choice.yaml', '{\n  max: 9,\n  selected_option: Hold\n}\n'],
+    ['res/choice.yaml', '{selected_option:\n  Hold}\n'],
+    ['res/choice.yaml', 'queue: [{selected_option: "H\\x6fld"}]\n'],
+    ['res/choice.yaml', 'selected_option: Hold # note\n'],
+    ['res/choice.yaml', 'selected_option:\n  Hold\n'],
+    ['res/choice.yaml', 'selected_option: >-\n  Hold\n'],
+    ['res/choice.yaml', 'selected_option: !!str Hold\n'],
+    ['res/choice.yaml', 'label: &h Hold\nselected_option: *h\n'],
+    ['res/choice.yaml', '{chosen: true, label: Hold}\n'],
   ];
   const shortDecision = { id: 'io-mode', title: 'IO mode', options: [{ title: 'Batch', chosen: true, reason: 'Less I/O' }, { title: 'Stream', chosen: false, reason: 'Lower latency' }] };
   const soleDecision = { ...journalValue, id: 'single-writer', version: 2, reason: 'We chose Hold to keep a single writer in the queue.', content: { ...journalValue.content, title: 'Single writer', sole_constraint: 'Only Hold was possible because no spare queue was available.', options: [{ title: 'Hold', chosen: true, reason: 'Less I/O' }] } };
@@ -1444,6 +1454,15 @@ try {
     assert.ok(buildAgentInputBundle(variant, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input'), variantText);
     unlinkSync(resolve(repoDir, variantPath));
   }
+  const complexText = '? selected_option\n: Hold\n';
+  mkdirSync(resolve(repoDir, 'res'), { recursive: true });
+  writeFileSync(resolve(repoDir, 'res/complex.yaml'), complexText);
+  const complex = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, parameters: [{ path: 'res/complex.yaml', content: complexText }] });
+  assert.ok(complex.code_entry_mismatches.some((m) => m.kind === 'decision_structure_indeterminate' && m.path === 'res/complex.yaml'));
+  assert.ok(buildAgentInputBundle(complex, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_structure_indeterminate' && e.field === 'parameters:res/complex.yaml'));
+  assert.ok(evaluateReviewState(makeValidState(complex)).errors.some((e) => e.code === 'decision_structure_indeterminate' && e.field === 'res/complex.yaml'));
+  assert.equal(readFileSync(resolve(repoDir, 'res/complex.yaml'), 'utf8'), complexText);
+  unlinkSync(resolve(repoDir, 'res/complex.yaml'));
   const forgotten = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, journalValue], repoPath: repoDir, baseRef: initialHead });
   assert.deepEqual(buildAgentInputBundle(forgotten, { target: 'agent-b-blind', sentinels: [SENTINEL] }).errors.map((e) => `${e.code}:${e.field}`), [`blind_blocked_missing_new_code_entry_coverage:${journalPath}`]);
   assert.ok(evaluateReviewState(makeValidState(forgotten)).errors.some((e) => e.code === 'missing_new_code_entry_coverage' && e.field === journalPath));
@@ -1493,6 +1512,8 @@ try {
     ['res/labels.json', `${JSON.stringify({ label: 'Hold', enabled: true })}\n`, 'resources'],
     ['res/labels.yaml', 'buttons:\n  - label: Hold\n    enabled: true\nmode: active\n', 'resources'],
     ['res/modes.yaml', 'modes:\n  - Hold\n  - Go\n', 'resources'],
+    ['res/buttons.yaml', 'buttons: [{label: Hold}, {label: Go}]\nmode: active # Hold\n', 'resources'],
+    ['res/help.md', '* Hold the line\nPress Go when ready.\n', 'resources'],
     ['res/message.json', `${JSON.stringify({ message: 'Ready &#1114112; and \\u{110000}' })}\n`, 'resources'],
     ['res/metrics.json', `${JSON.stringify({ metric: 'Lower latencyMs', unit: 'Less I/Ops' })}\n`, 'resources'],
     ['src/mode.mjs', 'export const selectedMode = "Hold";\n', 'new_code_entries'],
