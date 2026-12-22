@@ -263,6 +263,21 @@ function assertInstructionContract() {
     'Changed Tests Checklist (test files in scope, any language)',
     'Protection undone mid-test',
     'Test that cannot fail',
+    'Code, Parameters, and Resources Separation (all languages)',
+    'linked invariant contract and proof recorded in the external decision log (PDD)',
+    'without endorsing comments, license headers, or shebang directives in source code',
+  ]);
+  for (const forbidden of [
+    'A license block, comments, or helper prelude before strict mode is valid.',
+    '`unsafe` blocks without safety comment explaining invariants',
+  ]) {
+    assert.ok(!files.checklists.includes(forbidden), `checklists.md must not contain: ${forbidden}`);
+  }
+  requireText('agent-prompt.md', files.agentPrompt, [
+    'do not require comments, headers, or shebangs in source code',
+  ]);
+  requireText('SKILL.md', files.skill, [
+    'do not require shebangs in source code',
   ]);
   requireText('verification.md', files.verification, [
     'Negative-Evidence Gate (all severities',
