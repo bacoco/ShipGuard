@@ -449,6 +449,32 @@ Review B found three cases. In each, the result depended on a detail that does n
 - Limits: an unknown reader whose body holds a comment in another syntax (`;`, `%`, `REM`) leaves it in `inventory`.
 - Version: `pdd-analyzers` 0.10.0. #292 will be aligned on this revision only after it is reviewed again.
 
+## D17. A certain verdict requires a fully recognized reading chain
+
+Requester's goal, after review B of `25c7951b`: a certain verdict depends on a reading chain that is fully recognized, options combined and streams included. Test equivalences of arguments, relays and inputs, with both kinds of output; otherwise refuse to conclude without losing the originals.
+
+- Choice: the command that reads a here-document is resolved in three steps.
+  - Every option before the operand must be recognized, with its value when it takes one. Combined short options count (`-uc`, `-sc`, `-cs`, `-eo pipefail`). Python stops at `-c` or `-m`; `-W` and `-X` take a value. Shell: `-c` makes the body data, `-s` makes it the program, and `-o`/`-O` take a value. Node: `-e`, `-p`, `--eval` and `--print` make it data. An unknown option makes the file `indeterminate`.
+  - A relay passes the bytes unchanged only when every operand is standard input and every option keeps the bytes: `cat`, `cat -`, `cat /dev/stdin`, `cat /dev/fd/0`, `cat -u`, `tee` to a file. `cat -n`, `sort` and `cat other.txt -` change or mix them, so the result is `indeterminate`. `cat other.txt` without a standard-input operand does not read the body, so the body is data.
+  - A stage has one standard input. A `<` redirect and a here-document each count as one; more than one on a stage, or one on a later stage that already receives the pipe, makes the file `indeterminate`.
+- Equivalences:
+  - Oracle check: `bash` 3.2 ran 810 variants: 27 readers × 10 relays × 3 here-document openings (`<<'X'`, `<<X`, `<<-'X'` with tabs). Each body prints 42 when executed and contains a comment. A run that prints 42 marks the body as code; a run that prints the body marks it as data.
+  - Result at `25c7951b`: 273 inverted verdicts, code reported `clean` or data reported as violations.
+  - Result now: 0 inverted. Code gives violations, or `indeterminate` when the relay changes the bytes or an option is not recognized. Data is `clean`.
+  - The smoke test fixes 891 variants with their expected status: the same grid plus the `cat other.txt` relay, which `bash` shows prints the file, not the body.
+- Tests and mutations: each of these changes, made in a throwaway copy, makes the smoke test fail:
+  - not counting a here-document or a `<` redirect as an input;
+  - not refusing several inputs;
+  - not recognizing shell `-c` or `-s`, or the value of `-o`;
+  - accepting an unknown shell option;
+  - not recognizing Python `-c`, or the value of `-W`/`-X`;
+  - treating a standard-input operand as a script;
+  - treating `cat -n` as exact, or `cat other.txt -` as exact;
+  - treating `cat other.txt` as a relay.
+- Corpus: the 55 cases of D13 to D16 keep their expected results.
+- Limits: the option lists cover `bash`, `sh`, `dash`, `python*`, `pypy*`, `node` and `nodejs`; another reader with options stays `indeterminate`. Options are read as written, so an option hidden in a variable is a dynamic word and stays `indeterminate`.
+- Version: `pdd-analyzers` 0.11.0.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

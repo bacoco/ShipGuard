@@ -347,6 +347,28 @@ try {
     assert.equal(file.status, item.status, `${item.file}: ${JSON.stringify(file)}`);
     assert.deepEqual(file.findings.map(entry => `${entry.rule}@${entry.line}`), item.findings, item.file);
   });
+  const pyRead = `'import sys; print(sys.stdin.read(), end="")'`;
+  const shRead = `'while IFS= read -r m; do printf "%s\\n" "$m"; done'`;
+  const readers = [
+    ...['python3', 'python3 -', 'python3 -u', 'python3 -u -', 'python3 -- -', 'python3 /dev/stdin', 'python3 /dev/fd/0', 'python3 -B -u', 'python3 -X utf8', 'python3 -W ignore -'].map(reader => [reader, 'py', 'code']),
+    ...[`python3 -c ${pyRead}`, `python3 -uc ${pyRead}`, `python3 -u -c ${pyRead}`, 'python3 tool.py'].map(reader => [reader, 'py', 'data']),
+    ...['bash', 'bash -s', 'bash -s arg', 'bash -x -s', 'bash -o errexit', 'bash -eo pipefail', 'bash -', 'sh', 'sh -s'].map(reader => [reader, 'sh', 'code']),
+    ...[`bash -c ${shRead}`, `bash -sc ${shRead}`, `bash -cs ${shRead}`, `bash -s -c ${shRead}`].map(reader => [reader, 'sh', 'data']),
+  ];
+  const relays = [['', 'exact'], ['cat', 'exact'], ['cat -', 'exact'], ['cat /dev/stdin', 'exact'], ['cat /dev/fd/0', 'exact'], ['cat -u', 'exact'], ['tee /dev/null', 'exact'], ['cat -n', 'changed'], ['sort', 'changed'], ['cat other.txt -', 'changed'], ['cat other.txt', 'ignored']];
+  const openings = [["<<'X'", ''], ['<<X', ''], ["<<-'X'", '\t']];
+  const bodies = { py: 'print(42)# body comment', sh: 'echo 42 # body comment' };
+  const equivalences = readers.flatMap(([reader, kind, role]) => relays.flatMap(([relay, flow]) => openings.map(([opening, indent]) => {
+    const head = relay ? `${relay} ${opening} | ${reader}` : `${reader} ${opening}`;
+    const expected = role === 'data' || flow === 'ignored' ? 'clean' : flow === 'exact' ? 'violations' : 'indeterminate';
+    return { text: `${head}\n${indent}${bodies[kind]}\n${indent}X\n`, expected };
+  })));
+  const equivalenceReport = analyze(equivalences.map((item, index) => write(`equivalence-${index}.sh`, item.text))).report;
+  equivalences.forEach((item, index) => assert.equal(equivalenceReport.files[index].status, item.expected, item.text));
+  assert.equal(equivalences.length, 891);
+  for (const text of ["python3 < other.txt <<'X'\nprint(42)# body comment\nX\n", "python3 <<'A' <<'B'\nprint(1)# first\nA\nprint(2)# second\nB\n", "cat <<'X' | python3 < other.txt\nprint(42)# body comment\nX\n", "bash -Q <<'X'\necho 42 # body comment\nX\n", "bash --debugger <<'X'\necho 42 # body comment\nX\n"]) {
+    assert.equal(analyze([write('several-inputs.sh', text)]).report.files[0].status, 'indeterminate', text);
+  }
   violations('literal-underscore.sh', ": 'literal $_'\necho ok\n", ['inert-string@1:3']);
   violations('underscore-later.sh', ': "This explains why the next step runs twice"\necho step\ntrue; v="$_"\necho "$v"\n', ['inert-string@1:3']);
   assert.match(status('underscore-nested.sh', ': "Order accepted"\nx=$(printf "%s" "$_")\necho "$x"\n', 'indeterminate', 3).reason, /may be read later through \$_/);
