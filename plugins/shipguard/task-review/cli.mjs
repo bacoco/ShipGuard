@@ -123,6 +123,7 @@ function runGateCli(gateCliPath, repoPath, targetFiles, expectedRuleSha256) {
   args.push(...targetFiles);
   const run = spawnSync(process.execPath, args, {
     cwd: repoPath,
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('NODE_'))),
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
     timeout: 120000,

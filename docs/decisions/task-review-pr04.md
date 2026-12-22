@@ -218,3 +218,35 @@ Goal set by the requester: B does not receive the author's justification before 
 - **Limits.** A Markdown decision log is not bound to `decisions`; the check is for PDD journals only. `real_approval` still checks declared records, not who wrote them (decision 15).
 - **Tests and mutation checks.** In a throwaway copy, disabling the decision-document check (path, then author keys), the journal binding, or the raw-journal acceptance makes `task-review-smoke-test.mjs` fail. The unmodified copy passes.
 - **Limits.** A withheld Markdown prose line can still be read by code at run time; only B's reading of the exposed code can find such a reader. The gate's `inventory` entries are not yet carried into the verdict. One Mac, Node 22.22.0, no real model session; verdicts, seals and proofs are fixtures.
+
+### 17. Corrections from reviews A of `4cd0380d` and `26ec45fc`, and review B of `26ec45fc`
+
+Goal set by the requester: B does not receive the author's justification before its analysis, and reconciliation checks the right decision. Each case was replayed on two throwaway merges with #293 `5d17daa2`, using the real gate 0.9.0, the pinned rule and Node 22.14.0: `b8150366` for `26ec45fc`, and `627b50ad` for this commit. The journal is #10's `0001.json`; the other content is fictional. The same cases are in `task-review-smoke-test.mjs`.
+
+| Case | `26ec45fc` | Now |
+|---|---|---|
+| `echo ok # note`, every step run under `NODE_OPTIONS=--import evil.mjs`, where `evil.mjs` rewrites the shipped gate's report to clean (A) | approved, `real_approval: true`, `bundled_gate: true` | blocked: the gate runs without `NODE_*`, so its real report is not clean |
+| Journal withheld; its summary in `decisions[0]`; the same summary as `docs/decisions/choice.json` in `resources` (B) | blind bundle built with options and reasons; approved | bundle refused and verdict blocked: `decision_copy_in_blind_input`; reconcile bundle refused |
+| JSON resource holding the declared options, one option or one option reason | delivered | `decision_copy_in_blind_input` |
+| `docs/decisions/limits/0001.json` = `{schema, id, version, content: {options: []}, max: 9}` withheld; bound in `decisions`; `run.sh` prints 9 (A) | approved, `real_approval: true` | `withheld_file_contains_code` |
+| `{"schema": "pdd.decision.v1", "max": 9}` withheld | `withheld_decision_log_unbound` | `withheld_file_contains_code` |
+| Journal withheld, `decisions` = `[{"id":"D1","title":"Greeting"}]`, reconcile bundle requested with a valid seal | reconcile bundle emitted | `reconcile_blocked_decision_log_unbound` |
+| Real journal withheld with its summary or raw form in `decisions`; JSON data resource `{"max": 9, …}`; clean change | approved | unchanged: approved |
+
+- **Gate environment.** Choice: `verify` removes every `NODE_*` variable before it starts the gate. A preload can no longer run inside the gate whose SHA-256 is checked. Rejected alternative: refusing `real_approval` whenever `NODE_OPTIONS` is set. That would block people who set it for unrelated reasons, and it would not cover other loader variables.
+- **Journal shape.** A withheld JSON file counts as a PDD journal only when it has exactly the top-level keys `schema`, `id`, `version`, `recorded_at`, `base_commit`, `author`, `reason` and `content`. The types must match: `version` is a positive integer, `content.options` is an array. `content` may hold only journal fields; these are the keys of `revision` in PDD's `decisions.json` at `32346892`. Any other JSON is data and cannot be withheld. Rejected alternative: validating against the full PDD schema, which would require a schema validator or the pinned PDD resource at review time.
+- **Structured copy.** A JSON entry shown to B is refused when, at any depth, it contains a declared decision, its options array, one option or one option reason. The check runs when the blind bundle is built and again at the verdict. Rejected alternatives: withholding every JSON file, or reading prose for paraphrases. The first refuses data; the second has no reliable marker.
+- **Reconciliation.** The reconcile bundle is refused while a withheld journal is unbound, a decision document or copy is exposed, or a withheld file is code or has changed. A seal therefore never leads to a reconcile bundle that carries the wrong decision.
+- **Tests and mutations.** In a throwaway copy, each of these 9 changes makes `task-review-smoke-test.mjs` fail:
+  - removing the `NODE_*` filter;
+  - removing the key-set check, the content-key check or the version-type check;
+  - removing the copy check at the bundle or at the snapshot;
+  - removing nested search or reason matching;
+  - removing the reconcile refusal.
+
+  The unmodified copy passes.
+- **Limits.**
+  - A paraphrase of a reason, a copy in Markdown or code, or a reason split across values is not detected. Only B's reading can find it.
+  - A program can still read a withheld journal at run time.
+  - A data file that must contain a declared option reason verbatim cannot be reviewed blind.
+  - `real_approval` still checks declared records, not who wrote them.
