@@ -3,10 +3,13 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..0a1ab601900ce907705a3888aa70e394da6084de`.
+covering `v2.19.0..97a30b5be76a812efa8bda9c44a9f7b0e7228904`.
 
 ### Changes
 
+- Pin release inputs to the final pdd-analyzers 0.13.2 tree (`97a30b5`)
+- Exempt a compared "__doc__" only in files without dynamic attribute access (`6da821f`)
+- Extend the 2.19.1 entries through 0a1ab60 (`37f4898`)
 - Pin release inputs to the final pdd-analyzers 0.13.2 tree (`0a1ab60`)
 - Exempt a compared "__doc__" only in place and across shared names (`4cefb6c`)
 - Extend the 2.19.1 entries through 7d23256 (`6242edd`)
