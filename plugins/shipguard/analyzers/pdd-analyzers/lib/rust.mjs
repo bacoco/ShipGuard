@@ -147,11 +147,13 @@ export function analyze(text) {
     const token = tokens[t];
     if (token.type === 'punct' && '([{'.includes(token.value)) {
       const macro = (tokens[t - 1]?.value === '!' && tokens[t - 2]?.type === 'ident') || (tokens[t - 1]?.type === 'ident' && tokens[t - 2]?.value === '!' && tokens[t - 3]?.value === 'macro_rules');
-      enclosing.push(macro);
+      enclosing.push(macro ? 'input' : enclosing.some(Boolean) ? 'nested' : false);
       continue;
     }
     if (token.type === 'punct' && ')]}'.includes(token.value)) { enclosing.pop(); continue; }
-    if (token.type === 'string' && token.text && enclosing.length && !enclosing.at(-1) && ['{', ';', '}'].includes(tokens[t - 1]?.value) && tokens[t + 1]?.value === ';') findings.push(finding(at, 'inert-string', token.start, token.end));
+    if (token.type !== 'string' || !token.text || !enclosing.length || enclosing.at(-1) === 'input' || !['{', ';', '}'].includes(tokens[t - 1]?.value) || tokens[t + 1]?.value !== ';') continue;
+    if (enclosing.at(-1) === 'nested') return { status: 'indeterminate', reason: say('rust-macro-group', { line: at(token.start).line }), findings: [], inventory };
+    findings.push(finding(at, 'inert-string', token.start, token.end));
   }
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
   return { status: findings.length ? 'violations' : 'clean', findings, inventory };

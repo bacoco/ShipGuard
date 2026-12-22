@@ -330,8 +330,23 @@ try {
     ['timeout-variable.sh', "cmd=python3\ncat <<'PY' |\nprint(42) # body comment\nPY\ntimeout 5 \"$cmd\"\n", 'timeout'],
     ['ssh-body.sh', "ssh host <<'EOF'\nls # list\nEOF\n", 'ssh'],
     ['sorted-code.sh', "cat <<'X' | sort | python3\nprint(1) # c\nX\n", 'sort | python3'],
-    ['sudo-user.sh', "sudo -u bob python3 <<'EOF'\nprint(1) # c\nEOF\n", 'sudo'],
   ]) assert.match(status(name, text, 'indeterminate', 3).reason, new RegExp(`read through ${reader.replace('|', '\\|')}, which may run it`), name);
+  for (const [name, text] of [
+    ['sudo-user.sh', "sudo -u bob python3 <<'EOF'\nprint(1) # c\nEOF\n"],
+    ['sudo-user-plain.sh', "sudo -u bob python3 <<'EOF'\nprint(1)\nEOF\n"],
+    ['env-variable-tight.sh', "cmd=python3\nenv -i \"$cmd\" <<'PY'\nprint(42)# body comment\nPY\n"],
+  ]) assert.match(status(name, text, 'indeterminate', 3).reason, /is not a literal word, or follows a wrapper/, name);
+  assert.match(status('timeout-tight.sh', "cat <<'PY' |\nprint(42)# body comment\nPY\ntimeout 5 'python3'\n", 'indeterminate', 3).reason, /read through timeout, which may run it/);
+  for (const operand of ['/dev/stdin', '/dev/fd/0', '/proc/self/fd/0', '-- /dev/stdin']) violations(`stdin-operand-${operand.length}.sh`, `python3 ${operand} <<'PY'\nprint(42) # body comment\nPY\n`, ['comment@2:11']);
+  violations('source-stdin.sh', "source /dev/fd/0 <<'EOF'\necho hi # c\nEOF\n", ['comment@2:9']);
+  assert.match(status('nested-macro-group.rs', 'macro_rules! say {\n    ({ $s:literal; }) => { println!("{}", $s) };\n    ({}) => {};\n}\nfn main() {\n    say! { { "Order accepted"; } }\n}\n', 'indeterminate', 3).reason, /line 6 inside a group nested in a macro invocation/);
+  const corpus = JSON.parse(readFileSync(join(here, 'fixtures', 'regression-corpus.json'), 'utf8'));
+  const corpusReport = analyze(corpus.map(item => write(item.file, `${item.lines.join('\n')}\n`))).report;
+  corpus.forEach((item, index) => {
+    const file = corpusReport.files[index];
+    assert.equal(file.status, item.status, `${item.file}: ${JSON.stringify(file)}`);
+    assert.deepEqual(file.findings.map(entry => `${entry.rule}@${entry.line}`), item.findings, item.file);
+  });
   violations('literal-underscore.sh', ": 'literal $_'\necho ok\n", ['inert-string@1:3']);
   violations('underscore-later.sh', ': "This explains why the next step runs twice"\necho step\ntrue; v="$_"\necho "$v"\n', ['inert-string@1:3']);
   assert.match(status('underscore-nested.sh', ': "Order accepted"\nx=$(printf "%s" "$_")\necho "$x"\n', 'indeterminate', 3).reason, /may be read later through \$_/);
@@ -340,7 +355,7 @@ try {
     ['piped-script.sh', "cat <<'X' |\n# data line\nX\npython3 tool.py\n"],
     ['direct-program-option.sh', "python3 -c 'import sys; print(sys.stdin.read(), end=\"\")' <<'X'\n# data line\nX\n"],
   ]) assert.equal(clean(name, text).inventory.some(item => item.line === 2), true, name);
-  violations('wrapped-program.rs', 'macro_rules! wrap { ($($t:tt)*) => { $($t)* } }\nwrap! {\n    fn main() {\n        "this explains why we print x";\n        println!("x");\n    }\n}\n', ['inert-string@4:9']);
+  assert.match(status('wrapped-program.rs', 'macro_rules! wrap { ($($t:tt)*) => { $($t)* } }\nwrap! {\n    fn main() {\n        "this explains why we print x";\n        println!("x");\n    }\n}\n', 'indeterminate', 3).reason, /line 4 inside a group nested in a macro invocation/);
   violations('not-ready.rs', 'fn main() {\n    let ready = false;\n    if !ready { "this explains the next line"; println!("done"); }\n}\n', ['inert-string@3:17']);
   violations('function-named-language.sql', 'CREATE FUNCTION "language"() RETURNS int AS $$ SELECT 1; -- why $$ LANGUAGE sql;\n', ['comment@1:58']);
   assert.deepEqual(clean('rust-values.rs', 'fn main() { let s = "keep this text"; println!("{}", s); let a = ["x y"; 2]; let f = || "x y"; }\nfn g() -> &\'static str { "tail value here" }\n').inventory.length, 4);

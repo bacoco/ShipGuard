@@ -13,7 +13,8 @@ const passing = new Set(['tee']);
 const transforming = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'base64', 'rev', 'fold', 'nl', 'expand', 'unexpand', 'iconv']);
 const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
 const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice']);
-const markers = /(^|[ \t])(#|\/\/|--|\/\*)/m;
+const markers = /#|\/\/|--|\/\*/;
+const standardInput = new Set(['-', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
 
 const base = value => value.slice(value.lastIndexOf('/') + 1);
 
@@ -48,16 +49,16 @@ function stdin(name, args) {
     for (let k = 0; k < args.length; k++) {
       const value = valueAt(k);
       if (value === null) return { role: 'unknown', reason: name };
-      if (value === '-' || (reading && reading.test(value))) return { role: 'code', language: kind };
+      if (standardInput.has(value) || (reading && reading.test(value))) return { role: 'code', language: kind };
       if (program.test(value)) return { role: 'data' };
-      if (value === '--') return valueAt(k + 1) === '-' || k + 1 >= args.length ? { role: 'code', language: kind } : { role: 'data' };
+      if (value === '--') return standardInput.has(valueAt(k + 1)) || k + 1 >= args.length ? { role: 'code', language: kind } : { role: 'data' };
       if (valued.test(value)) { k++; continue; }
       if (/^[-+]/.test(value)) continue;
       return { role: 'data' };
     }
     return { role: 'code', language: kind };
   }
-  if (name === 'source' || name === '.') return valueAt(0) === '/dev/stdin' ? { role: 'code', language: 'shell' } : args[0] && !args[0].literal ? { role: 'unknown', reason: name } : { role: 'data' };
+  if (name === 'source' || name === '.') return standardInput.has(valueAt(0)) && valueAt(0) !== '-' ? { role: 'code', language: 'shell' } : args[0] && !args[0].literal ? { role: 'unknown', reason: name } : { role: 'data' };
   if (name === 'eval' || ignoring.has(name)) return { role: 'data' };
   if (others.has(name)) return { role: 'other', interpreter: name };
   if (name === 'cat') return args.every(item => item.literal && item.value === '-') ? { role: 'pass', exact: true } : args.some(item => !item.literal) ? { role: 'unknown', reason: name } : { role: 'data' };
@@ -69,7 +70,7 @@ function stdin(name, args) {
 function follow(pipeline, index, via = null) {
   const stage = pipeline.stages[index];
   const command = resolve(stage.words);
-  if (command.unresolved) return { role: 'unknown', reason: command.unresolved };
+  if (command.unresolved) return { role: 'unknown', reason: command.unresolved, unresolved: true };
   if (!command.name) return { role: 'data' };
   const use = stdin(command.name, command.args);
   if (use.role === 'code' && via) return { role: 'unknown', reason: `${via} | ${command.name}` };
@@ -94,7 +95,7 @@ export function analyze(text) {
     if (expand && /\$\{?_(?![A-Za-z0-9_])/.test(content)) reads.push(null);
     const use = follow(pipeline, stage);
     if (use.role === 'other') unclear(say('heredoc-other', { interpreters: use.interpreter }), opened);
-    if (use.role === 'unknown' && use.reason === 'dynamic') unclear(say('heredoc-unknown'), opened);
+    if (use.role === 'unknown' && use.unresolved) unclear(say('heredoc-unknown', { command: use.reason }), opened);
     if (use.role === 'unknown' && markers.test(content)) unclear(say('heredoc-reader', { command: use.reason }), opened);
     if (use.role === 'code' && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: use.language }), opened);
     if (use.role === 'code') { regions.push({ language: use.language, extension: extensionOf[use.language], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets }); return; }

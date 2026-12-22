@@ -416,7 +416,38 @@ dynamic.
   input, SQL quoted keyword.
 - Limits: an unknown command that runs a body with no comment marker leaves it in `inventory`. A
   `:` text read through `$(...)` is `indeterminate` although bash shows it is used.
-- Version: `pdd-analyzers` 0.9.0, because findings change; #292 is pinned again to 0.9.0.
+- Version: `pdd-analyzers` 0.9.0, because findings change. #292 was not pinned to 0.9.0; see D16.
+
+## D16. Conservative classification after review B of `5d17daa2`
+
+Review B found three cases. In each, the result depended on a detail that does not establish what runs or what a macro consumes. `bash` 3.2 and `rustc` 1.88 ran the programs.
+
+| Case, fictional content; observed output | 0.8.0 `675809a0` | 0.9.0 `5d17daa2` | Now (0.10.0) |
+|---|---|---|---|
+| `say! { { "Order accepted"; } }`, where the macro prints the literal of the inner group; prints it, and prints nothing once the group is `{}` (B) | `clean` | `inert-string@6` | `indeterminate` |
+| `wrap! { fn main() { "this explains why we print x"; … } }`; prints x (A of `675809a0`) | `clean` | `inert-string@4` | `indeterminate` |
+| `env -i "$cmd" <<'PY'` with `print(42)# body comment`, no blank before `#`; prints 42 (B) | `clean` | `clean` | `indeterminate` |
+| Same with `print(42) # body comment` (B) | `clean` | `indeterminate` | `indeterminate` |
+| `cat <<'PY' \|` with `print(42)# body comment`, then `timeout 5 'python3'`; prints 42 (B) | `clean` | `clean` | `indeterminate` |
+| `python3 /dev/stdin <<'PY'` with `print(42) # body comment`; `bash -c` prints 44 for the same form; run as a script file, bash 3.2 on this Mac prints nothing (B) | `comment@2` | `clean` | `comment@2` |
+| `say! { {} }`, the same macro with an empty group | `clean` | `clean` | `clean` |
+
+- Choice, Rust: a string statement in a group nested inside a macro invocation makes the file `indeterminate`, with the line in the reason. Whether the macro consumes the group or emits it as code is not established, and the result is never `inert-string`. Literals placed directly between the invocation's brackets stay macro input, in `inventory`.
+- Choice, shell, unresolved reader: a dynamic command word, or a wrapper followed by an option or a dynamic word, is always `indeterminate`, whatever the body holds.
+- Choice, shell, unknown named reader: the body is checked for `#`, `//`, `--` or `/*` anywhere, without requiring a blank before them. If one is found, the file is `indeterminate`.
+- Choice, shell, program operand: `/dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0` are the program read from standard input, like `-`.
+- Corpus: the 55 counterexamples of D13 to D16, with their expected status and findings, are fixed in `fixtures/regression-corpus.json`. The analyzer smoke test checks every one of them. Each text is stored as an array of lines, so the corpus file is itself `clean`.
+- Alternatives rejected:
+  - `indeterminate` for every string in any macro: this would refuse `lines!`, whose literals are input.
+  - `indeterminate` for every here-document read by an unknown command: this would refuse plain data, such as a mail body without markers.
+  - Following macro expansion: the analyzers have no Rust expander.
+- Tests and mutations: each of these four changes, made in a throwaway copy, makes the smoke test fail:
+  - Rust nested group read as code;
+  - markers that again require a blank;
+  - unresolved reader only when dynamic;
+  - standard-input operand limited to `-`.
+- Limits: an unknown reader whose body holds a comment in another syntax (`;`, `%`, `REM`) leaves it in `inventory`.
+- Version: `pdd-analyzers` 0.10.0. #292 will be aligned on this revision only after it is reviewed again.
 
 ## Not changed here
 
