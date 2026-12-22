@@ -1,0 +1,45 @@
+{
+  "id": "release-evidence",
+  "title": "Verify a release bundle before publication",
+  "summary": "ShipGuard #290. The local rehearsal stages a complete fixture and rejects inconsistent inputs. Hosted signing remains untested.",
+  "status": "draft",
+  "route": "python3 scripts/test_release_evidence.py",
+  "audiences": [
+    "engineering"
+  ],
+  "revisions": {
+    "base": "c198d4bfda33f0e3dcfd63d557bc9cf4f372682e",
+    "head": "df0dd951412d74e1317bbe8cebc956181ef22c53"
+  },
+  "changes": [
+    {
+      "id": "rehearsal",
+      "title": "Local release rehearsal",
+      "problem": "There was no package rehearsal tying release assets to their tested components.",
+      "decision": "Stage a bundle from clean Git inputs and verify a separately attested manifest before extraction.",
+      "impact": "A failed probe or missing component prevents staging. The existing five-file preparation is unchanged.",
+      "risk": "Hosted provenance requires a reviewed tag, the manual workflow and a compatible verifier. The CLI trust boundary is simulated only in the fixture.",
+      "files": [
+        ".github/workflows/release-evidence.yml",
+        "docs/pdd/release-evidence.md",
+        "release/inputs.json",
+        "scripts/check-release-components.mjs",
+        "scripts/release-evidence-smoke-test.mjs",
+        "scripts/release_evidence.py",
+        "scripts/test_release_evidence.py"
+      ],
+      "tests": [
+        "python3 scripts/test_release_evidence.py",
+        "node scripts/run-smoke-suite.mjs — 52 passed"
+      ],
+      "before": {
+        "src": "screenshots/before.png",
+        "caption": "2026-12-22T10:25:28+00:00 at c198d4bfda33f0e3dcfd63d557bc9cf4f372682e. No release rehearsal. Interpreter path omitted."
+      },
+      "after": {
+        "src": "screenshots/after.png",
+        "caption": "2026-12-22T10:39:39+00:00 at df0dd951412d74e1317bbe8cebc956181ef22c53. Output captured through the smoke suite on Node 22.14.0, Python 3.11.8. The fixture uses synthetic rule and analyzer inputs."
+      }
+    }
+  ]
+}
