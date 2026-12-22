@@ -1,0 +1,24 @@
+2026-12-22T11:03:23+00:00
+ShipGuard
+b8198bcd04c9021bd965d5011a4162f2b230d6e5
+PDD
+60c98271f4d14ac2830cb1d75bdf7ff429a24333
+analyzers
+8defcff882baedf3a45eaaa99ed633c2e3a4ad2a
+build exit 1 release evidence failed: missing analyzer package.json
+Integrated tree 3582fc4b5bc302cd39d7bb4c6f81db609ed5839d
+Temporary commit dad32c962319c24a439e5396d73a303069bc191a
+PASS clean Git package, rule contract, component probe and repeat build
+PASS verification policy with simulated gh, rejected provenance and tampering
+PASS rejected dirty, stale, missing and ineffective inputs before staging
+build exit 0 added 1 package in 3s
+Staged local artifacts. Provenance has not been verified.
+Bundle 5453871 bytes 53d9d8e7b092a828e6a181aa96f93c90f2074c45be76b31ecfb1e59fb5e9b262
+PASS integrity comparison 346 files
+Versions: 2.18.7 1.0.0 0.1.0
+PASS rejected false digest plugin
+PASS rejected false digest analyzers
+PASS rejected false digest rule
+PASS rejected false digest bundle
+PASS rejected altered bytes
+Unauthenticated local archive refused 1 unknown flag: --signer-digest

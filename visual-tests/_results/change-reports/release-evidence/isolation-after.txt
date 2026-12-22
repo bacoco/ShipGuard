@@ -1,0 +1,9 @@
+2026-12-22T10:54:58+00:00
+$ git rev-parse HEAD
+5d58cf898a306477b123b4864bb2a0a6bec0959f
+Fixture: competing pdd/__init__.py exits 73 on import
+$ PYTHONPATH="$fixture" python3 scripts/test_release_evidence.py
+PASS clean Git package, rule contract, component probe and repeat build
+PASS verification policy with simulated gh, rejected provenance and tampering
+PASS rejected dirty, stale, missing and ineffective inputs before staging
+exit 0

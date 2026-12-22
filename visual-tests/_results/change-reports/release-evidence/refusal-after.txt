@@ -1,0 +1,12 @@
+2026-12-22T11:03:04+00:00
+Base b8198bcd04c9021bd965d5011a4162f2b230d6e5
+Python 3.11.8 Node v22.14.0
+$ python3 scripts/test_release_evidence.py
+gh exit ignored -> exit 1
+AssertionError: expected CalledProcessError
+duplicate member accepted -> exit 1
+AssertionError: expected ValueError
+linked dependency accepted -> exit 1
+AssertionError: expected ValueError
+Git blob check skipped -> exit 1
+AssertionError

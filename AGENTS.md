@@ -137,12 +137,24 @@ node scripts/prepare-release.mjs 2.18.1 --dry-run
 
 Review the displayed diff, then apply that exact five-file preparation explicitly with `--apply`.
 Run `node scripts/check-consistency.mjs`, commit the preparation, and merge it through the normal
-review flow. Only after that merge, create and push the matching tag and create the GitHub release:
+review flow. Only after that merge, create and push the matching tag:
 
 ```bash
 git tag -a v2.18.1 -m "ShipGuard 2.18.1"
 git push origin v2.18.1
-gh release create v2.18.1 --title "ShipGuard 2.18.1" --notes-file RELEASE_NOTES.md
+```
+
+Run [Stage release evidence](docs/pdd/release-evidence.md) on that tag. Download the
+`release-evidence` artifact from that successful run into a new private directory
+`$STAGE`. Check the official remote tag against the reviewed commit `$COMMIT`.
+Stop if either asset, the reviewed components or the hosted attestation is missing,
+or if the verifier cannot enforce the full policy. Use a trusted verifier and
+attach both verified files unchanged in the same manual release command.
+
+```bash
+python3 scripts/release_evidence.py verify v2.18.1 "${COMMIT:?}" "${STAGE:?}" &&
+  gh release create v2.18.1 --verify-tag --title "ShipGuard 2.18.1" --notes-file RELEASE_NOTES.md \
+    "$STAGE/shipguard-manifest.json" "$STAGE/shipguard-bundle.tar.gz"
 ```
 
 Tagging and release creation are manual publication steps; `prepare-release.mjs` never performs

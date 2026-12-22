@@ -1,0 +1,12 @@
+2026-12-22T10:39:39+00:00
+$ git rev-parse HEAD
+df0dd951412d74e1317bbe8cebc956181ef22c53
+exit 0
+$ python3 --version
+Python 3.11.8
+exit 0
+$ python3 scripts/test_release_evidence.py
+PASS clean Git package, rule contract, component probe and repeat build
+PASS verification policy with simulated gh, rejected provenance and tampering
+PASS rejected dirty, stale, missing and ineffective inputs before staging
+exit 0

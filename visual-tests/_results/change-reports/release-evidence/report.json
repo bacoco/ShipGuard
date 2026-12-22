@@ -1,0 +1,127 @@
+{
+  "id": "release-evidence",
+  "title": "Verify a release bundle before publication",
+  "summary": "ShipGuard #290. The local rehearsal stages a complete fixture and rejects inconsistent inputs. Hosted signing remains untested.",
+  "status": "draft",
+  "route": "python3 scripts/test_release_evidence.py",
+  "audiences": [
+    "engineering"
+  ],
+  "revisions": {
+    "base": "c198d4bfda33f0e3dcfd63d557bc9cf4f372682e",
+    "head": "9d080cbda1ca2f23796471a7a364142496868dcb"
+  },
+  "changes": [
+    {
+      "id": "rehearsal",
+      "title": "Local release rehearsal",
+      "problem": "There was no package rehearsal tying release assets to their tested components.",
+      "decision": "Stage a bundle from clean Git inputs and verify a separately attested manifest before extraction.",
+      "impact": "A failed probe or missing component prevents staging. The existing five-file preparation is unchanged.",
+      "risk": "Hosted provenance requires a reviewed tag, the manual workflow and a compatible verifier. The CLI trust boundary is simulated only in the fixture.",
+      "files": [
+        ".github/workflows/release-evidence.yml",
+        "docs/pdd/release-evidence.md",
+        "release/inputs.json",
+        "scripts/check-release-components.mjs",
+        "scripts/release-evidence-smoke-test.mjs",
+        "scripts/release_evidence.py",
+        "scripts/test_release_evidence.py"
+      ],
+      "tests": [
+        "python3 scripts/test_release_evidence.py",
+        "node scripts/run-smoke-suite.mjs — 52 passed"
+      ],
+      "before": {
+        "src": "screenshots/before.png",
+        "caption": "2026-12-22T10:25:28+00:00 at c198d4bfda33f0e3dcfd63d557bc9cf4f372682e. No release rehearsal. Interpreter path omitted."
+      },
+      "after": {
+        "src": "screenshots/after.png",
+        "caption": "2026-12-22T10:39:39+00:00 at df0dd951412d74e1317bbe8cebc956181ef22c53. Output captured through the smoke suite on Node 22.14.0, Python 3.11.8. The fixture uses synthetic rule and analyzer inputs."
+      }
+    },
+    {
+      "id": "rule-isolation",
+      "title": "Isolate the producer and verify the packaged rule",
+      "problem": "A competing Python package could replace the fixture producer before staging.",
+      "decision": "Disable Python environment and site imports for the contract. Read the packaged rule through the checked-in command adapter and require the declared analyzer source fingerprint.",
+      "impact": "The same competing package no longer changes the result. The real package still requires the separate analyzer sources.",
+      "risk": "Hosted provenance is still unverified. The integrated byte comparison does not establish a GitHub signature.",
+      "files": [
+        ".github/workflows/release-evidence.yml",
+        "AGENTS.md",
+        "docs/pdd/release-evidence.md",
+        "release/inputs.json",
+        "release/messages.json",
+        "scripts/check-release-components.mjs",
+        "scripts/release-rule.cjs",
+        "scripts/release_evidence.py",
+        "scripts/test_release_evidence.py"
+      ],
+      "tests": [
+        "PYTHONPATH=\"$fixture\" python3 scripts/test_release_evidence.py",
+        "build on temporary tree b0701f093a99f946d5e48e5040cfaddbcb343a8e with the two recorded upstream revisions",
+        "Manual release example checked with both commands replaced by local shell functions"
+      ],
+      "before": {
+        "src": "screenshots/isolation-before.png",
+        "caption": "2026-12-22 10:50 UTC at b26fd47. Python 3.11.8. A competing pdd initializer exits 73. The interpreter path is omitted."
+      },
+      "after": {
+        "src": "screenshots/isolation-after.png",
+        "caption": "2026-12-22 10:54 UTC at 5d58cf8. Same competing package and runtime. All fixture checks pass."
+      }
+    },
+    {
+      "id": "refusal-coverage",
+      "title": "Catch regressions in four release checks",
+      "problem": "The rehearsal passed when any one of four safety checks was skipped in a disposable copy.",
+      "decision": "Run a failing local process and exercise archive members, dependency files and changed source bytes separately. See the four independent edits in the decision record.",
+      "impact": "Each deliberate regression now fails the rehearsal. The normal integrated build produced the same bundle digest as the previous rehearsal.",
+      "risk": "A local process exit tests failure handling only. Hosted attestation remains unverified.",
+      "files": [
+        "docs/pdd/release-evidence.md",
+        "scripts/test_release_evidence.py"
+      ],
+      "tests": [
+        "python3 scripts/test_release_evidence.py with one change per run as described in docs/pdd/release-evidence.md",
+        "Clean fixture on Python 3.14.0 with PDD installed",
+        "Integrated rehearsal on tree 3582fc4b5bc302cd39d7bb4c6f81db609ed5839d"
+      ],
+      "before": {
+        "src": "screenshots/refusal-before.png",
+        "caption": "2026-12-22 11:01 UTC at 6deab601. Exit 0 means the test missed a regression."
+      },
+      "after": {
+        "src": "screenshots/refusal-after.png",
+        "caption": "2026-12-22 11:03 UTC at b8198bcd. The same four edits each cause a failed assertion."
+      }
+    },
+    {
+      "id": "prepare-inputs",
+      "title": "Prepare an input proposal from Git objects",
+      "problem": "The version and digest must change together after the reviewed analyzer tree changes.",
+      "decision": "Read explicit commits in two trusted repositories and use the existing fingerprint algorithm. Leave the tracked declaration unchanged.",
+      "impact": "The lot and integrated tree produced identical JSON. A disposable build using the proposal reproduced the previous 527-file bundle.",
+      "risk": "Git object identity alone cannot authenticate publication. The hosted verifier refused the local manifest.",
+      "files": [
+        "docs/pdd/release-evidence.md",
+        "scripts/prepare_release_inputs.py",
+        "scripts/test_release_evidence.py"
+      ],
+      "tests": [
+        "python3 -B scripts/test_release_evidence.py",
+        "Compare input proposals and analyzer tree IDs, then run the ordinary build in a temporary clone."
+      ],
+      "before": {
+        "src": "screenshots/prepare-before.png",
+        "caption": "2026-12-22 13:12 UTC at 57885ed6. Command missing. Interpreter and checkout paths omitted."
+      },
+      "after": {
+        "src": "screenshots/prepare-after.png",
+        "caption": "2026-12-22 13:14 UTC at 9d080cbd. Selected command output. See prepare-after.txt for build and verification details."
+      }
+    }
+  ]
+}
