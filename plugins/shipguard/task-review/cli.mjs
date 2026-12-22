@@ -250,7 +250,12 @@ function main() {
       const sentinels = mergeSentinels(loadSentinels(flags.sentinels), state?.sentinels);
       const baseRef = flags.base ?? state.snapshot?.base_sha ?? 'HEAD';
       const liveMeta = flags['live-meta'] ? readJsonFile(flags['live-meta']) : {};
+      const gateResultArg = flags['gate-result'] ? readJsonFile(flags['gate-result']) : undefined;
       const hasProp = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+      const effectiveGateResult = gateResultArg !== undefined
+        ? gateResultArg
+        : (hasProp(liveMeta, 'gate_result') ? liveMeta.gate_result : (state.gate_result ?? state.snapshot?.gate_result ?? null));
+      state.gate_result = effectiveGateResult;
       state.current_snapshot = snapshotFromWorktree({
         repoPath: flags.repo,
         baseRef,
@@ -258,12 +263,14 @@ function main() {
         rules: hasProp(liveMeta, 'rules') ? liveMeta.rules : (state.snapshot?.rules ?? {}),
         tool_binding: hasProp(liveMeta, 'tool_binding') ? liveMeta.tool_binding : (state.snapshot?.tool_binding ?? {}),
         write_tracking: hasProp(liveMeta, 'write_tracking') ? liveMeta.write_tracking : state.snapshot?.write_tracking,
-        author: hasProp(liveMeta, 'author') ? liveMeta.author : (state.author ?? state.snapshot?.author ?? null),
+        gate_result: effectiveGateResult,
+        author: hasProp(liveMeta, 'author') ? liveMeta.author : (state.snapshot?.author ?? state.author ?? null),
         problem_statement: hasProp(liveMeta, 'problem_statement') ? liveMeta.problem_statement : (state.snapshot?.problem_statement ?? ''),
         old_code_entries: hasProp(liveMeta, 'old_code_entries') ? liveMeta.old_code_entries : (state.snapshot?.old_code_entries ?? []),
         new_code_entries: hasProp(liveMeta, 'new_code_entries') ? liveMeta.new_code_entries : (state.snapshot?.new_code_entries ?? []),
         parameters: hasProp(liveMeta, 'parameters') ? liveMeta.parameters : (state.snapshot?.parameters ?? []),
         resources: hasProp(liveMeta, 'resources') ? liveMeta.resources : (state.snapshot?.resources ?? []),
+        withheld_from_blind: hasProp(liveMeta, 'withheld_from_blind') ? liveMeta.withheld_from_blind : (state.snapshot?.withheld_from_blind ?? []),
         tests: hasProp(liveMeta, 'tests') ? liveMeta.tests : (state.snapshot?.tests ?? []),
         contracts: hasProp(liveMeta, 'contracts') ? liveMeta.contracts : (state.snapshot?.contracts ?? []),
         dependencies: hasProp(liveMeta, 'dependencies') ? liveMeta.dependencies : (state.snapshot?.dependencies ?? []),

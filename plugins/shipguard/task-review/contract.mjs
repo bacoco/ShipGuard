@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, extname, relative, resolve } from 'node:path';
 
 export const SCHEMA_VERSION = '1.0.0';
 export const TOOL_NAME = 'shipguard-task-review';
@@ -48,6 +48,22 @@ export const VALID_TEXT_CLASSIFICATIONS = new Set([
   'executable_code',
   'structural_contract',
 ]);
+
+export const VALID_WITHHELD_REASONS = new Set([
+  'decision_log',
+  'author_rationale',
+  'issue_pr_record',
+  'egm_inventory',
+]);
+
+const CODE_EXTENSIONS_NO_WITHHOLD = new Set([
+  '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx',
+  '.py', '.rs', '.go', '.java', '.kt',
+  '.c', '.cc', '.cpp', '.h', '.hpp',
+  '.sh', '.bash', '.zsh', '.sql', '.rb', '.php', '.swift', '.cs',
+]);
+
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 export const FORBIDDEN_BLIND_KEYS = new Set([
   'decisions',
@@ -215,6 +231,18 @@ function hasValidSealContent(role, phase, content) {
   return true;
 }
 
+function isSimulatedFlag(obj) {
+  return obj !== null && typeof obj === 'object' && obj.simulated !== undefined && obj.simulated !== false;
+}
+
+function allowedCandidateRevisions(snapshot) {
+  return new Set([
+    snapshot?.snapshot_digest,
+    snapshot?.tree_digest,
+    snapshot?.git_tree_oid,
+  ].filter(Boolean));
+}
+
 function allowedSnapshotRevisions(snapshot) {
   return new Set([
     snapshot?.snapshot_digest,
@@ -222,6 +250,71 @@ function allowedSnapshotRevisions(snapshot) {
     snapshot?.git_tree_oid,
     snapshot?.base_sha,
   ].filter(Boolean));
+}
+
+function normalizeWithheldFromBlind(items) {
+  if (!Array.isArray(items)) return [];
+  return [...items]
+    .map((entry) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) || entry.invalid === true) {
+        return { invalid: true, path: '', sha256: '', reason: '' };
+      }
+      const out = {
+        path: normalizeString(entry.path),
+        sha256: normalizeString(entry.sha256),
+        reason: normalizeString(entry.reason),
+      };
+      if (Object.prototype.hasOwnProperty.call(entry, 'content') || entry.has_content === true) {
+        out.has_content = true;
+      }
+      return out;
+    })
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+function validateWithheldFromBlind(snapshot) {
+  const errors = [];
+  const entries = Array.isArray(snapshot.withheld_from_blind) ? snapshot.withheld_from_blind : [];
+  const exposedPaths = new Set(
+    (Array.isArray(snapshot.new_code_entries) ? snapshot.new_code_entries : [])
+      .concat(Array.isArray(snapshot.parameters) ? snapshot.parameters : [])
+      .concat(Array.isArray(snapshot.resources) ? snapshot.resources : [])
+      .map((entry) => normalizeString(entry?.path))
+      .filter(Boolean),
+  );
+  const seen = new Set();
+  for (const entry of entries) {
+    if (entry.invalid || !entry.path) {
+      errors.push({ code: 'invalid_withheld_entry', field: 'withheld_from_blind' });
+      continue;
+    }
+    if (entry.has_content) {
+      errors.push({ code: 'withheld_entry_must_not_embed_content', field: entry.path });
+      continue;
+    }
+    if (seen.has(entry.path)) {
+      errors.push({ code: 'duplicate_withheld_path', field: entry.path });
+      continue;
+    }
+    seen.add(entry.path);
+    const ext = extname(entry.path).toLowerCase();
+    if (CODE_EXTENSIONS_NO_WITHHOLD.has(ext)) {
+      errors.push({ code: 'code_file_cannot_be_withheld', field: entry.path });
+      continue;
+    }
+    if (!VALID_WITHHELD_REASONS.has(entry.reason)) {
+      errors.push({ code: 'invalid_withheld_reason', field: entry.path });
+      continue;
+    }
+    if (!isNonTrivialHexSha256(entry.sha256)) {
+      errors.push({ code: 'invalid_withheld_sha256', field: entry.path });
+      continue;
+    }
+    if (exposedPaths.has(entry.path)) {
+      errors.push({ code: 'withheld_path_also_exposed', field: entry.path });
+    }
+  }
+  return { ok: errors.length === 0, errors };
 }
 
 function sortByPath(items) {
@@ -388,6 +481,20 @@ function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
   }
 
   if (wt.status === 'complete' || wt.status === 'replayed_proven') {
+    if (isSimulatedFlag(rawWriteTracking)) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('simulated_write_tracking'),
+        field: `${field}.simulated`,
+      });
+    }
+    if (rawWriteTracking?.verdict_origin !== undefined && normalizeString(rawWriteTracking.verdict_origin) !== 'live') {
+      retroactiveForbidden = true;
+      errors.push({
+        code: tag('non_live_write_tracking'),
+        field: `${field}.verdict_origin`,
+      });
+    }
     if (!Number.isInteger(wt.sequence_count) || wt.sequence_count < 1) {
       retroactiveForbidden = true;
       errors.push({
@@ -474,17 +581,66 @@ function validateWriteTracking(rawWriteTracking, snapshot, prefix = '') {
       });
     } else {
       const rp = wt.replay_proof;
+      if (isSimulatedFlag(rp)) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('simulated_replay_proof'),
+          field: `${field}.replay_proof.simulated`,
+        });
+      }
+      const rpOrigin = normalizeString(rp.verdict_origin);
+      if (!rpOrigin) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('replay_proof_missing_origin'),
+          field: `${field}.replay_proof.verdict_origin`,
+        });
+      } else if (rpOrigin !== 'live') {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('non_live_replay_proof'),
+          field: `${field}.replay_proof.verdict_origin`,
+        });
+      }
+      if (rp.evidence_kind !== undefined && normalizeString(rp.evidence_kind).toLowerCase() !== 'measured') {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('replay_proof_not_measured'),
+          field: `${field}.replay_proof.evidence_kind`,
+        });
+      }
       const versions = Array.isArray(rp.versions) ? rp.versions : [];
-      const versionsValid = versions.length >= 2 && versions.every((v) => (
-        v && typeof v === 'object'
-        && normalizeString(v.version).length > 0
-        && isNonTrivialHexSha256(v.sha256)
-      ));
-      if (!versionsValid) {
+      const seenVersionIds = new Set();
+      let duplicateVersion = false;
+      const versionsValid = versions.length >= 2 && versions.every((v) => {
+        if (!v || typeof v !== 'object') return false;
+        const vid = normalizeString(v.version);
+        if (!vid || !isNonTrivialHexSha256(v.sha256)) return false;
+        if (seenVersionIds.has(vid)) {
+          duplicateVersion = true;
+          return false;
+        }
+        seenVersionIds.add(vid);
+        return true;
+      });
+      if (duplicateVersion) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('duplicate_replay_proof_versions'),
+          field: `${field}.replay_proof.versions`,
+        });
+      } else if (!versionsValid) {
         retroactiveForbidden = true;
         errors.push({
           code: tag('invalid_replay_proof_versions'),
           field: `${field}.replay_proof.versions`,
+        });
+      }
+      if (wt.sequence_count !== versions.length) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: tag('replay_proof_count_mismatch'),
+          field: `${field}.sequence_count`,
         });
       }
       if (rp.base_sha !== snapshot.base_sha || rp.tree_digest !== snapshot.tree_digest) {
@@ -559,12 +715,16 @@ export function createSnapshot(input) {
   const codeEntryMismatches = Array.isArray(input.code_entry_mismatches) ? input.code_entry_mismatches : [];
   const parameters = Array.isArray(input.parameters) ? input.parameters : [];
   const resources = Array.isArray(input.resources) ? input.resources : [];
+  const withheldFromBlind = normalizeWithheldFromBlind(input.withheld_from_blind);
   const tests = Array.isArray(input.tests) ? input.tests : [];
   const contracts = Array.isArray(input.contracts) ? input.contracts : [];
   const manifest = input.manifest && typeof input.manifest === 'object' ? input.manifest : {};
   const consumerProofs = Array.isArray(input.consumer_proofs) ? input.consumer_proofs : [];
   const writeTracking = normalizeWriteTracking(input.write_tracking);
   const author = input.author && typeof input.author === 'object' ? canonicalize(input.author) : null;
+  const gateResult = input.gate_result && typeof input.gate_result === 'object' && !Array.isArray(input.gate_result)
+    ? canonicalize(input.gate_result)
+    : null;
 
   const treeDigest = sha256Hex(canonicalJson(computeTreePayload({
     base_sha: baseSha,
@@ -578,6 +738,7 @@ export function createSnapshot(input) {
     schema_version: SCHEMA_VERSION,
     base_sha: baseSha,
     tree_digest: treeDigest,
+    author_digest: sha256Hex(canonicalJson(author)),
     decisions_digest: sha256Hex(canonicalJson(decisions)),
     author_egm_inventory_digest: sha256Hex(canonicalJson(authorEgmInventory)),
     rules_digest: sha256Hex(canonicalJson({ rules, rule_sha256: toolBinding.rule_sha256 })),
@@ -589,11 +750,13 @@ export function createSnapshot(input) {
     code_entry_mismatches_digest: sha256Hex(canonicalJson(codeEntryMismatches)),
     parameters_digest: sha256Hex(canonicalJson(parameters)),
     resources_digest: sha256Hex(canonicalJson(resources)),
+    withheld_from_blind_digest: sha256Hex(canonicalJson(withheldFromBlind)),
     contracts_digest: sha256Hex(canonicalJson(contracts)),
     tests_digest: sha256Hex(canonicalJson(tests)),
     manifest_digest: sha256Hex(canonicalJson(manifest)),
     consumer_proofs_digest: sha256Hex(canonicalJson(consumerProofs)),
     write_tracking_digest: sha256Hex(canonicalJson(writeTracking)),
+    gate_result_digest: sha256Hex(canonicalJson(gateResult)),
     tool_binding_digest: sha256Hex(canonicalJson(toolBinding)),
   };
 
@@ -612,6 +775,7 @@ export function createSnapshot(input) {
     files,
     tool_binding: toolBinding,
     write_tracking: writeTracking,
+    gate_result: gateResult,
     author,
     problem_statement: problemStatement,
     old_code_entries: oldCodeEntries,
@@ -619,6 +783,7 @@ export function createSnapshot(input) {
     code_entry_mismatches: codeEntryMismatches,
     parameters,
     resources,
+    withheld_from_blind: withheldFromBlind,
     tests,
     contracts,
     dependencies,
@@ -654,6 +819,7 @@ export function verifySnapshotDigest(snapshot) {
   }
 
   const toolBinding = normalizeToolBinding(snapshot.tool_binding);
+  checkDigest('author_digest_mismatch', 'assiette.author_digest', sha256Hex(canonicalJson(snapshot.author ?? null)), snapshot.assiette.author_digest);
   checkDigest('decisions_digest_mismatch', 'assiette.decisions_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.decisions) ? snapshot.decisions : [])), snapshot.assiette.decisions_digest);
   checkDigest('author_egm_inventory_digest_mismatch', 'assiette.author_egm_inventory_digest', sha256Hex(canonicalJson(snapshot.author_egm_inventory ?? null)), snapshot.assiette.author_egm_inventory_digest);
   checkDigest('rules_digest_mismatch', 'assiette.rules_digest', sha256Hex(canonicalJson({ rules: snapshot.rules && typeof snapshot.rules === 'object' ? snapshot.rules : {}, rule_sha256: toolBinding.rule_sha256 })), snapshot.assiette.rules_digest);
@@ -666,11 +832,13 @@ export function verifySnapshotDigest(snapshot) {
   checkDigest('code_entry_mismatches_digest_mismatch', 'assiette.code_entry_mismatches_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.code_entry_mismatches) ? snapshot.code_entry_mismatches : [])), snapshot.assiette.code_entry_mismatches_digest);
   checkDigest('parameters_digest_mismatch', 'assiette.parameters_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.parameters) ? snapshot.parameters : [])), snapshot.assiette.parameters_digest);
   checkDigest('resources_digest_mismatch', 'assiette.resources_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.resources) ? snapshot.resources : [])), snapshot.assiette.resources_digest);
+  checkDigest('withheld_from_blind_digest_mismatch', 'assiette.withheld_from_blind_digest', sha256Hex(canonicalJson(normalizeWithheldFromBlind(snapshot.withheld_from_blind))), snapshot.assiette.withheld_from_blind_digest);
   checkDigest('contracts_digest_mismatch', 'assiette.contracts_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.contracts) ? snapshot.contracts : [])), snapshot.assiette.contracts_digest);
   checkDigest('tests_digest_mismatch', 'assiette.tests_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.tests) ? snapshot.tests : [])), snapshot.assiette.tests_digest);
   checkDigest('manifest_digest_mismatch', 'assiette.manifest_digest', sha256Hex(canonicalJson(snapshot.manifest && typeof snapshot.manifest === 'object' ? snapshot.manifest : {})), snapshot.assiette.manifest_digest);
   checkDigest('consumer_proofs_digest_mismatch', 'assiette.consumer_proofs_digest', sha256Hex(canonicalJson(Array.isArray(snapshot.consumer_proofs) ? snapshot.consumer_proofs : [])), snapshot.assiette.consumer_proofs_digest);
   checkDigest('write_tracking_digest_mismatch', 'assiette.write_tracking_digest', sha256Hex(canonicalJson(normalizeWriteTracking(snapshot.write_tracking))), snapshot.assiette.write_tracking_digest);
+  checkDigest('gate_result_digest_mismatch', 'assiette.gate_result_digest', sha256Hex(canonicalJson(snapshot.gate_result && typeof snapshot.gate_result === 'object' && !Array.isArray(snapshot.gate_result) ? canonicalize(snapshot.gate_result) : null)), snapshot.assiette.gate_result_digest);
 
   const expectedAssietteDigest = sha256Hex(canonicalJson(snapshot.assiette));
   if (snapshot.assiette_digest !== expectedAssietteDigest || snapshot.snapshot_digest !== expectedAssietteDigest) {
@@ -686,6 +854,7 @@ export function compareAssiette(beforeSnapshot, afterSnapshot) {
   const trackedKeys = [
     'base_sha',
     'tree_digest',
+    'author_digest',
     'decisions_digest',
     'author_egm_inventory_digest',
     'rules_digest',
@@ -697,11 +866,13 @@ export function compareAssiette(beforeSnapshot, afterSnapshot) {
     'code_entry_mismatches_digest',
     'parameters_digest',
     'resources_digest',
+    'withheld_from_blind_digest',
     'contracts_digest',
     'tests_digest',
     'manifest_digest',
     'consumer_proofs_digest',
     'write_tracking_digest',
+    'gate_result_digest',
     'tool_binding_digest',
   ];
   const changedFields = [];
@@ -864,6 +1035,9 @@ export function verifySeal(seal, snapshot, constraints = {}) {
   }
   if (seal.seal_type !== 'task-review-seal') {
     errors.push({ code: 'invalid_seal_type', field: 'seal.seal_type' });
+  }
+  if (isSimulatedFlag(seal)) {
+    errors.push({ code: 'simulated_seal_forbidden', field: 'seal.simulated' });
   }
   if (!normalizeString(seal.identity_id) || !normalizeString(seal.session_id)) {
     errors.push({ code: 'seal_missing_identity', field: 'seal.identity_id' });
@@ -1071,6 +1245,8 @@ function validateSpecialistsForDelivery(specialists, snapshot, parentOrigin, all
   const verified = [];
   const blockedIds = new Set(blockedActors.map((a) => normalizeString(a?.identity_id)).filter(Boolean));
   const blockedSessions = new Set(blockedActors.map((a) => normalizeString(a?.session_id)).filter(Boolean));
+  const seenSpecialistIds = new Set();
+  const seenSpecialistSessions = new Set();
   for (const sp of specialists) {
     const spRole = normalizeString(sp?.role);
     const spCheck = verifySeal(sp, snapshot, { expectedCycle });
@@ -1081,20 +1257,38 @@ function validateSpecialistsForDelivery(specialists, snapshot, parentOrigin, all
         : { code: 'invalid_specialist_seal', field: spRole || 'specialist' });
       continue;
     }
-    if (blockedIds.has(normalizeString(sp?.identity_id))) {
+    const spId = normalizeString(sp?.identity_id);
+    const spSession = normalizeString(sp?.session_id);
+    if (blockedIds.has(spId)) {
       errors.push({
         code: 'specialist_shares_identity',
         field: `${spRole}.identity_id`,
       });
       continue;
     }
-    if (blockedSessions.has(normalizeString(sp?.session_id))) {
+    if (blockedSessions.has(spSession)) {
       errors.push({
         code: 'specialist_shares_session',
         field: `${spRole}.session_id`,
       });
       continue;
     }
+    if (seenSpecialistIds.has(spId)) {
+      errors.push({
+        code: 'duplicate_specialist_identity',
+        field: `${spRole}.identity_id`,
+      });
+      continue;
+    }
+    if (seenSpecialistSessions.has(spSession)) {
+      errors.push({
+        code: 'duplicate_specialist_session',
+        field: `${spRole}.session_id`,
+      });
+      continue;
+    }
+    seenSpecialistIds.add(spId);
+    seenSpecialistSessions.add(spSession);
     if (parentOrigin === 'live' && sp.verdict_origin !== 'live') {
       errors.push({
         code: 'trial_specialist_in_live_review',
@@ -1128,17 +1322,24 @@ function validateChangedCoverage(snapshot) {
       .filter(Boolean),
   );
 
+  const withheldPaths = new Set(
+    (Array.isArray(snapshot.withheld_from_blind) ? snapshot.withheld_from_blind : [])
+      .filter((entry) => entry && !entry.invalid && !entry.has_content && VALID_WITHHELD_REASONS.has(entry.reason) && isNonTrivialHexSha256(entry.sha256) && !CODE_EXTENSIONS_NO_WITHHOLD.has(extname(entry.path).toLowerCase()))
+      .map((entry) => normalizeString(entry.path))
+      .filter(Boolean),
+  );
+
   if (effectiveChanges.length > 0) {
     for (const change of effectiveChanges) {
       const status = normalizeString(change?.status);
       const path = normalizeString(change?.path);
       const oldPath = normalizeString(change?.old_path);
-      if (status !== 'D' && path && !newPaths.has(path)) {
+      if (status !== 'D' && path && !newPaths.has(path) && !withheldPaths.has(path)) {
         errors.push({ code: 'missing_new_code_entry_coverage', field: path });
       }
       if ((status === 'M' || status === 'D' || status === 'R') && (oldPath || path)) {
         const refPath = oldPath || path;
-        if (!oldPaths.has(refPath)) {
+        if (!oldPaths.has(refPath) && !withheldPaths.has(refPath) && !withheldPaths.has(path)) {
           errors.push({ code: 'missing_old_code_entry_coverage', field: refPath });
         }
       }
@@ -1148,7 +1349,7 @@ function validateChangedCoverage(snapshot) {
     for (const file of files) {
       const kind = normalizeString(file?.change_kind);
       const path = normalizeString(file?.path);
-      if (kind !== 'deleted' && path && !newPaths.has(path)) {
+      if (kind !== 'deleted' && path && !newPaths.has(path) && !withheldPaths.has(path)) {
         errors.push({ code: 'missing_new_code_entry_coverage', field: path });
       }
     }
@@ -1170,6 +1371,7 @@ function makeBlindProjection(snapshot) {
     new_code_entries: snapshot.new_code_entries,
     parameters: snapshot.parameters,
     resources: snapshot.resources,
+    withheld_from_blind: normalizeWithheldFromBlind(snapshot.withheld_from_blind),
   };
 }
 
@@ -1182,6 +1384,16 @@ export function buildAgentInputBundle(snapshot, options = {}) {
   const sentinels = Array.isArray(options.sentinels) ? options.sentinels : [];
   const allowTrial = Boolean(options.allow_trial);
   const authorActor = options.author ?? snapshot.author ?? null;
+  if (options.author && snapshot.author) {
+    if (normalizeString(options.author.identity_id) !== normalizeString(snapshot.author.identity_id)
+      || normalizeString(options.author.session_id) !== normalizeString(snapshot.author.session_id)) {
+      return {
+        ok: false,
+        bundle: null,
+        errors: [{ code: 'author_snapshot_mismatch', field: 'author' }],
+      };
+    }
+  }
   let bundle = null;
   let leakOptions = { sentinels, forbiddenKeys: new Set(), forbidIssuePrLinks: false };
 
@@ -1397,7 +1609,7 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
   const list = Array.isArray(consumerProofs) ? consumerProofs : [];
   for (const proof of list) {
     const id = normalizeString(proof?.id) || 'unnamed_proof';
-    if (proof?.simulated === true) {
+    if (isSimulatedFlag(proof)) {
       errors.push({ code: 'simulated_consumer_proof', field: `${id}.simulated` });
       continue;
     }
@@ -1416,13 +1628,12 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
       continue;
     }
     if (snapshot && typeof snapshot === 'object') {
-      const hasBinding = proof?.base_sha !== undefined
-        || proof?.tree_digest !== undefined
-        || proof?.git_tree_oid !== undefined
-        || proof?.snapshot_digest !== undefined
-        || proof?.revision !== undefined;
-      if (!hasBinding) {
-        errors.push({ code: 'consumer_proof_missing_revision_binding', field: id });
+      const hasCandidateBinding = (proof?.tree_digest !== undefined && normalizeString(proof.tree_digest).length > 0)
+        || (proof?.git_tree_oid !== undefined && normalizeString(proof.git_tree_oid).length > 0)
+        || (proof?.snapshot_digest !== undefined && normalizeString(proof.snapshot_digest).length > 0)
+        || (proof?.revision !== undefined && allowedCandidateRevisions(snapshot).has(normalizeString(proof.revision)));
+      if (!hasCandidateBinding) {
+        errors.push({ code: 'consumer_proof_missing_candidate_binding', field: id });
         continue;
       }
       if (proof?.base_sha !== undefined && normalizeString(proof.base_sha) !== snapshot.base_sha) {
@@ -1441,7 +1652,7 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
         errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.snapshot_digest` });
         continue;
       }
-      if (proof?.revision !== undefined && !allowedSnapshotRevisions(snapshot).has(normalizeString(proof.revision))) {
+      if (proof?.revision !== undefined && !allowedCandidateRevisions(snapshot).has(normalizeString(proof.revision))) {
         errors.push({ code: 'consumer_proof_revision_mismatch', field: `${id}.revision` });
         continue;
       }
@@ -1449,6 +1660,14 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
     const classification = normalizeString(proof?.classification).toLowerCase();
     if (!VALID_TEXT_CLASSIFICATIONS.has(classification)) {
       errors.push({ code: 'unclassified_text_fragment', field: id });
+      continue;
+    }
+    if (!normalizeString(proof?.fragment)) {
+      errors.push({ code: 'missing_proof_fragment', field: `${id}.fragment` });
+      continue;
+    }
+    if (!normalizeString(proof?.consumer)) {
+      errors.push({ code: 'missing_consumer_name', field: `${id}.consumer` });
       continue;
     }
     if (proof?.loader_only_dependency === true) {
@@ -1464,10 +1683,6 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
       continue;
     }
     if (classification === 'operational_resource' || classification === 'pure_explanation') {
-      if (!normalizeString(proof?.consumer)) {
-        errors.push({ code: 'missing_consumer_name', field: `${id}.consumer` });
-        continue;
-      }
       if (!proof?.with_text_result || typeof proof.with_text_result !== 'object'
         || !proof?.without_text_result || typeof proof.without_text_result !== 'object') {
         errors.push({ code: 'missing_consumer_comparison', field: id });
@@ -1479,7 +1694,63 @@ export function validateTextProofs(consumerProofs, snapshot = null) {
       } else if (classification === 'pure_explanation' && !equalResults) {
         errors.push({ code: 'pure_explanation_changes_output', field: id });
       }
+    } else {
+      const hasComparison = proof?.with_text_result && typeof proof.with_text_result === 'object'
+        && proof?.without_text_result && typeof proof.without_text_result === 'object';
+      const hasValidation = proof?.validation_result && typeof proof.validation_result === 'object'
+        && normalizeString(proof.validation_result.status) === 'ok';
+      if (!hasComparison && !hasValidation) {
+        errors.push({ code: 'missing_measurement_evidence', field: id });
+      }
     }
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateGateResult(gateResult, snapshot, prefix = '') {
+  const errors = [];
+  const tag = (code) => (prefix ? `${prefix}${code}` : code);
+  const field = prefix ? 'current_snapshot.gate_result' : 'gate_result';
+  if (!gateResult || typeof gateResult !== 'object' || Array.isArray(gateResult)) {
+    return { ok: false, errors: [{ code: tag('missing_gate_result'), field }] };
+  }
+  if (isSimulatedFlag(gateResult)) {
+    errors.push({ code: tag('simulated_gate_result'), field: `${field}.simulated` });
+  }
+  const origin = normalizeString(gateResult.verdict_origin);
+  if (origin !== 'live') {
+    errors.push({ code: tag(origin ? 'non_live_gate_result' : 'gate_result_missing_origin'), field: `${field}.verdict_origin` });
+  }
+  const status = normalizeString(gateResult.status).toLowerCase();
+  if ((status !== 'clean' && status !== 'pass') || gateResult.exit_code !== 0) {
+    errors.push({ code: tag('gate_not_clean'), field });
+  }
+  if (!Array.isArray(gateResult.violations)) {
+    errors.push({ code: tag('invalid_gate_violations'), field: `${field}.violations` });
+  } else if (gateResult.violations.length > 0) {
+    errors.push({ code: tag('gate_violations_present'), field: `${field}.violations` });
+  }
+  if (gateResult.uncovered !== undefined) {
+    if (!Array.isArray(gateResult.uncovered)) {
+      errors.push({ code: tag('invalid_gate_uncovered'), field: `${field}.uncovered` });
+    } else if (gateResult.uncovered.length > 0) {
+      errors.push({ code: tag('gate_uncovered_present'), field: `${field}.uncovered` });
+    }
+  }
+  if (gateResult.base_sha !== snapshot.base_sha) {
+    errors.push({ code: tag('gate_revision_mismatch'), field: `${field}.base_sha` });
+  }
+  if (gateResult.tree_digest !== snapshot.tree_digest) {
+    errors.push({ code: tag('gate_tree_mismatch'), field: `${field}.tree_digest` });
+  }
+  if ((snapshot.git_tree_oid || gateResult.git_tree_oid) && normalizeString(gateResult.git_tree_oid) !== (snapshot.git_tree_oid ?? '')) {
+    errors.push({ code: tag('gate_git_tree_oid_mismatch'), field: `${field}.git_tree_oid` });
+  }
+  if (normalizeString(gateResult.rule_sha256) !== normalizeString(snapshot.tool_binding?.rule_sha256)) {
+    errors.push({ code: tag('gate_rule_sha256_mismatch'), field: `${field}.rule_sha256` });
+  }
+  if (canonicalJson(gateResult.analyzer_versions ?? {}) !== canonicalJson(snapshot.tool_binding?.analyzer_versions ?? {})) {
+    errors.push({ code: tag('gate_analyzer_versions_mismatch'), field: `${field}.analyzer_versions` });
   }
   return { ok: errors.length === 0, errors };
 }
@@ -1488,6 +1759,9 @@ export function verifyVerdictBinding(verdict, snapshot, expectedRole, expectedCy
   const errors = [];
   if (!verdict || typeof verdict !== 'object') {
     return { ok: false, errors: [{ code: 'missing_verdict', field: expectedRole }] };
+  }
+  if (isSimulatedFlag(verdict)) {
+    errors.push({ code: 'simulated_verdict_forbidden', field: `${expectedRole}.simulated` });
   }
   if (verdict.role !== expectedRole) {
     errors.push({ code: 'verdict_role_mismatch', field: `${expectedRole}.role` });
@@ -1601,6 +1875,11 @@ export function evaluateReviewState(state, options = {}) {
     }
   }
 
+  const withheldCheck = validateWithheldFromBlind(snapshot);
+  if (!withheldCheck.ok) {
+    errors.push(...withheldCheck.errors);
+  }
+
   const coverageCheck = validateChangedCoverage(snapshot);
   if (!coverageCheck.ok) {
     errors.push(...coverageCheck.errors);
@@ -1608,8 +1887,13 @@ export function evaluateReviewState(state, options = {}) {
 
   if (Array.isArray(snapshot.code_entry_mismatches) && snapshot.code_entry_mismatches.length > 0) {
     for (const mismatch of snapshot.code_entry_mismatches) {
+      const code = mismatch?.kind === 'old_code_entry_mismatch'
+        ? 'old_code_entry_base_mismatch'
+        : mismatch?.kind === 'withheld_file_mismatch'
+          ? 'withheld_file_digest_mismatch'
+          : 'new_code_entry_tree_mismatch';
       errors.push({
-        code: mismatch?.kind === 'old_code_entry_mismatch' ? 'old_code_entry_base_mismatch' : 'new_code_entry_tree_mismatch',
+        code,
         field: normalizeString(mismatch?.path) || 'code_entries',
       });
     }
@@ -1617,6 +1901,15 @@ export function evaluateReviewState(state, options = {}) {
 
   if (!Array.isArray(snapshot.consumer_proofs) || snapshot.consumer_proofs.length === 0) {
     errors.push({ code: 'missing_consumer_proofs', field: 'snapshot.consumer_proofs' });
+  }
+
+  if (!Array.isArray(snapshot.decisions) || snapshot.decisions.length === 0) {
+    errors.push({ code: 'missing_decisions', field: 'snapshot.decisions' });
+  }
+
+  const gateCheck = validateGateResult(state.gate_result ?? snapshot.gate_result, snapshot, '');
+  if (!gateCheck.ok) {
+    errors.push(...gateCheck.errors);
   }
 
   const wtCheck = validateWriteTracking(snapshot.write_tracking, snapshot, '');
@@ -1640,6 +1933,20 @@ export function evaluateReviewState(state, options = {}) {
       retroactiveForbidden = true;
     }
     errors.push(...currentWtCheck.errors);
+    const currentGateCheck = validateGateResult(
+      state.current_snapshot.gate_result ?? state.gate_result,
+      state.current_snapshot,
+      'current_',
+    );
+    if (!currentGateCheck.ok) {
+      errors.push(...currentGateCheck.errors);
+    }
+    if (snapshot.author && state.current_snapshot.author) {
+      if (normalizeString(state.current_snapshot.author.identity_id) !== normalizeString(snapshot.author.identity_id)
+        || normalizeString(state.current_snapshot.author.session_id) !== normalizeString(snapshot.author.session_id)) {
+        errors.push({ code: 'author_live_mismatch', field: 'current_snapshot.author' });
+      }
+    }
     const diff = compareAssiette(snapshot, state.current_snapshot);
     if (diff.invalidates_verdicts) {
       staleSnapshot = true;
@@ -1648,6 +1955,16 @@ export function evaluateReviewState(state, options = {}) {
         field: diff.changed_fields.join(','),
       });
     }
+  }
+
+  if (!snapshot.author || typeof snapshot.author !== 'object') {
+    errors.push({ code: 'missing_snapshot_author', field: 'snapshot.author' });
+  } else if (
+    state.author
+    && (normalizeString(state.author.identity_id) !== normalizeString(snapshot.author.identity_id)
+      || normalizeString(state.author.session_id) !== normalizeString(snapshot.author.session_id))
+  ) {
+    errors.push({ code: 'author_snapshot_mismatch', field: 'author' });
   }
 
   const independence = verifyIndependence(
@@ -1742,9 +2059,13 @@ export function evaluateReviewState(state, options = {}) {
     normalizeString(state.agent_b_verdict?.session_id),
   ].filter(Boolean));
   const advisorySpecialists = [];
+  const seenSpecialistIds = new Set();
+  const seenSpecialistSessions = new Set();
   const rawSpecialists = Array.isArray(state.specialists) ? state.specialists : [];
   for (const sp of rawSpecialists) {
     const spRole = normalizeString(sp?.role);
+    const spId = normalizeString(sp?.identity_id);
+    const spSession = normalizeString(sp?.session_id);
     const spSealCheck = verifySeal(sp, snapshot, { expectedCycle: cycle });
     const spOutputCheck = verifySpecialistOutput(spRole, sp?.content, { sentinels });
     const spOriginValid = VALID_VERDICT_ORIGINS.has(normalizeString(sp?.verdict_origin));
@@ -1754,12 +2075,20 @@ export function evaluateReviewState(state, options = {}) {
         field: err.field,
       })));
     }
-    if (blockedActorIds.has(normalizeString(sp?.identity_id))) {
+    if (blockedActorIds.has(spId)) {
       errors.push({ code: 'specialist_shares_identity', field: `${spRole || 'specialist'}.identity_id` });
     }
-    if (blockedActorSessions.has(normalizeString(sp?.session_id))) {
+    if (blockedActorSessions.has(spSession)) {
       errors.push({ code: 'specialist_shares_session', field: `${spRole || 'specialist'}.session_id` });
     }
+    if (spId && seenSpecialistIds.has(spId)) {
+      errors.push({ code: 'duplicate_specialist_identity', field: `${spRole || 'specialist'}.identity_id` });
+    }
+    if (spSession && seenSpecialistSessions.has(spSession)) {
+      errors.push({ code: 'duplicate_specialist_session', field: `${spRole || 'specialist'}.session_id` });
+    }
+    if (spId) seenSpecialistIds.add(spId);
+    if (spSession) seenSpecialistSessions.add(spSession);
     if (!spOriginValid) {
       errors.push({ code: 'specialist_missing_or_invalid_origin', field: `${spRole || 'specialist'}.verdict_origin` });
     } else if (originsValid && !isTrial && sp.verdict_origin !== 'live') {
@@ -1903,7 +2232,7 @@ export function snapshotFromWorktree(options) {
     const diffRaw = execFileSync(
       'git',
       [...gitBaseArgs, 'diff-tree', '-r', '-z', '--raw', '-M', '-l0', baseSha, gitTreeOid],
-      { env: gitEnv, encoding: 'utf8' },
+      { env: gitEnv, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER },
     );
     const diffTokens = diffRaw.split('\0');
     let d = 0;
@@ -1963,7 +2292,7 @@ export function snapshotFromWorktree(options) {
   const statusOutput = execFileSync(
     'git',
     [...gitBaseArgs, 'status', '--porcelain=v1', '-z', '-uall'],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER },
   );
   const tokens = statusOutput.split('\0').filter((t) => t.length > 0);
   const readInfo = (relPath) => {
@@ -2019,7 +2348,24 @@ export function snapshotFromWorktree(options) {
   const newCodeEntries = Array.isArray(options.new_code_entries) ? options.new_code_entries : [];
   const parameters = Array.isArray(options.parameters) ? options.parameters : [];
   const resources = Array.isArray(options.resources) ? options.resources : [];
+  const withheldFromBlind = normalizeWithheldFromBlind(options.withheld_from_blind);
   const codeEntryMismatches = [];
+
+  for (const entry of withheldFromBlind) {
+    if (entry.invalid || !entry.path || entry.has_content || !isNonTrivialHexSha256(entry.sha256)) {
+      continue;
+    }
+    const absPath = resolve(repoPath, entry.path);
+    const rel = relative(repoPath, absPath);
+    if (rel.startsWith('..') || isAbsolute(rel) || !existsSync(absPath) || !lstatSync(absPath).isFile()) {
+      codeEntryMismatches.push({ kind: 'withheld_file_mismatch', path: entry.path });
+      continue;
+    }
+    const actualSha = sha256Hex(readFileSync(absPath));
+    if (actualSha !== entry.sha256) {
+      codeEntryMismatches.push({ kind: 'withheld_file_mismatch', path: entry.path });
+    }
+  }
 
   for (const entries of [newCodeEntries, parameters, resources]) {
     for (const entry of entries) {
@@ -2046,7 +2392,7 @@ export function snapshotFromWorktree(options) {
       continue;
     }
     try {
-      const actual = execFileSync('git', [...gitBaseArgs, 'show', `${baseSha}:${entry.path}`], { encoding: 'utf8' });
+      const actual = execFileSync('git', [...gitBaseArgs, 'show', `${baseSha}:${entry.path}`], { encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
       if (actual !== entry.content) {
         codeEntryMismatches.push({ kind: 'old_code_entry_mismatch', path: entry.path });
       }
@@ -2072,6 +2418,7 @@ export function snapshotFromWorktree(options) {
     rules: options.rules ?? {},
     tool_binding: options.tool_binding ?? {},
     write_tracking: options.write_tracking,
+    gate_result: options.gate_result ?? null,
     author: options.author ?? null,
     problem_statement: options.problem_statement ?? '',
     old_code_entries: oldCodeEntries,
@@ -2079,6 +2426,7 @@ export function snapshotFromWorktree(options) {
     code_entry_mismatches: codeEntryMismatches,
     parameters,
     resources,
+    withheld_from_blind: withheldFromBlind,
     tests: options.tests ?? [],
     contracts: options.contracts ?? [],
     dependencies: options.dependencies ?? [],

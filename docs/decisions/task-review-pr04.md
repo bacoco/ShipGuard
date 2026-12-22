@@ -95,7 +95,35 @@ Starting from `origin/main` at `c198d4bf`, issue `#289` requests two task-specif
 - Verdicts require an explicit non-negative integer `cycle`.
 - `--require-distinct-families` and `--allow-trial` accept only `true` or `false` (exit `3` otherwise).
 
-### 10. Limits and remaining checks
+### 10. Hardening prepared for round-3 review B (author binding, replay proof, consumer proofs, decisions, and gate receipt)
+
+- **Author bound in `assiette` and compared across all three sources:** `author_digest` is hashed into `assiette`; `evaluateReviewState` requires `snapshot.author` and rejects disagreements between `state.author`, `snapshot.author`, and `current_snapshot.author` (`author_snapshot_mismatch`, `author_live_mismatch`). `cli.mjs verify` preserves `snapshot.author` unless `--live-meta` supplies a different `author`, which invalidates the snapshot.
+- **Strict `replay_proof` and anti-simulation checks:** `replayed_proven` rejects `simulated: true`, requires explicit `verdict_origin: "live"`, checks optional `evidence_kind === "measured"`, enforces unique version IDs (`duplicate_replay_proof_versions`), and requires `sequence_count === versions.length` (`replay_proof_count_mismatch`). `complete` also rejects `simulated: true` and non-live `verdict_origin`. Verdicts and seals reject `simulated: true` even when `verdict_origin === "live"`.
+- **Measured consumer proofs, required decisions, and deterministic gate receipt:** Every consumer proof requires non-empty `fragment` and `consumer`, plus measured evidence (`with_text_result` + `without_text_result` for `operational_resource` / `pure_explanation`, or `with_text_result` + `without_text_result` / `validation_result` with `status: "ok"` for `parameter` / `executable_code` / `structural_contract`). `snapshot.decisions` must be non-empty. `gate_result` (bound into `assiette` as `gate_result_digest` and accepted via `--gate-result` in `cli.mjs verify`) must be `live`, non-simulated, `exit_code: 0`, `status: "clean"`/`"pass"`, zero violations, zero uncovered, and bound to exact `base_sha`, `tree_digest`, `git_tree_oid`, `rule_sha256`, and `analyzer_versions`.
+
+#### Additional interface requirements for orchestrators
+
+- `snapshot.author` (`{ identity_id, session_id }`) is required and bound into `assiette.author_digest`.
+- `replay_proof` requires `verdict_origin: "live"`, `simulated !== true`, unique `versions[].version`, and `sequence_count === versions.length`.
+- `consumer_proofs[]` entries require non-empty `fragment`, `consumer`, and measurement evidence (`with_text_result` + `without_text_result`, or `validation_result` with `status: "ok"` for non-text classes).
+- `snapshot.decisions` must be non-empty.
+- `gate_result` is required on `snapshot` or `state` (or via `cli.mjs verify --gate-result <file>`) with `status: "clean"`, `exit_code: 0`, `verdict_origin: "live"`, `simulated !== true`, `violations: []`, matching `base_sha`, `tree_digest`, `git_tree_oid`, `rule_sha256`, and `analyzer_versions`.
+
+### 11. Hardening from round-3 review A (R1–R3 and reserves)
+
+- **Candidate-level proof binding (R1):** `validateTextProofs` no longer accepts `base_sha` alone or `revision === base_sha`; every proof must carry `tree_digest`, `git_tree_oid`, `snapshot_digest`, or a `revision` matching one of those three candidate digests (`consumer_proof_missing_candidate_binding`).
+- **Decision-log files withheld from blind view without content exposure (R2):** Added `withheld_from_blind` (`[{ path, sha256, reason }]`, hashed in `assiette.withheld_from_blind_digest`), verified against disk bytes by `snapshotFromWorktree` and restricted to non-code files with enum `reason` (`decision_log`, `author_rationale`, `issue_pr_record`, `egm_inventory`). Entries cannot embed `content`, cannot overlap exposed entries, and satisfy coverage while keeping rationale hidden from `agent-b-blind`.
+- **Restored and expanded regression coverage (R3):** Restored tests for `seal_after_exposure`, mismatched `new_code_entries` / `old_code_entries` / `parameters`, missing old/new coverage, and tampered `replay_proof_digest`.
+- **Reserves closed:** `isSimulatedFlag` rejects non-false `simulated` values including string `"true"` on proofs, verdicts, seals, `write_tracking`, `replay_proof`, and `gate_result`; `GIT_MAX_BUFFER` raised to 64 MiB so files > 1 MiB in `base_sha` compare cleanly; specialists must have distinct `identity_id` and `session_id` from each other (`duplicate_specialist_identity`, `duplicate_specialist_session`).
+
+#### Additional interface notes for orchestrators
+
+- `consumer_proofs[]` must include at least one candidate-level binding (`tree_digest`, `git_tree_oid`, or `snapshot_digest`, or `revision` matching one of those).
+- Changed non-code decision/rationale files may be declared in `withheld_from_blind: [{ path, sha256, reason }]` (no `content` field; non-code extensions only; `reason` in `decision_log | author_rationale | issue_pr_record | egm_inventory`).
+- `simulated` must be absent or strictly boolean `false` everywhere.
+- Multiple specialists must each use a unique `identity_id` and `session_id`.
+
+### 12. Limits and remaining checks
 
 - `plugins/shipguard/task-review/` validates the deterministic contract and inputs supplied by a caller/orchestrator; it does not by itself launch isolated model sessions or enforce OS-level filesystem sandboxing across external agents.
 - Real multi-model pilot measurements (latency, cost, detection rate, false alarms) for the four optional specialists remain unmeasured and are documented as a separate evaluation step.

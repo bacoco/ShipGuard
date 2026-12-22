@@ -25,8 +25,8 @@ Phase separation is enforced materially by the launcher using `plugins/shipguard
    ```sh
    node plugins/shipguard/task-review/cli.mjs bundle --snapshot=<snapshot.json> --role=agent-b-blind --sentinels=<sentinels.json> --out=<blind-bundle.json>
    ```
-   Allowed inputs ONLY: neutral problem statement, old code, new code, parameters, resources, and snapshot binding metadata.
-   Forbidden inputs BEFORE sealing: author rationale, decision records, author EGM inventory, issue bodies/comments, PR descriptions/comments/links, Agent A verdict, and specialist outputs.
+   Allowed inputs ONLY: neutral problem statement, old code, new code, parameters, resources, `withheld_from_blind` metadata (`path`, `sha256`, `reason` only — never content), and snapshot binding metadata.
+   Forbidden inputs BEFORE sealing: author rationale, decision records (including contents of withheld files), author EGM inventory, issue bodies/comments, PR descriptions/comments/links, Agent A verdict, and specialist outputs.
 2. Independently reconstruct the algorithm and list every decision point: conditions, constants, ordering, tie-breaking, error/timeout/retry handling, defaults, caller/callee assumptions, and behavior-preserving choices.
 3. Reconstruct the classification of every text fragment, watch for forgotten consumers, and challenge any dependency caused solely by an added loader.
 4. Search for credible alternatives (including reusing existing code) and concrete counterexamples (such as missing idempotency on timeout retry).

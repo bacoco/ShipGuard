@@ -98,11 +98,30 @@ function makeCompleteWriteTracking(snapshotLike, overrides = {}) {
   };
 }
 
+function makeGateResult(snapshotLike, overrides = {}) {
+  return {
+    status: 'clean',
+    exit_code: 0,
+    verdict_origin: 'live',
+    simulated: false,
+    violations: [],
+    uncovered: [],
+    base_sha: snapshotLike.base_sha,
+    tree_digest: snapshotLike.tree_digest,
+    git_tree_oid: snapshotLike.git_tree_oid ?? '',
+    rule_sha256: snapshotLike.tool_binding?.rule_sha256 ?? RULE_SHA,
+    analyzer_versions: snapshotLike.tool_binding?.analyzer_versions ?? { js: '1.0.0' },
+    ...overrides,
+  };
+}
+
 function makeReplayedWriteTracking(snapshotLike, overrides = {}) {
   const rp = {
     base_sha: snapshotLike.base_sha,
     tree_digest: snapshotLike.tree_digest,
     git_tree_oid: snapshotLike.git_tree_oid ?? '',
+    verdict_origin: 'live',
+    evidence_kind: 'measured',
     versions: [
       { version: 'v1', sha256: sha256Hex('v1-content') },
       { version: 'v2', sha256: sha256Hex('v2-content') },
@@ -181,13 +200,22 @@ function makeBaseInput(overrides = {}) {
 
 function makeBaseSnapshot(overrides = {}) {
   const input = makeBaseInput(overrides);
-  if (Object.prototype.hasOwnProperty.call(overrides, 'write_tracking')) {
-    return createSnapshot(input);
-  }
-  const preliminary = createSnapshot({ ...input, write_tracking: undefined });
+  const preliminary = createSnapshot({ ...input, write_tracking: undefined, gate_result: null });
+  const consumerProofs = Object.prototype.hasOwnProperty.call(overrides, 'consumer_proofs')
+    ? overrides.consumer_proofs
+    : [makeProof({ tree_digest: preliminary.tree_digest, git_tree_oid: preliminary.git_tree_oid ?? '' })];
+  const withProofs = createSnapshot({ ...input, consumer_proofs: consumerProofs, write_tracking: undefined, gate_result: null });
+  const writeTracking = Object.prototype.hasOwnProperty.call(overrides, 'write_tracking')
+    ? overrides.write_tracking
+    : makeCompleteWriteTracking(withProofs);
+  const gateResult = Object.prototype.hasOwnProperty.call(overrides, 'gate_result')
+    ? overrides.gate_result
+    : makeGateResult(withProofs);
   return createSnapshot({
     ...input,
-    write_tracking: makeCompleteWriteTracking(preliminary),
+    consumer_proofs: consumerProofs,
+    write_tracking: writeTracking,
+    gate_result: gateResult,
   });
 }
 
@@ -263,6 +291,7 @@ function makeBlindBundle(snapshot) {
     new_code_entries: snapshot.new_code_entries,
     parameters: snapshot.parameters,
     resources: snapshot.resources,
+    withheld_from_blind: snapshot.withheld_from_blind ?? [],
   };
 }
 
@@ -272,6 +301,7 @@ function makeValidState(snapshot, overrides = {}) {
   return {
     snapshot,
     current_snapshot: snapshot,
+    gate_result: snapshot.gate_result ?? makeGateResult(snapshot),
     author: AUTHOR,
     agent_a_verdict: makeVerdict(snapshot, { cycle }),
     agent_b_blind_bundle: makeBlindBundle(snapshot),
@@ -441,29 +471,38 @@ for (const [label, snapPatch, code] of [
 }
 
 for (const [label, proofPatch, code] of [
-  ['simulated flag', { simulated: true }, 'simulated_consumer_proof'],
-  ['simulation origin', { verdict_origin: 'simulation' }, 'non_live_consumer_proof'],
-  ['trial origin', { verdict_origin: 'trial' }, 'non_live_consumer_proof'],
-  ['missing origin', { verdict_origin: '' }, 'consumer_proof_missing_origin'],
-  ['not measured', { evidence_kind: 'reasoned' }, 'consumer_proof_not_measured'],
-  ['missing revision binding', { base_sha: undefined }, 'consumer_proof_missing_revision_binding'],
-  ['minimal proof', { classification: undefined }, 'unclassified_text_fragment'],
-  ['insensitive operational resource', { without_text_result: { status: 'ok', output: 'delivery_failed' } }, 'insensitive_consumer_proof'],
-  ['pure explanation changes output', { classification: 'pure_explanation', with_text_result: { status: 'ok', out: 'a' }, without_text_result: { status: 'ok', out: 'b' } }, 'pure_explanation_changes_output'],
-  ['missing consumer name', { consumer: '' }, 'missing_consumer_name'],
-  ['wrong base_sha', { base_sha: FOREIGN_REV }, 'consumer_proof_revision_mismatch'],
+  ['simulated flag', { simulated: true, tree_digest: baseSnap.tree_digest }, 'simulated_consumer_proof'],
+  ['simulated string flag', { simulated: 'true', tree_digest: baseSnap.tree_digest }, 'simulated_consumer_proof'],
+  ['simulation origin', { verdict_origin: 'simulation', tree_digest: baseSnap.tree_digest }, 'non_live_consumer_proof'],
+  ['trial origin', { verdict_origin: 'trial', tree_digest: baseSnap.tree_digest }, 'non_live_consumer_proof'],
+  ['missing origin', { verdict_origin: '', tree_digest: baseSnap.tree_digest }, 'consumer_proof_missing_origin'],
+  ['not measured', { evidence_kind: 'reasoned', tree_digest: baseSnap.tree_digest }, 'consumer_proof_not_measured'],
+  ['base_sha only binding', { base_sha: BASE_SHA, tree_digest: undefined, git_tree_oid: undefined, snapshot_digest: undefined }, 'consumer_proof_missing_candidate_binding'],
+  ['revision base_sha only', { base_sha: BASE_SHA, revision: BASE_SHA, tree_digest: undefined, git_tree_oid: undefined, snapshot_digest: undefined }, 'consumer_proof_missing_candidate_binding'],
+  ['missing candidate binding', { base_sha: undefined, tree_digest: undefined, git_tree_oid: undefined, snapshot_digest: undefined }, 'consumer_proof_missing_candidate_binding'],
+  ['minimal proof', { classification: undefined, tree_digest: baseSnap.tree_digest }, 'unclassified_text_fragment'],
+  ['insensitive operational resource', { tree_digest: baseSnap.tree_digest, without_text_result: { status: 'ok', output: 'delivery_failed' } }, 'insensitive_consumer_proof'],
+  ['pure explanation changes output', { tree_digest: baseSnap.tree_digest, classification: 'pure_explanation', with_text_result: { status: 'ok', out: 'a' }, without_text_result: { status: 'ok', out: 'b' } }, 'pure_explanation_changes_output'],
+  ['missing consumer name', { tree_digest: baseSnap.tree_digest, consumer: '' }, 'missing_consumer_name'],
+  ['wrong base_sha', { tree_digest: baseSnap.tree_digest, base_sha: FOREIGN_REV }, 'consumer_proof_revision_mismatch'],
   ['wrong tree_digest', { tree_digest: sha256Hex('other-tree') }, 'consumer_proof_revision_mismatch'],
-  ['loader only dependency', { without_text_result: { status: 'error', kind: 'loader_error' }, without_loader_result: { status: 'ok' } }, 'loader_only_dependency'],
+  ['loader only dependency', { tree_digest: baseSnap.tree_digest, without_text_result: { status: 'error', kind: 'loader_error' }, without_loader_result: { status: 'ok' } }, 'loader_only_dependency'],
 ]) {
-  const snap = makeBaseSnapshot({ consumer_proofs: [makeProof(proofPatch)] });
+  const pre = makeBaseSnapshot({ consumer_proofs: [makeProof(proofPatch)] });
+  const proofResolved = proofPatch.tree_digest === baseSnap.tree_digest
+    ? makeProof({ ...proofPatch, tree_digest: pre.tree_digest })
+    : makeProof(proofPatch);
+  const snap = makeBaseSnapshot({ consumer_proofs: [proofResolved] });
   const res = evaluateReviewState(makeValidState(snap));
   assert.equal(res.approved, false, label);
   assert.ok(res.errors.some((e) => e.code === code), `${label}: expected ${code}, got ${JSON.stringify(res.errors)}`);
 }
 
+const pureExplainPre = makeBaseSnapshot({ consumer_proofs: [makeProof({ classification: 'pure_explanation', tree_digest: baseSnap.tree_digest, with_text_result: { status: 'ok', out: 'same' }, without_text_result: { status: 'ok', out: 'same' } })] });
 const pureExplainOk = makeBaseSnapshot({
   consumer_proofs: [makeProof({
     classification: 'pure_explanation',
+    tree_digest: pureExplainPre.tree_digest,
     with_text_result: { status: 'ok', out: 'same' },
     without_text_result: { status: 'ok', out: 'same' },
   })],
@@ -508,6 +547,125 @@ assert.ok(zeroReplayEval.errors.some((e) => e.code === 'missing_replay_proof_art
 const replayOkSnap = makeBaseSnapshot({ write_tracking: makeReplayedWriteTracking(baseSnap) });
 assert.equal(evaluateReviewState(makeValidState(replayOkSnap)).status, 'approved');
 
+const simReplayRp = {
+  base_sha: BASE_SHA,
+  tree_digest: baseSnap.tree_digest,
+  git_tree_oid: '',
+  simulated: true,
+  verdict_origin: 'trial',
+  versions: [
+    { version: 'v1', sha256: sha256Hex('v1') },
+    { version: 'v2', sha256: sha256Hex('v2') },
+  ],
+};
+const simReplaySnap = makeBaseSnapshot({
+  write_tracking: {
+    status: 'replayed_proven',
+    sequence_count: 2,
+    missing_versions: [],
+    base_sha: BASE_SHA,
+    tree_digest: baseSnap.tree_digest,
+    replay_proof: simReplayRp,
+    replay_proof_digest: sha256Hex(canonicalJson(simReplayRp)),
+  },
+});
+const simReplayEval = evaluateReviewState(makeValidState(simReplaySnap));
+assert.ok(simReplayEval.errors.some((e) => e.code === 'simulated_replay_proof'));
+assert.ok(simReplayEval.errors.some((e) => e.code === 'non_live_replay_proof'));
+
+const dupReplayRp = {
+  base_sha: BASE_SHA,
+  tree_digest: baseSnap.tree_digest,
+  git_tree_oid: '',
+  verdict_origin: 'live',
+  versions: [
+    { version: 'v1', sha256: sha256Hex('v1') },
+    { version: 'v1', sha256: sha256Hex('v1') },
+  ],
+};
+const dupReplaySnap = makeBaseSnapshot({
+  write_tracking: {
+    status: 'replayed_proven',
+    sequence_count: 2,
+    missing_versions: [],
+    base_sha: BASE_SHA,
+    tree_digest: baseSnap.tree_digest,
+    replay_proof: dupReplayRp,
+    replay_proof_digest: sha256Hex(canonicalJson(dupReplayRp)),
+  },
+});
+assert.ok(evaluateReviewState(makeValidState(dupReplaySnap)).errors.some((e) => e.code === 'duplicate_replay_proof_versions'));
+
+const wrongCountReplay = makeReplayedWriteTracking(baseSnap, { sequence_count: 99 });
+assert.ok(evaluateReviewState(makeValidState(makeBaseSnapshot({ write_tracking: wrongCountReplay }))).errors.some((e) => e.code === 'replay_proof_count_mismatch'));
+
+const tamperedReplayDigest = makeReplayedWriteTracking(baseSnap, { replay_proof_digest: sha256Hex('forged-replay') });
+assert.ok(evaluateReviewState(makeValidState(makeBaseSnapshot({ write_tracking: tamperedReplayDigest }))).errors.some((e) => e.code === 'replay_proof_digest_mismatch'));
+
+const lateSealEval = evaluateReviewState(makeValidState(baseSnap, {
+  agent_b_blind_seal: makeSeal(baseSnap, { sealed_at: '2026-12-22T10:10:00.000Z' }),
+  rationale_exposed_at: '2026-12-22T10:05:00.000Z',
+}));
+assert.equal(lateSealEval.approved, false);
+assert.ok(lateSealEval.errors.some((e) => e.code === 'seal_after_exposure'));
+
+const dupSp1 = makeSeal(baseSnap, { role: 'specialist-1', phase: 'initial_analysis', identity_id: 'sp-dup', session_id: 's-sp-dup1', content: { decision_points: ['a'] } });
+const dupSp2 = makeSeal(baseSnap, { role: 'specialist-2', phase: 'initial_analysis', identity_id: 'sp-dup', session_id: 's-sp-dup2', content: { entry_id: 'DEC-1', status: 'consistent' } });
+assert.ok(buildAgentInputBundle(baseSnap, { target: 'agent-b-reconcile', seal: validSeal, sealed_specialists: [dupSp1, dupSp2] }).errors.some((e) => e.code === 'duplicate_specialist_identity'));
+assert.ok(evaluateReviewState(makeValidState(baseSnap, { specialists: [dupSp1, dupSp2] })).errors.some((e) => e.code === 'duplicate_specialist_identity'));
+
+const simVerdictEval = evaluateReviewState(makeValidState(baseSnap, {
+  agent_a_verdict: makeVerdict(baseSnap, { verdict_origin: 'live', simulated: true }),
+}));
+assert.ok(simVerdictEval.errors.some((e) => e.code === 'simulated_verdict_forbidden'));
+
+const simStrVerdictEval = evaluateReviewState(makeValidState(baseSnap, {
+  agent_a_verdict: makeVerdict(baseSnap, { verdict_origin: 'live', simulated: 'true' }),
+}));
+assert.ok(simStrVerdictEval.errors.some((e) => e.code === 'simulated_verdict_forbidden'));
+
+const simStrSealEval = evaluateReviewState(makeValidState(baseSnap, {
+  agent_b_blind_seal: { ...makeSeal(baseSnap), simulated: 'true' },
+}));
+assert.ok(simStrSealEval.errors.some((e) => e.code === 'agent_b_seal_simulated_seal_forbidden'));
+
+const simStrGate = makeGateResult(baseSnap, { simulated: 'true' });
+assert.ok(evaluateReviewState(makeValidState(makeBaseSnapshot({ gate_result: simStrGate }))).errors.some((e) => e.code === 'simulated_gate_result'));
+
+const bareParamProofSnap = makeBaseSnapshot({
+  consumer_proofs: [{ id: 'p-bare', classification: 'parameter', base_sha: BASE_SHA, tree_digest: baseSnap.tree_digest, verdict_origin: 'live', evidence_kind: 'measured' }],
+});
+assert.ok(evaluateReviewState(makeValidState(bareParamProofSnap)).errors.some((e) => e.code === 'missing_proof_fragment'));
+
+const paramNoMeasureSnap = makeBaseSnapshot({
+  consumer_proofs: [{ id: 'p-nom', classification: 'parameter', fragment: 'max', consumer: 'retry', base_sha: BASE_SHA, tree_digest: baseSnap.tree_digest, verdict_origin: 'live', evidence_kind: 'measured' }],
+});
+assert.ok(evaluateReviewState(makeValidState(paramNoMeasureSnap)).errors.some((e) => e.code === 'missing_measurement_evidence'));
+
+const noDecisionsSnap = makeBaseSnapshot({ decisions: [] });
+assert.ok(evaluateReviewState(makeValidState(noDecisionsSnap)).errors.some((e) => e.code === 'missing_decisions'));
+
+const noGateEval = evaluateReviewState(makeValidState(makeBaseSnapshot({ gate_result: null }), { gate_result: null }));
+assert.ok(noGateEval.errors.some((e) => e.code === 'missing_gate_result'));
+
+const failGate = makeGateResult(baseSnap, { status: 'fail', exit_code: 1, violations: [{ file: 'src/notify.mjs', rule: 'comment' }] });
+const failGateEval = evaluateReviewState(makeValidState(makeBaseSnapshot({ gate_result: failGate })));
+assert.ok(failGateEval.errors.some((e) => e.code === 'gate_not_clean'));
+assert.ok(failGateEval.errors.some((e) => e.code === 'gate_violations_present'));
+
+const badTreeGate = makeGateResult(baseSnap, { tree_digest: sha256Hex('other-tree') });
+assert.ok(evaluateReviewState(makeValidState(makeBaseSnapshot({ gate_result: badTreeGate }))).errors.some((e) => e.code === 'gate_tree_mismatch'));
+
+const simGate = makeGateResult(baseSnap, { simulated: true, verdict_origin: 'trial' });
+const simGateEval = evaluateReviewState(makeValidState(makeBaseSnapshot({ gate_result: simGate })));
+assert.ok(simGateEval.errors.some((e) => e.code === 'simulated_gate_result'));
+assert.ok(simGateEval.errors.some((e) => e.code === 'non_live_gate_result'));
+
+const authorMismatchEval = evaluateReviewState(makeValidState(baseSnap, {
+  author: { identity_id: 'reviewer-a', session_id: 'session-a' },
+}));
+assert.ok(authorMismatchEval.errors.some((e) => e.code === 'author_snapshot_mismatch'));
+
 const missingWtSnap = makeBaseSnapshot({ write_tracking: undefined });
 assert.equal(missingWtSnap.write_tracking.status, 'unknown');
 assert.ok(evaluateReviewState(makeValidState(missingWtSnap)).errors.some((e) => e.code === 'write_sequence_unknown'));
@@ -523,6 +681,29 @@ const incompleteCodeCoverageSnap = makeBaseSnapshot({
   ],
 });
 assert.ok(evaluateReviewState(makeValidState(incompleteCodeCoverageSnap)).errors.some((e) => e.code === 'missing_new_code_entry_coverage'));
+
+const missingOldCoverageSnap = makeBaseSnapshot({
+  effective_changes: [
+    { status: 'M', path: 'src/notify.mjs', mode_before: '100644', mode_after: '100644', oid_before: 'a', oid_after: 'b' },
+  ],
+  old_code_entries: [],
+});
+assert.ok(evaluateReviewState(makeValidState(missingOldCoverageSnap)).errors.some((e) => e.code === 'missing_old_code_entry_coverage'));
+
+const withheldCodeSnap = makeBaseSnapshot({
+  withheld_from_blind: [{ path: 'src/notify.mjs', sha256: sha256Hex('c'), reason: 'decision_log' }],
+});
+assert.ok(evaluateReviewState(makeValidState(withheldCodeSnap)).errors.some((e) => e.code === 'code_file_cannot_be_withheld'));
+
+const withheldContentSnap = makeBaseSnapshot({
+  withheld_from_blind: [{ path: 'docs-decision.json', sha256: sha256Hex('c'), reason: 'decision_log', content: '{"why":"leak"}' }],
+});
+assert.ok(evaluateReviewState(makeValidState(withheldContentSnap)).errors.some((e) => e.code === 'withheld_entry_must_not_embed_content'));
+
+const withheldOverlapSnap = makeBaseSnapshot({
+  withheld_from_blind: [{ path: 'src/retry-config.json', sha256: sha256Hex('c'), reason: 'decision_log' }],
+});
+assert.ok(evaluateReviewState(makeValidState(withheldOverlapSnap)).errors.some((e) => e.code === 'withheld_path_also_exposed'));
 
 const approvingSpecialists = happySpecialists.map((sp) => makeSeal(baseSnap, {
   role: sp.role,
@@ -634,6 +815,19 @@ try {
       tree_digest: rawCliSnap.tree_digest,
       git_tree_oid: rawCliSnap.git_tree_oid,
     },
+    gate_result: {
+      status: 'clean',
+      exit_code: 0,
+      verdict_origin: 'live',
+      simulated: false,
+      violations: [],
+      uncovered: [],
+      base_sha: initialHead,
+      tree_digest: rawCliSnap.tree_digest,
+      git_tree_oid: rawCliSnap.git_tree_oid,
+      rule_sha256: baseSnap.tool_binding.rule_sha256,
+      analyzer_versions: baseSnap.tool_binding.analyzer_versions,
+    },
     problem_statement: 'Update app value and clean helper.',
     old_code_entries: [
       { path: 'src/app.mjs', content: 'export const value = 1;\n' },
@@ -700,6 +894,89 @@ try {
   const verifyWrongRule = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--expected-rule-sha256', sha256Hex('other')], { encoding: 'utf8' });
   assert.equal(verifyWrongRule.status, 1);
   assert.ok(JSON.parse(verifyWrongRule.stdout).errors.some((e) => e.code === 'unexpected_rule_sha256'));
+
+  const swappedAuthorMetaPath = resolve(fixtureRoot, 'meta-swapped-author.json');
+  writeFileSync(swappedAuthorMetaPath, JSON.stringify({
+    ...metaBase,
+    author: { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' },
+  }));
+  const verifySwappedAuthor = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', swappedAuthorMetaPath], { encoding: 'utf8' });
+  assert.equal(verifySwappedAuthor.status, 1);
+  const swappedJson = JSON.parse(verifySwappedAuthor.stdout);
+  assert.ok(swappedJson.errors.some((e) => e.code === 'author_live_mismatch'));
+  assert.equal(swappedJson.status, 'stale_snapshot');
+
+  const failingGatePath = resolve(fixtureRoot, 'gate-fail.json');
+  writeFileSync(failingGatePath, JSON.stringify({
+    ...metaBase.gate_result,
+    status: 'fail',
+    exit_code: 1,
+    violations: [{ file: 'src/app.mjs', rule: 'comment' }],
+  }));
+  const verifyFailGate = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--gate-result', failingGatePath], { encoding: 'utf8' });
+  assert.equal(verifyFailGate.status, 1);
+  assert.ok(JSON.parse(verifyFailGate.stdout).errors.some((e) => e.code === 'gate_not_clean'));
+
+  const badNewEntrySnap = snapshotFromWorktree({ ...metaBase, new_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 999;\n' }], repoPath: repoDir, baseRef: initialHead });
+  assert.ok(evaluateReviewState(makeValidState(badNewEntrySnap)).errors.some((e) => e.code === 'new_code_entry_tree_mismatch'));
+
+  const badOldEntrySnap = snapshotFromWorktree({ ...metaBase, old_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 888;\n' }], repoPath: repoDir, baseRef: initialHead });
+  assert.ok(evaluateReviewState(makeValidState(badOldEntrySnap)).errors.some((e) => e.code === 'old_code_entry_base_mismatch'));
+
+  writeFileSync(resolve(repoDir, 'src/params.json'), '{"max":3}\n');
+  const badParamSnap = snapshotFromWorktree({ ...metaBase, parameters: [{ path: 'src/params.json', content: '{"max":99}\n' }], repoPath: repoDir, baseRef: initialHead });
+  assert.ok(badParamSnap.code_entry_mismatches.some((m) => m.kind === 'new_code_entry_mismatch' && m.path === 'src/params.json'));
+  unlinkSync(resolve(repoDir, 'src/params.json'));
+
+  const decisionContent = '{"why":"stakeholder choice"}\n';
+  writeFileSync(resolve(repoDir, 'docs-decision.json'), decisionContent);
+  const decisionSha = sha256Hex(decisionContent);
+  const rawWithDecision = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
+  const withoutWithheld = snapshotFromWorktree({
+    ...metaBase,
+    repoPath: repoDir,
+    baseRef: initialHead,
+    write_tracking: { ...metaBase.write_tracking, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid },
+    gate_result: { ...metaBase.gate_result, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid },
+    consumer_proofs: [makeProof({ base_sha: initialHead, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid })],
+  });
+  assert.ok(evaluateReviewState(makeValidState(withoutWithheld)).errors.some((e) => e.code === 'missing_new_code_entry_coverage' && e.field === 'docs-decision.json'));
+  const withWithheld = snapshotFromWorktree({
+    ...metaBase,
+    repoPath: repoDir,
+    baseRef: initialHead,
+    withheld_from_blind: [{ path: 'docs-decision.json', sha256: decisionSha, reason: 'decision_log' }],
+    write_tracking: { ...metaBase.write_tracking, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid },
+    gate_result: { ...metaBase.gate_result, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid },
+    consumer_proofs: [makeProof({ base_sha: initialHead, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid })],
+  });
+  const withheldEval = evaluateReviewState(makeValidState(withWithheld, { author: cliAuthor }));
+  assert.equal(withheldEval.status, 'approved', JSON.stringify(withheldEval.errors));
+  assert.ok(!JSON.stringify(makeBlindBundle(withWithheld)).includes('stakeholder choice'));
+  const wrongWithheldSha = snapshotFromWorktree({
+    ...metaBase,
+    repoPath: repoDir,
+    baseRef: initialHead,
+    withheld_from_blind: [{ path: 'docs-decision.json', sha256: sha256Hex('wrong'), reason: 'decision_log' }],
+  });
+  assert.ok(wrongWithheldSha.code_entry_mismatches.some((m) => m.kind === 'withheld_file_mismatch' && m.path === 'docs-decision.json'));
+  unlinkSync(resolve(repoDir, 'docs-decision.json'));
+
+  const largeRepo = mkdtempSync(resolve(tmpdir(), 'shipguard-large-'));
+  try {
+    execFileSync('git', ['init', largeRepo]);
+    execFileSync('git', ['-C', largeRepo, 'config', 'user.email', 'fixture@example.invalid']);
+    execFileSync('git', ['-C', largeRepo, 'config', 'user.name', 'Fixture Author']);
+    const largeContent = 'x'.repeat(1200000);
+    writeFileSync(resolve(largeRepo, 'big.txt'), largeContent);
+    execFileSync('git', ['-C', largeRepo, 'add', '.']);
+    execFileSync('git', ['-C', largeRepo, 'commit', '-m', 'big']);
+    const bigBase = execFileSync('git', ['-C', largeRepo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const bigSnap = snapshotFromWorktree({ repoPath: largeRepo, baseRef: bigBase, old_code_entries: [{ path: 'big.txt', content: largeContent }] });
+    assert.equal(bigSnap.code_entry_mismatches.length, 0);
+  } finally {
+    rmSync(largeRepo, { recursive: true, force: true });
+  }
 
   const legitCodeMeta = { ...metaBase, new_code_entries: [...metaBase.new_code_entries.slice(0, 3), { path: 'src/mode.sh', content: 'echo ok\n' }] };
   writeFileSync(resolve(repoDir, 'src/api.mjs'), 'export const u = "https://api.github.com/repos/o/r/issues/1";\n');
