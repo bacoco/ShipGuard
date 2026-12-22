@@ -92,6 +92,20 @@ try {
   assert.equal(gate(['--analyzers', crashing, ok]).exit, 2);
   const greenLie = fake('green-lie', 'process.stdout.write(JSON.stringify({ schema: "pdd-analyzers/1", analyzer: { name: "pdd-analyzers", version: "9.9.9" }, files: [] }));\n');
   assert.equal(gate(['--analyzers', greenLie, bad]).exit, 2, 'a report that omits a requested file is never green');
+  const shaOf = text => createHash('sha256').update(text).digest('hex');
+  const canned = (name, row, code) => fake(name, `process.stdout.write(JSON.stringify({ schema: "pdd-analyzers/1", analyzer: { name: "pdd-analyzers", version: "9.9.9" }, files: [{ path: process.argv[2], findings: [], inventory: [], ...${JSON.stringify(row)} }] }));\nprocess.exitCode = ${code};\n`);
+  const lies = {
+    unsigned: [{ status: 'clean' }, 0],
+    'clean-with-finding': [{ status: 'clean', sha256: shaOf('x = 1  # c\n'), findings: [{ rule: 'comment', line: 1, column: 8, length: 3 }] }, 0],
+    'violations-without-finding': [{ status: 'violations', sha256: shaOf('x = 1  # c\n') }, 1],
+    'exit-contradicts-report': [{ status: 'clean', sha256: shaOf('x = 1  # c\n') }, 2],
+  };
+  for (const [name, [row, code]] of Object.entries(lies)) {
+    const lie = gate(['--analyzers', canned(name, row, code), bad]);
+    assert.equal(lie.exit, 2, name);
+    assert.equal(lie.analyzers.status, 'failed', name);
+  }
+  assert.equal(gate(['--analyzers', canned('honest', { status: 'clean', sha256: shaOf('x = 1  # c\n') }, 0), bad]).exit, 0, 'a consistent report is accepted');
 
   const moving = fake('moving', [
     'import { readFileSync, appendFileSync } from "node:fs";',

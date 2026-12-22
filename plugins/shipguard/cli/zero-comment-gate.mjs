@@ -8,6 +8,7 @@ export const ANALYZER_SCHEMA = 'pdd-analyzers/1';
 const HEX = /^[0-9a-f]{64}$/;
 const codes = { clean: 0, violations: 1, uncovered: 3, indeterminate: 3, invalid: 3, missing: 3, unavailable: 2, failed: 2 };
 const rank = { 0: 0, 1: 1, 3: 2, 2: 3 };
+const read = new Set(['clean', 'violations', 'indeterminate', 'invalid']);
 const worst = list => list.reduce((a, b) => (rank[b] > rank[a] ? b : a), 0);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -75,8 +76,11 @@ export function runAnalyzers(directory, files) {
   }
   const valid = report.schema === ANALYZER_SCHEMA && report.analyzer?.version === manifest.version && Array.isArray(report.files) &&
     report.files.length === files.length && report.files.every((file, index) => file && file.path === files[index] &&
-      file.status in codes && Array.isArray(file.findings) && Array.isArray(file.inventory));
+      file.status in codes && Array.isArray(file.findings) && Array.isArray(file.inventory) &&
+      (!read.has(file.status) || HEX.test(file.sha256 ?? '')) &&
+      (file.status !== 'clean' || !file.findings.length) && (file.status !== 'violations' || file.findings.length));
   if (!valid) return { ...identity, status: 'failed', reason: `the analyzer report does not follow ${ANALYZER_SCHEMA}`, exit: 2 };
+  if (run.status !== worst(report.files.map(file => codes[file.status]))) return { ...identity, status: 'failed', reason: `the analyzer exited with ${run.status ?? run.signal}, which contradicts its report`, exit: 2 };
   return { ...identity, status: 'ran', files: report.files, exit: 0 };
 }
 
