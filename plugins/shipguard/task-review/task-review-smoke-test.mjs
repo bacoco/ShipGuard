@@ -173,7 +173,7 @@ function makeVerdict(snapshot, overrides = {}) {
     session_id: 'session-a',
     model_family: 'family-alpha',
     verdict_origin: 'live',
-    cycle: 1,
+    cycle: 0,
     snapshot_digest: snapshot.snapshot_digest,
     tree_digest: snapshot.tree_digest,
     decisions_digest: snapshot.assiette.decisions_digest,
@@ -216,7 +216,7 @@ function makeValidState(snapshot, overrides = {}) {
       rationale: 'Independent blind analysis reconciled with recorded decisions.',
     }),
     rationale_exposed_at: '2026-12-22T10:05:00.000Z',
-    cycle: 1,
+    cycle: 0,
     sentinels: [SENTINEL],
     ...overrides,
   };
@@ -437,15 +437,95 @@ assert.equal(lostEval.approved, false);
 assert.equal(lostEval.retroactive_certification_forbidden, true);
 assert.ok(lostEval.errors.some((e) => e.code === 'write_sequence_lost_unproven'));
 
+const missingWtSnap = makeBaseSnapshot({ write_tracking: undefined });
+assert.equal(missingWtSnap.write_tracking.status, 'unknown');
+const missingWtEval = evaluateReviewState(makeValidState(missingWtSnap));
+assert.equal(missingWtEval.approved, false);
+assert.equal(missingWtEval.retroactive_certification_forbidden, true);
+assert.ok(missingWtEval.errors.some((e) => e.code === 'write_sequence_unknown'));
+
 const replayMissingSnap = makeBaseSnapshot({ write_tracking: { status: 'replayed_proven', sequence_count: 2, replay_proof_digest: '' } });
 const replayMissingEval = evaluateReviewState(makeValidState(replayMissingSnap));
 assert.equal(replayMissingEval.approved, false);
 assert.ok(replayMissingEval.errors.some((e) => e.code === 'missing_replay_proof'));
 
+const replayWrongBaseSnap = makeBaseSnapshot({
+  write_tracking: {
+    status: 'replayed_proven',
+    sequence_count: 2,
+    replay_proof_digest: sha256Hex('v1->v2'),
+    base_sha: '2222222222222222222222222222222222222222',
+  },
+});
+const replayWrongBaseEval = evaluateReviewState(makeValidState(replayWrongBaseSnap));
+assert.equal(replayWrongBaseEval.approved, false);
+assert.equal(replayWrongBaseEval.retroactive_certification_forbidden, true);
+assert.ok(replayWrongBaseEval.errors.some((e) => e.code === 'replay_proof_revision_mismatch'));
+
+const replayWrongRevSnap = makeBaseSnapshot({
+  write_tracking: {
+    status: 'replayed_proven',
+    sequence_count: 2,
+    replay_proof_digest: sha256Hex('v1->v2'),
+    revision: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+  },
+});
+const replayWrongRevEval = evaluateReviewState(makeValidState(replayWrongRevSnap));
+assert.equal(replayWrongRevEval.approved, false);
+assert.ok(replayWrongRevEval.errors.some((e) => e.code === 'replay_proof_revision_mismatch'));
+
 const replayOkSnap = makeBaseSnapshot({ write_tracking: { status: 'replayed_proven', sequence_count: 2, replay_proof_digest: sha256Hex('v1->v2') } });
 const replayOkEval = evaluateReviewState(makeValidState(replayOkSnap));
 assert.equal(replayOkEval.status, 'approved');
 assert.equal(replayOkEval.approved, true);
+
+for (const [label, patch, digestField, tamper] of [
+  ['problem_statement', { problem_statement: 'Changed requirement text.' }, 'problem_statement_digest', (s) => ({ ...s, problem_statement: 'Tampered.' })],
+  ['old_code_entries', { old_code_entries: [{ path: 'src/notify.mjs', content: 'old mutated' }] }, 'old_code_entries_digest', (s) => ({ ...s, old_code_entries: [{ path: 'src/notify.mjs', content: 'tampered' }] })],
+  ['new_code_entries', { new_code_entries: [{ path: 'src/notify.mjs', content: 'new mutated' }] }, 'new_code_entries_digest', (s) => ({ ...s, new_code_entries: [{ path: 'src/notify.mjs', content: 'tampered' }] })],
+  ['parameters', { parameters: [{ path: 'src/retry-config.json', content: '{"max":9}' }] }, 'parameters_digest', (s) => ({ ...s, parameters: [{ path: 'src/retry-config.json', content: '{"max":99}' }] })],
+  ['resources', { resources: [{ path: 'src/messages.json', content: '{"retry_exhausted":"other"}' }] }, 'resources_digest', (s) => ({ ...s, resources: [{ path: 'src/messages.json', content: '{"retry_exhausted":"tampered"}' }] })],
+]) {
+  assert.equal(verifySnapshotDigest(tamper(baseSnap)).ok, false, `${label}: tampered digest must fail`);
+  const mutatedSnap = makeBaseSnapshot(patch);
+  const diff = compareAssiette(baseSnap, mutatedSnap);
+  assert.equal(diff.invalidates_verdicts, true, `${label}: mutation must invalidate verdicts`);
+  assert.ok(diff.changed_fields.includes(digestField), `${label}: expected ${digestField}`);
+  const mutEval = evaluateReviewState(makeValidState(baseSnap, { current_snapshot: mutatedSnap }));
+  assert.equal(mutEval.status, 'stale_snapshot', `${label}: stale_snapshot expected`);
+  assert.equal(mutEval.approved, false, `${label}: must not approve stale snapshot`);
+}
+
+for (const [label, proofPatch] of [
+  ['wrong base_sha', { base_sha: '3333333333333333333333333333333333333333' }],
+  ['wrong tree_digest', { tree_digest: sha256Hex('other-tree') }],
+  ['wrong snapshot_digest', { snapshot_digest: sha256Hex('other-snapshot') }],
+  ['wrong revision', { revision: '4444444444444444444444444444444444444444' }],
+]) {
+  const badProofSnap = makeBaseSnapshot({
+    consumer_proofs: [
+      {
+        ...baseSnap.consumer_proofs[0],
+        ...proofPatch,
+      },
+    ],
+  });
+  const badProofEval = evaluateReviewState(makeValidState(badProofSnap));
+  assert.equal(badProofEval.approved, false, label);
+  assert.ok(badProofEval.errors.some((e) => e.code === 'consumer_proof_revision_mismatch'), label);
+}
+
+const badVerdictRev = evaluateReviewState(makeValidState(baseSnap, {
+  agent_a_verdict: makeVerdict(baseSnap, { revision: '5555555555555555555555555555555555555555' }),
+}));
+assert.equal(badVerdictRev.approved, false);
+assert.ok(badVerdictRev.errors.some((e) => e.code === 'verdict_revision_mismatch'));
+
+const badVerdictBase = evaluateReviewState(makeValidState(baseSnap, {
+  agent_a_verdict: makeVerdict(baseSnap, { base_sha: '6666666666666666666666666666666666666666' }),
+}));
+assert.equal(badVerdictBase.approved, false);
+assert.ok(badVerdictBase.errors.some((e) => e.code === 'verdict_base_sha_mismatch'));
 
 const afterVerdictCommentSnap = makeBaseSnapshot({
   issue_pr_context: {
@@ -483,22 +563,34 @@ const afterDecisionEditSnap = makeBaseSnapshot({
 });
 assert.equal(compareAssiette(baseSnap, afterDecisionEditSnap).invalidates_verdicts, true);
 
+const cycle0Reject = evaluateReviewState(makeValidState(baseSnap, {
+  cycle: 0,
+  agent_a_verdict: makeVerdict(baseSnap, { cycle: 0, decision: 'reject' }),
+  agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-b', cycle: 0 }),
+}));
+assert.equal(cycle0Reject.status, 'rework_required');
+assert.equal(cycle0Reject.approved, false);
+
+const cycle1Reject = evaluateReviewState(makeValidState(baseSnap, {
+  cycle: 1,
+  agent_a_verdict: makeVerdict(baseSnap, { cycle: 1, decision: 'changes_requested' }),
+  agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-b', cycle: 1 }),
+}));
+assert.equal(cycle1Reject.status, 'rework_required');
+assert.equal(cycle1Reject.approved, false);
+
 const cycle2Reject = evaluateReviewState(makeValidState(baseSnap, {
   cycle: 2,
-  agent_a_verdict: makeVerdict(baseSnap, { cycle: 2, decision: 'changes_requested' }),
+  agent_a_verdict: makeVerdict(baseSnap, { cycle: 2, decision: 'reject' }),
   agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-b', cycle: 2 }),
 }));
-assert.equal(cycle2Reject.status, 'rework_required');
+assert.equal(cycle2Reject.status, 'arbitration_required');
 assert.equal(cycle2Reject.approved, false);
+assert.equal(cycle2Reject.blocked, true);
 
-const cycle3Reject = evaluateReviewState(makeValidState(baseSnap, {
-  cycle: 3,
-  agent_a_verdict: makeVerdict(baseSnap, { cycle: 3, decision: 'reject' }),
-  agent_b_verdict: makeVerdict(baseSnap, { role: 'agent-b', identity_id: 'reviewer-b', session_id: 'session-b', cycle: 3 }),
-}));
-assert.equal(cycle3Reject.status, 'arbitration_required');
-assert.equal(cycle3Reject.approved, false);
-assert.equal(cycle3Reject.blocked, true);
+const negativeCycle = evaluateReviewState(makeValidState(baseSnap, { cycle: -1 }));
+assert.equal(negativeCycle.approved, false);
+assert.ok(negativeCycle.errors.some((e) => e.code === 'invalid_cycle'));
 
 const fixtureRoot = mkdtempSync(resolve(tmpdir(), 'shipguard-task-review-'));
 try {
@@ -524,6 +616,7 @@ try {
   const metaPath = resolve(fixtureRoot, 'meta.json');
   writeFileSync(metaPath, JSON.stringify({
     tool_binding: baseSnap.tool_binding,
+    write_tracking: { status: 'complete', sequence_count: 5, missing_versions: [] },
     problem_statement: 'Update app value and clean helper.',
     old_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 1;' }],
     new_code_entries: [{ path: 'src/app.mjs', content: 'export const value = 2;' }],
@@ -532,6 +625,13 @@ try {
     issue_pr_context: { issue_ref: 'org/example#1', issue_body: SENTINEL },
     rules: { id: 'fixture-rule' },
   }));
+
+  const wtMissingSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
+  assert.equal(wtMissingSnap.write_tracking.status, 'unknown');
+  const wtMissingEval = evaluateReviewState(makeValidState(wtMissingSnap));
+  assert.equal(wtMissingEval.approved, false);
+  assert.equal(wtMissingEval.retroactive_certification_forbidden, true);
+  assert.ok(wtMissingEval.errors.some((e) => e.code === 'write_sequence_unknown'));
 
   const snapPath = resolve(fixtureRoot, 'snapshot.json');
   const snapRun = spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', metaPath, '--out', snapPath], { encoding: 'utf8' });
@@ -542,6 +642,9 @@ try {
   assert.ok(cliSnap.repo_state.deleted.some((f) => f.path === 'src/drop.mjs'));
   assert.ok(cliSnap.repo_state.renamed.some((f) => f.path === 'src/renamed.mjs' && f.old_path === 'src/old.mjs'));
   assert.ok(cliSnap.repo_state.tracked_modified.some((f) => f.path === 'src/mode.sh' && f.mode === '755'));
+  assert.ok(cliSnap.effective_changes.some((c) => c.status === 'D' && c.path === 'src/drop.mjs'));
+  assert.ok(cliSnap.effective_changes.some((c) => c.status === 'R' && c.old_path === 'src/old.mjs' && c.path === 'src/renamed.mjs'));
+  assert.ok(cliSnap.effective_changes.some((c) => c.status === 'M' && c.path === 'src/mode.sh' && c.mode_after === '100755'));
 
   const sentinelsPath = resolve(fixtureRoot, 'sentinels.json');
   writeFileSync(sentinelsPath, JSON.stringify([SENTINEL]));
@@ -566,23 +669,43 @@ try {
     agent_a_verdict: makeVerdict(cliSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
     agent_b_blind_seal: cliSeal,
     agent_b_verdict: makeVerdict(cliSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
-    cycle: 1,
+    cycle: 0,
   }));
 
   const verifyOk = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
   assert.equal(verifyOk.status, 0, verifyOk.stdout);
   assert.equal(JSON.parse(verifyOk.stdout).status, 'approved');
 
+  execFileSync('git', ['-C', repoDir, 'add', '.']);
+  const stagedSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
+  assert.equal(stagedSnap.git_tree_oid, cliSnap.git_tree_oid);
+  assert.equal(stagedSnap.tree_digest, cliSnap.tree_digest);
+  const verifyAfterAdd = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
+  assert.equal(verifyAfterAdd.status, 0, verifyAfterAdd.stdout);
+  assert.equal(JSON.parse(verifyAfterAdd.stdout).status, 'approved');
+
+  execFileSync('git', ['-C', repoDir, 'commit', '-m', 'same content committed']);
+  const committedSameSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
+  assert.equal(committedSameSnap.git_tree_oid, cliSnap.git_tree_oid);
+  assert.equal(committedSameSnap.tree_digest, cliSnap.tree_digest);
+  const verifyAfterCommit = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
+  assert.equal(verifyAfterCommit.status, 0, verifyAfterCommit.stdout);
+  assert.equal(JSON.parse(verifyAfterCommit.stdout).status, 'approved');
+
+  const newHead = execFileSync('git', ['-C', repoDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const changedBaseSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: newHead });
+  assert.notEqual(changedBaseSnap.tree_digest, cliSnap.tree_digest);
+
+  chmodSync(resolve(repoDir, 'src/mode.sh'), 0o644);
+  const verifyModeChanged = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
+  assert.equal(verifyModeChanged.status, 1);
+  assert.equal(JSON.parse(verifyModeChanged.stdout).status, 'stale_snapshot');
+  chmodSync(resolve(repoDir, 'src/mode.sh'), 0o755);
+
   writeFileSync(resolve(repoDir, 'src/new.mjs'), 'export const extra = 999;\n');
   const verifyStaleUntracked = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath], { encoding: 'utf8' });
   assert.equal(verifyStaleUntracked.status, 1);
   assert.equal(JSON.parse(verifyStaleUntracked.stdout).status, 'stale_snapshot');
-
-  writeFileSync(resolve(repoDir, 'src/new.mjs'), 'export const extra = 3;\n');
-  execFileSync('git', ['-C', repoDir, 'add', '.']);
-  execFileSync('git', ['-C', repoDir, 'commit', '-m', 'committed change']);
-  const committedSnap = snapshotFromWorktree({ repoPath: repoDir, baseRef: initialHead });
-  assert.notEqual(committedSnap.tree_digest, cliSnap.tree_digest);
 
   const badCmd = spawnSync(process.execPath, [cliPath, 'not-a-command'], { encoding: 'utf8' });
   assert.equal(badCmd.status, 3);

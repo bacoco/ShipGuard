@@ -48,7 +48,15 @@ Starting from `origin/main` at `c198d4bf`, issue `#289` requests two task-specif
 - **Updated:** Skill counts in `AGENTS.md` and `docs/architecture.md` updated from `23` to `26` canonical skills + `1` deprecated alias to satisfy `scripts/check-consistency.mjs`.
 - **Preserved untouched:** `sg-code-audit`, `sg-logic-audit`, `sg-process-check`, `sg-test-audit`, `sg-change-report`, `plugins/shipguard/cli/*`, `plugins/shipguard/hooks/*`, and release scripts.
 
-### 6. Limits and remaining checks
+### 6. Consumer integration refinements (PR #291 follow-up)
+
+- **`write_tracking` defaults to `unknown`:** Missing `write_tracking` in `createSnapshot` or `snapshotFromWorktree` is never assumed `complete`; it blocks with `write_sequence_unknown` and `retroactive_certification_forbidden: true`.
+- **Full content binding in `assiette`:** `problem_statement`, `old_code_entries`, `new_code_entries`, `parameters`, and `resources` each have their own SHA-256 digest inside `assiette`. Any mutation fails `verifySnapshotDigest` (if unhashed) or invalidates prior verdicts (`stale_snapshot`).
+- **Staging/commit-invariant Git tree capture:** `snapshotFromWorktree` computes `git_tree_oid` and `effective_changes` against `base_sha` using a temporary index and temporary object directory (`GIT_OBJECT_DIRECTORY` + `GIT_ALTERNATE_OBJECT_DIRECTORIES`), keeping the target repository read-only. The same working-tree content produces the exact same `tree_digest` and `assiette_digest` whether unstaged, staged with `git add`, or committed, while remaining sensitive to `base_sha`, untracked files, deletions, renames, and file modes (`core.filemode=true`).
+- **Revision-bound proofs:** Replay proofs (`write_tracking`), consumer proofs (`consumer_proofs`), verdicts, and seals carrying `base_sha`, `tree_digest`, `git_tree_oid`, `snapshot_digest`, or `revision` from another revision are rejected.
+- **`cycle` semantics:** `cycle` counts corrections performed (`0` initial, `1` after first correction, `2` after second correction). The third refusal (`cycle >= 2`, default `max_cycles: 2`) escalates to `arbitration_required` while keeping the block active.
+
+### 7. Limits and remaining checks
 
 - `plugins/shipguard/task-review/` validates the deterministic contract and inputs supplied by a caller/orchestrator; it does not by itself launch isolated model sessions or enforce OS-level filesystem sandboxing across external agents.
 - Real multi-model pilot measurements (latency, cost, detection rate, false alarms) for the four optional specialists remain unmeasured and are documented as a separate evaluation step.

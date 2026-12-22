@@ -39,7 +39,7 @@ Emit one structured JSON verdict bound to the exact snapshot:
   "session_id": "<unique-session-id>",
   "model_family": "<family-or-empty>",
   "verdict_origin": "live",
-  "cycle": 1,
+  "cycle": 0,
   "snapshot_digest": "<sha256>",
   "tree_digest": "<sha256>",
   "decisions_digest": "<sha256>",
@@ -62,5 +62,5 @@ Emit one structured JSON verdict bound to the exact snapshot:
 - Never read Agent B's verdict before depositing Agent A's verdict.
 - Any modification to the snapshot assiette (code, files, parameters, resources, rules, decisions, manifest, consumer proofs, or substantive issue/PR content) invalidates both Agent A and Agent B verdicts and requires a fresh snapshot and a full dual review.
 - Publishing verdicts, acknowledgements, or non-substantive comments never changes `assiette_digest` and never restarts review.
-- Persistent disagreement is capped at **2 correction cycles** (`cycle > 2` yields `arbitration_required` while keeping the block active until both approvals are recorded on the same valid snapshot).
-- If `write_tracking.status` is `lost_unproven` or `unknown`, do not approve or certify retroactively.
+- `cycle` counts the number of corrections already performed (`0` initial review, `1` after first correction, `2` after second correction). A 3rd refusal (`cycle >= 2`) yields `arbitration_required` while keeping the block active until both approvals are recorded on the same valid snapshot.
+- If `write_tracking` is absent, `unknown`, or `lost_unproven`, do not approve or certify retroactively.

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 export const SCHEMA_VERSION = '1.0.0';
@@ -213,10 +214,14 @@ function normalizeToolBinding(binding) {
 function normalizeWriteTracking(writeTracking) {
   if (!writeTracking || typeof writeTracking !== 'object') {
     return {
-      status: 'complete',
+      status: 'unknown',
       sequence_count: 0,
       missing_versions: [],
       replay_proof_digest: '',
+      base_sha: '',
+      tree_digest: '',
+      snapshot_digest: '',
+      revision: '',
     };
   }
   const status = normalizeString(writeTracking.status) || 'unknown';
@@ -227,6 +232,37 @@ function normalizeWriteTracking(writeTracking) {
       : 0,
     missing_versions: Array.isArray(writeTracking.missing_versions) ? writeTracking.missing_versions : [],
     replay_proof_digest: normalizeString(writeTracking.replay_proof_digest),
+    base_sha: normalizeString(writeTracking.base_sha),
+    tree_digest: normalizeString(writeTracking.tree_digest),
+    snapshot_digest: normalizeString(writeTracking.snapshot_digest),
+    revision: normalizeString(writeTracking.revision),
+  };
+}
+
+function sortEffectiveChanges(items) {
+  return [...items].sort((a, b) => {
+    const ka = `${a?.status ?? ''}:${a?.old_path ?? ''}:${a?.path ?? ''}`;
+    const kb = `${b?.status ?? ''}:${b?.old_path ?? ''}:${b?.path ?? ''}`;
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  });
+}
+
+function computeTreePayload(snapshotLike) {
+  const repoState = normalizeRepoState(snapshotLike.repo_state);
+  const gitTreeOid = normalizeString(snapshotLike.git_tree_oid);
+  if (gitTreeOid) {
+    return {
+      base_sha: normalizeString(snapshotLike.base_sha),
+      git_tree_oid: gitTreeOid,
+      effective_changes: sortEffectiveChanges(Array.isArray(snapshotLike.effective_changes) ? snapshotLike.effective_changes : []),
+      files: sortByPath(Array.isArray(snapshotLike.files) ? snapshotLike.files : []),
+      generated: repoState.generated,
+    };
+  }
+  return {
+    base_sha: normalizeString(snapshotLike.base_sha),
+    repo_state: repoState,
+    files: sortByPath(Array.isArray(snapshotLike.files) ? snapshotLike.files : []),
   };
 }
 
@@ -240,23 +276,32 @@ export function createSnapshot(input) {
   }
 
   const repoState = normalizeRepoState(input.repo_state);
+  const gitTreeOid = normalizeString(input.git_tree_oid);
+  const effectiveChanges = sortEffectiveChanges(Array.isArray(input.effective_changes) ? input.effective_changes : []);
   const files = sortByPath(Array.isArray(input.files) ? input.files : []);
   const decisions = Array.isArray(input.decisions) ? input.decisions : [];
   const rules = input.rules && typeof input.rules === 'object' ? input.rules : {};
   const toolBinding = normalizeToolBinding(input.tool_binding);
   const issuePrSubstantive = extractSubstantiveIssuePr(input.issue_pr_context);
   const dependencies = input.dependencies ?? [];
+  const problemStatement = typeof input.problem_statement === 'string' ? input.problem_statement : '';
+  const oldCodeEntries = Array.isArray(input.old_code_entries) ? input.old_code_entries : [];
+  const newCodeEntries = Array.isArray(input.new_code_entries) ? input.new_code_entries : [];
+  const parameters = Array.isArray(input.parameters) ? input.parameters : [];
+  const resources = Array.isArray(input.resources) ? input.resources : [];
   const tests = Array.isArray(input.tests) ? input.tests : [];
   const contracts = Array.isArray(input.contracts) ? input.contracts : [];
   const manifest = input.manifest && typeof input.manifest === 'object' ? input.manifest : {};
   const consumerProofs = Array.isArray(input.consumer_proofs) ? input.consumer_proofs : [];
   const writeTracking = normalizeWriteTracking(input.write_tracking);
 
-  const treeDigest = sha256Hex(canonicalJson({
+  const treeDigest = sha256Hex(canonicalJson(computeTreePayload({
     base_sha: baseSha,
+    git_tree_oid: gitTreeOid,
+    effective_changes: effectiveChanges,
     repo_state: repoState,
     files,
-  }));
+  })));
 
   const decisionsDigest = sha256Hex(canonicalJson(decisions));
   const rulesDigest = sha256Hex(canonicalJson({
@@ -265,6 +310,11 @@ export function createSnapshot(input) {
   }));
   const issuePrSubstantiveDigest = sha256Hex(canonicalJson(issuePrSubstantive));
   const dependenciesDigest = sha256Hex(canonicalJson(dependencies));
+  const problemStatementDigest = sha256Hex(canonicalJson(problemStatement));
+  const oldCodeEntriesDigest = sha256Hex(canonicalJson(oldCodeEntries));
+  const newCodeEntriesDigest = sha256Hex(canonicalJson(newCodeEntries));
+  const parametersDigest = sha256Hex(canonicalJson(parameters));
+  const resourcesDigest = sha256Hex(canonicalJson(resources));
   const contractsDigest = sha256Hex(canonicalJson(contracts));
   const testsDigest = sha256Hex(canonicalJson(tests));
   const manifestDigest = sha256Hex(canonicalJson(manifest));
@@ -279,6 +329,11 @@ export function createSnapshot(input) {
     rules_digest: rulesDigest,
     issue_pr_substantive_digest: issuePrSubstantiveDigest,
     dependencies_digest: dependenciesDigest,
+    problem_statement_digest: problemStatementDigest,
+    old_code_entries_digest: oldCodeEntriesDigest,
+    new_code_entries_digest: newCodeEntriesDigest,
+    parameters_digest: parametersDigest,
+    resources_digest: resourcesDigest,
     contracts_digest: contractsDigest,
     tests_digest: testsDigest,
     manifest_digest: manifestDigest,
@@ -291,6 +346,8 @@ export function createSnapshot(input) {
   return {
     schema_version: SCHEMA_VERSION,
     base_sha: baseSha,
+    git_tree_oid: gitTreeOid,
+    effective_changes: effectiveChanges,
     tree_digest: treeDigest,
     assiette_digest: assietteDigest,
     snapshot_digest: assietteDigest,
@@ -299,11 +356,11 @@ export function createSnapshot(input) {
     files,
     tool_binding: toolBinding,
     write_tracking: writeTracking,
-    problem_statement: typeof input.problem_statement === 'string' ? input.problem_statement : '',
-    old_code_entries: Array.isArray(input.old_code_entries) ? input.old_code_entries : [],
-    new_code_entries: Array.isArray(input.new_code_entries) ? input.new_code_entries : [],
-    parameters: Array.isArray(input.parameters) ? input.parameters : [],
-    resources: Array.isArray(input.resources) ? input.resources : [],
+    problem_statement: problemStatement,
+    old_code_entries: oldCodeEntries,
+    new_code_entries: newCodeEntries,
+    parameters,
+    resources,
     tests,
     contracts,
     dependencies,
@@ -327,13 +384,9 @@ export function verifySnapshotDigest(snapshot) {
     return { ok: false, errors: [{ code: 'invalid_snapshot_structure', message: 'missing base_sha or assiette' }] };
   }
 
-  const expectedTreeDigest = sha256Hex(canonicalJson({
-    base_sha: snapshot.base_sha,
-    repo_state: normalizeRepoState(snapshot.repo_state),
-    files: sortByPath(Array.isArray(snapshot.files) ? snapshot.files : []),
-  }));
+  const expectedTreeDigest = sha256Hex(canonicalJson(computeTreePayload(snapshot)));
   if (snapshot.tree_digest !== expectedTreeDigest || snapshot.assiette.tree_digest !== expectedTreeDigest) {
-    errors.push({ code: 'tree_digest_mismatch', message: 'tree_digest does not match repo_state and files' });
+    errors.push({ code: 'tree_digest_mismatch', message: 'tree_digest does not match canonical tree payload' });
   }
 
   const expectedDecisionsDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.decisions) ? snapshot.decisions : []));
@@ -363,6 +416,31 @@ export function verifySnapshotDigest(snapshot) {
   const expectedDependenciesDigest = sha256Hex(canonicalJson(snapshot.dependencies ?? []));
   if (snapshot.assiette.dependencies_digest !== expectedDependenciesDigest) {
     errors.push({ code: 'dependencies_digest_mismatch', message: 'dependencies_digest mismatch' });
+  }
+
+  const expectedProblemDigest = sha256Hex(canonicalJson(typeof snapshot.problem_statement === 'string' ? snapshot.problem_statement : ''));
+  if (snapshot.assiette.problem_statement_digest !== expectedProblemDigest) {
+    errors.push({ code: 'problem_statement_digest_mismatch', message: 'problem_statement_digest mismatch' });
+  }
+
+  const expectedOldCodeDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.old_code_entries) ? snapshot.old_code_entries : []));
+  if (snapshot.assiette.old_code_entries_digest !== expectedOldCodeDigest) {
+    errors.push({ code: 'old_code_entries_digest_mismatch', message: 'old_code_entries_digest mismatch' });
+  }
+
+  const expectedNewCodeDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.new_code_entries) ? snapshot.new_code_entries : []));
+  if (snapshot.assiette.new_code_entries_digest !== expectedNewCodeDigest) {
+    errors.push({ code: 'new_code_entries_digest_mismatch', message: 'new_code_entries_digest mismatch' });
+  }
+
+  const expectedParametersDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.parameters) ? snapshot.parameters : []));
+  if (snapshot.assiette.parameters_digest !== expectedParametersDigest) {
+    errors.push({ code: 'parameters_digest_mismatch', message: 'parameters_digest mismatch' });
+  }
+
+  const expectedResourcesDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.resources) ? snapshot.resources : []));
+  if (snapshot.assiette.resources_digest !== expectedResourcesDigest) {
+    errors.push({ code: 'resources_digest_mismatch', message: 'resources_digest mismatch' });
   }
 
   const expectedContractsDigest = sha256Hex(canonicalJson(Array.isArray(snapshot.contracts) ? snapshot.contracts : []));
@@ -407,6 +485,11 @@ export function compareAssiette(beforeSnapshot, afterSnapshot) {
     'rules_digest',
     'issue_pr_substantive_digest',
     'dependencies_digest',
+    'problem_statement_digest',
+    'old_code_entries_digest',
+    'new_code_entries_digest',
+    'parameters_digest',
+    'resources_digest',
     'contracts_digest',
     'tests_digest',
     'manifest_digest',
@@ -584,6 +667,12 @@ export function verifySeal(seal, snapshot, constraints = {}) {
     }
     if (seal.tree_digest !== snapshot.tree_digest) {
       errors.push({ code: 'seal_tree_mismatch', message: 'seal belongs to a different tree_digest' });
+    }
+    if (seal.base_sha !== undefined && seal.base_sha !== snapshot.base_sha) {
+      errors.push({ code: 'seal_base_sha_mismatch', message: 'seal belongs to a different base_sha' });
+    }
+    if (seal.git_tree_oid !== undefined && seal.git_tree_oid !== snapshot.git_tree_oid) {
+      errors.push({ code: 'seal_git_tree_oid_mismatch', message: 'seal belongs to a different git_tree_oid' });
     }
     const expectedBinding = canonicalJson(normalizeToolBinding(snapshot.tool_binding));
     const sealBinding = canonicalJson(normalizeToolBinding(seal.tool_binding));
@@ -967,11 +1056,57 @@ export function buildAgentInputBundle(snapshot, options = {}) {
   return { ok: true, bundle, errors: [] };
 }
 
-export function validateTextProofs(consumerProofs) {
+export function validateTextProofs(consumerProofs, snapshot = null) {
   const errors = [];
   const list = Array.isArray(consumerProofs) ? consumerProofs : [];
   for (const proof of list) {
     const id = normalizeString(proof?.id) || 'unnamed_proof';
+    if (snapshot && typeof snapshot === 'object') {
+      if (proof?.base_sha !== undefined && normalizeString(proof.base_sha) !== snapshot.base_sha) {
+        errors.push({
+          code: 'consumer_proof_revision_mismatch',
+          message: `${id}: base_sha does not match snapshot base_sha`,
+        });
+        continue;
+      }
+      if (proof?.tree_digest !== undefined && normalizeString(proof.tree_digest) !== snapshot.tree_digest) {
+        errors.push({
+          code: 'consumer_proof_revision_mismatch',
+          message: `${id}: tree_digest does not match snapshot tree_digest`,
+        });
+        continue;
+      }
+      if (proof?.git_tree_oid !== undefined && normalizeString(proof.git_tree_oid) !== snapshot.git_tree_oid) {
+        errors.push({
+          code: 'consumer_proof_revision_mismatch',
+          message: `${id}: git_tree_oid does not match snapshot git_tree_oid`,
+        });
+        continue;
+      }
+      if (proof?.snapshot_digest !== undefined && normalizeString(proof.snapshot_digest) !== snapshot.snapshot_digest) {
+        errors.push({
+          code: 'consumer_proof_revision_mismatch',
+          message: `${id}: snapshot_digest does not match snapshot snapshot_digest`,
+        });
+        continue;
+      }
+      if (proof?.revision !== undefined) {
+        const rev = normalizeString(proof.revision);
+        const allowed = new Set([
+          snapshot.snapshot_digest,
+          snapshot.tree_digest,
+          snapshot.git_tree_oid,
+          snapshot.base_sha,
+        ].filter(Boolean));
+        if (!allowed.has(rev)) {
+          errors.push({
+            code: 'consumer_proof_revision_mismatch',
+            message: `${id}: proof revision does not match snapshot`,
+          });
+          continue;
+        }
+      }
+    }
     const classification = normalizeString(proof?.classification).toLowerCase();
     if (classification === 'unknown' || classification === 'mixed_unresolved') {
       errors.push({
@@ -1027,6 +1162,24 @@ export function verifyVerdictBinding(verdict, snapshot, expectedRole, expectedCy
   if (verdict.tree_digest !== snapshot.tree_digest) {
     errors.push({ code: 'verdict_tree_mismatch', message: `${expectedRole} verdict targets a different tree` });
   }
+  if (verdict.base_sha !== undefined && verdict.base_sha !== snapshot.base_sha) {
+    errors.push({ code: 'verdict_base_sha_mismatch', message: `${expectedRole} verdict targets a different base_sha` });
+  }
+  if (verdict.git_tree_oid !== undefined && verdict.git_tree_oid !== snapshot.git_tree_oid) {
+    errors.push({ code: 'verdict_git_tree_oid_mismatch', message: `${expectedRole} verdict targets a different git_tree_oid` });
+  }
+  if (verdict.revision !== undefined) {
+    const rev = normalizeString(verdict.revision);
+    const allowed = new Set([
+      snapshot.snapshot_digest,
+      snapshot.tree_digest,
+      snapshot.git_tree_oid,
+      snapshot.base_sha,
+    ].filter(Boolean));
+    if (!allowed.has(rev)) {
+      errors.push({ code: 'verdict_revision_mismatch', message: `${expectedRole} verdict targets a different revision` });
+    }
+  }
   const expectedBinding = canonicalJson(normalizeToolBinding(snapshot.tool_binding));
   const actualBinding = canonicalJson(normalizeToolBinding(verdict.tool_binding));
   if (actualBinding !== expectedBinding) {
@@ -1051,7 +1204,23 @@ export function evaluateReviewState(state, options = {}) {
   const maxCycles = Number.isInteger(options.maxCycles ?? state?.max_cycles)
     ? (options.maxCycles ?? state.max_cycles)
     : DEFAULT_MAX_CYCLES;
-  const cycle = Number.isInteger(state?.cycle) ? state.cycle : 1;
+  const rawCycle = state?.cycle;
+  const cycle = rawCycle === undefined ? 0 : rawCycle;
+  if (!Number.isInteger(cycle) || cycle < 0) {
+    return {
+      schema_version: SCHEMA_VERSION,
+      status: 'blocked',
+      approved: false,
+      real_approval: false,
+      blocked: true,
+      retroactive_certification_forbidden: false,
+      cycle,
+      max_cycles: maxCycles,
+      errors: [{ code: 'invalid_cycle', message: 'cycle must be a non-negative integer counting corrections performed' }],
+      warnings,
+      advisory_specialists: [],
+    };
+  }
 
   const snapshotCheck = verifySnapshotDigest(snapshot);
   if (!snapshotCheck.ok) {
@@ -1071,19 +1240,57 @@ export function evaluateReviewState(state, options = {}) {
   }
 
   let retroactiveForbidden = false;
-  const wt = snapshot.write_tracking ?? { status: 'complete' };
+  const wt = normalizeWriteTracking(snapshot.write_tracking);
   if (wt.status === 'lost_unproven' || wt.status === 'unknown') {
     retroactiveForbidden = true;
     errors.push({
       code: wt.status === 'lost_unproven' ? 'write_sequence_lost_unproven' : 'write_sequence_unknown',
       message: 'missing or unproven intermediate write version blocks review with no retroactive certification',
     });
-  } else if (wt.status === 'replayed_proven' && !isHexSha256(wt.replay_proof_digest)) {
-    retroactiveForbidden = true;
-    errors.push({
-      code: 'missing_replay_proof',
-      message: 'replayed_proven sequence requires a valid SHA-256 replay_proof_digest',
-    });
+  } else if (wt.status === 'replayed_proven') {
+    if (!isHexSha256(wt.replay_proof_digest)) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: 'missing_replay_proof',
+        message: 'replayed_proven sequence requires a valid SHA-256 replay_proof_digest',
+      });
+    }
+    if (wt.base_sha && wt.base_sha !== snapshot.base_sha) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: 'replay_proof_revision_mismatch',
+        message: 'replay proof base_sha does not match snapshot base_sha',
+      });
+    }
+    if (wt.tree_digest && wt.tree_digest !== snapshot.tree_digest) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: 'replay_proof_tree_mismatch',
+        message: 'replay proof tree_digest does not match snapshot tree_digest',
+      });
+    }
+    if (wt.snapshot_digest && wt.snapshot_digest !== snapshot.snapshot_digest) {
+      retroactiveForbidden = true;
+      errors.push({
+        code: 'replay_proof_snapshot_mismatch',
+        message: 'replay proof snapshot_digest does not match snapshot snapshot_digest',
+      });
+    }
+    if (wt.revision) {
+      const allowed = new Set([
+        snapshot.snapshot_digest,
+        snapshot.tree_digest,
+        snapshot.git_tree_oid,
+        snapshot.base_sha,
+      ].filter(Boolean));
+      if (!allowed.has(wt.revision)) {
+        retroactiveForbidden = true;
+        errors.push({
+          code: 'replay_proof_revision_mismatch',
+          message: 'replay proof revision does not match snapshot',
+        });
+      }
+    }
   }
 
   let staleSnapshot = false;
@@ -1180,7 +1387,7 @@ export function evaluateReviewState(state, options = {}) {
     });
   }
 
-  const proofCheck = validateTextProofs(snapshot.consumer_proofs);
+  const proofCheck = validateTextProofs(snapshot.consumer_proofs, snapshot);
   if (!proofCheck.ok) {
     errors.push(...proofCheck.errors);
   }
@@ -1211,7 +1418,7 @@ export function evaluateReviewState(state, options = {}) {
   } else if (errors.length > 0) {
     status = 'blocked';
   } else if (rejected) {
-    status = cycle > maxCycles ? 'arbitration_required' : 'rework_required';
+    status = cycle >= maxCycles ? 'arbitration_required' : 'rework_required';
   } else if (incomplete) {
     status = 'incomplete';
   } else if (bothApprove && isTrial) {
@@ -1271,69 +1478,121 @@ function fileModeOctal(absPath) {
 export function snapshotFromWorktree(options) {
   const repoPath = resolve(options.repoPath);
   const baseRef = normalizeString(options.baseRef) || 'HEAD';
-  const baseSha = execFileSync('git', ['-C', repoPath, 'rev-parse', baseRef], { encoding: 'utf8' }).trim();
-  const headSha = execFileSync('git', ['-C', repoPath, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const gitBaseArgs = ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.filemode=true', '-C', repoPath];
+  const baseSha = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`], { encoding: 'utf8' }).trim();
+  const realObjects = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--path-format=absolute', '--git-path', 'objects'], { encoding: 'utf8' }).trim();
 
-  const statusOutput = execFileSync(
-    'git',
-    ['-C', repoPath, 'status', '--porcelain=v1', '-z', '-uall'],
-    { encoding: 'utf8' },
-  );
-
-  const tokens = statusOutput.split('\0').filter((t) => t.length > 0);
+  const tempDir = mkdtempSync(resolve(tmpdir(), 'shipguard-snapshot-'));
+  let gitTreeOid = '';
+  let effectiveChanges = [];
+  const files = [];
   const trackedModified = [];
   const staged = [];
   const untracked = [];
   const deleted = [];
   const renamed = [];
-  const files = [];
-  const seenFileKeys = new Set();
 
-  const recordFile = (relPath, changeKind, oldPath) => {
-    const absPath = resolve(repoPath, relPath);
-    const exists = existsSync(absPath);
-    const blobSha = exists ? hashFileContent(absPath) : '';
-    const mode = exists ? fileModeOctal(absPath) : '0';
-    const key = `${relPath}:${changeKind}:${oldPath ?? ''}`;
-    if (!seenFileKeys.has(key)) {
-      seenFileKeys.add(key);
-      const entry = { path: relPath, change_kind: changeKind, mode, sha256: blobSha };
-      if (oldPath) entry.old_path = oldPath;
-      files.push(entry);
-    }
-    return { blobSha, mode, exists };
-  };
-
-  if (headSha !== baseSha) {
-    const diffOutput = execFileSync(
-      'git',
-      ['-C', repoPath, 'diff', '--name-status', '-M', '-z', baseSha, headSha],
-      { encoding: 'utf8' },
-    );
-    const diffTokens = diffOutput.split('\0').filter((t) => t.length > 0);
-    let d = 0;
-    while (d < diffTokens.length) {
-      const code = diffTokens[d];
-      d += 1;
-      if (code.startsWith('R') || code.startsWith('C')) {
-        const oldPath = diffTokens[d] ?? '';
-        const newPath = diffTokens[d + 1] ?? '';
-        d += 2;
-        const info = recordFile(newPath, 'committed_renamed', oldPath);
-        renamed.push({ old_path: oldPath, path: newPath, status: code, mode: info.mode, blob_sha256: info.blobSha });
-      } else if (code === 'D') {
-        const delPath = diffTokens[d] ?? '';
-        d += 1;
-        recordFile(delPath, 'committed_deleted');
-        deleted.push({ path: delPath, status: 'CD' });
-      } else {
-        const modPath = diffTokens[d] ?? '';
-        d += 1;
-        const info = recordFile(modPath, code === 'A' ? 'committed_added' : 'committed_modified');
-        trackedModified.push({ path: modPath, status: `C${code}`, mode: info.mode, blob_sha256: info.blobSha });
+  try {
+    const tempObjects = resolve(tempDir, 'objects');
+    const tempIndex = resolve(tempDir, 'index');
+    mkdirSync(tempObjects, { recursive: true });
+    const gitEnv = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (!key.startsWith('GIT_') && value !== undefined) {
+        gitEnv[key] = value;
       }
     }
+    gitEnv.GIT_OPTIONAL_LOCKS = '0';
+    gitEnv.GIT_OBJECT_DIRECTORY = tempObjects;
+    gitEnv.GIT_ALTERNATE_OBJECT_DIRECTORIES = `"${realObjects.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+    gitEnv.GIT_INDEX_FILE = tempIndex;
+
+    const captureTree = () => {
+      execFileSync('git', [...gitBaseArgs, 'read-tree', 'HEAD'], { env: gitEnv });
+      execFileSync('git', [...gitBaseArgs, 'add', '-A'], { env: gitEnv });
+      return execFileSync('git', [...gitBaseArgs, 'write-tree'], { env: gitEnv, encoding: 'utf8' }).trim();
+    };
+
+    gitTreeOid = captureTree();
+    const confirmTreeOid = captureTree();
+    if (confirmTreeOid !== gitTreeOid) {
+      throw new Error('unstable_working_tree');
+    }
+
+    const diffRaw = execFileSync(
+      'git',
+      [...gitBaseArgs, 'diff-tree', '-r', '-z', '--raw', '-M', '-l0', baseSha, gitTreeOid],
+      { env: gitEnv, encoding: 'utf8' },
+    );
+    const diffTokens = diffRaw.split('\0');
+    let d = 0;
+    while (d < diffTokens.length) {
+      const meta = diffTokens[d];
+      d += 1;
+      if (!meta) continue;
+      const parts = meta.replace(/^:/, '').split(' ');
+      const modeBefore = parts[0] ?? '';
+      const modeAfter = parts[1] ?? '';
+      const oidBefore = parts[2] ?? '';
+      const oidAfter = parts[3] ?? '';
+      const rawStatus = parts[4] ?? '';
+      const status = rawStatus[0] ?? '';
+      const firstPath = diffTokens[d] ?? '';
+      d += 1;
+      if (status === 'R' || status === 'C') {
+        const nextPath = diffTokens[d] ?? '';
+        d += 1;
+        effectiveChanges.push({
+          status,
+          old_path: firstPath,
+          path: nextPath,
+          mode_before: modeBefore,
+          mode_after: modeAfter,
+          oid_before: oidBefore,
+          oid_after: oidAfter,
+        });
+        files.push({
+          path: nextPath,
+          old_path: firstPath,
+          change_kind: status === 'R' ? 'renamed' : 'copied',
+          mode: modeAfter,
+          sha256: oidAfter,
+        });
+      } else {
+        effectiveChanges.push({
+          status,
+          path: firstPath,
+          mode_before: modeBefore,
+          mode_after: modeAfter,
+          oid_before: oidBefore,
+          oid_after: oidAfter,
+        });
+        files.push({
+          path: firstPath,
+          change_kind: status === 'D' ? 'deleted' : status === 'A' ? 'added' : 'modified',
+          mode: status === 'D' ? '0' : modeAfter,
+          sha256: status === 'D' ? '' : oidAfter,
+        });
+      }
+    }
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
   }
+
+  const statusOutput = execFileSync(
+    'git',
+    [...gitBaseArgs, 'status', '--porcelain=v1', '-z', '-uall'],
+    { encoding: 'utf8' },
+  );
+  const tokens = statusOutput.split('\0').filter((t) => t.length > 0);
+  const readInfo = (relPath) => {
+    const absPath = resolve(repoPath, relPath);
+    const exists = existsSync(absPath);
+    return {
+      blobSha: exists ? hashFileContent(absPath) : '',
+      mode: exists ? fileModeOctal(absPath) : '0',
+    };
+  };
 
   let i = 0;
   while (i < tokens.length) {
@@ -1344,43 +1603,41 @@ export function snapshotFromWorktree(options) {
     const relPath = entry.slice(3);
 
     if (x === '?' && y === '?') {
-      const info = recordFile(relPath, 'untracked');
+      const info = readInfo(relPath);
       untracked.push({ path: relPath, mode: info.mode, blob_sha256: info.blobSha });
       continue;
     }
-
     if (x === 'R' || y === 'R') {
       const oldPath = tokens[i] ?? '';
       i += 1;
-      const info = recordFile(relPath, 'renamed', oldPath);
+      const info = readInfo(relPath);
       renamed.push({ old_path: oldPath, path: relPath, status: `${x}${y}`, mode: info.mode, blob_sha256: info.blobSha });
       if (x === 'R') {
         staged.push({ old_path: oldPath, path: relPath, status: x, mode: info.mode, blob_sha256: info.blobSha });
       }
       continue;
     }
-
     if (x === 'D' || y === 'D') {
-      recordFile(relPath, 'deleted');
       deleted.push({ path: relPath, status: `${x}${y}` });
       if (x === 'D') {
         staged.push({ path: relPath, status: x, mode: '0', blob_sha256: '' });
       }
       continue;
     }
-
     if (x !== ' ') {
-      const info = recordFile(relPath, x === 'A' ? 'added' : 'modified');
+      const info = readInfo(relPath);
       staged.push({ path: relPath, status: x, mode: info.mode, blob_sha256: info.blobSha });
     }
     if (y !== ' ') {
-      const info = recordFile(relPath, 'modified');
+      const info = readInfo(relPath);
       trackedModified.push({ path: relPath, status: y, mode: info.mode, blob_sha256: info.blobSha });
     }
   }
 
   return createSnapshot({
     base_sha: baseSha,
+    git_tree_oid: gitTreeOid,
+    effective_changes: effectiveChanges,
     repo_state: {
       tracked_modified: trackedModified,
       staged,
@@ -1393,7 +1650,7 @@ export function snapshotFromWorktree(options) {
     decisions: options.decisions ?? [],
     rules: options.rules ?? {},
     tool_binding: options.tool_binding ?? {},
-    write_tracking: options.write_tracking ?? { status: 'complete', sequence_count: files.length },
+    write_tracking: options.write_tracking,
     problem_statement: options.problem_statement ?? '',
     old_code_entries: options.old_code_entries ?? [],
     new_code_entries: options.new_code_entries ?? [],

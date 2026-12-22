@@ -56,7 +56,7 @@ Emit one structured JSON verdict bound to the exact snapshot and matching Agent 
   "session_id": "<same-session-as-blind-seal>",
   "model_family": "<family-or-empty>",
   "verdict_origin": "live",
-  "cycle": 1,
+  "cycle": 0,
   "snapshot_digest": "<sha256>",
   "tree_digest": "<sha256>",
   "decisions_digest": "<sha256>",
@@ -79,5 +79,5 @@ Emit one structured JSON verdict bound to the exact snapshot and matching Agent 
 - Never open rationale, decision records, issue/PR context, or specialist outputs if Phase 1 sealing fails or detects a leak.
 - Any modification to the assiette invalidates both the blind seal and both verdicts, requiring a fresh blind analysis on the new snapshot.
 - Publishing verdicts, acknowledgements, or non-substantive comments never invalidates the snapshot or triggers a loop.
-- Persistent disagreement is capped at **2 correction cycles** (`cycle > 2` yields `arbitration_required`, keeping the block active until both approvals are recorded).
-- Missing or unproven intermediate write events (`lost_unproven` / `unknown`) prohibit retroactive approval.
+- `cycle` counts the number of corrections already performed (`0` initial review, `1` after first correction, `2` after second correction). A 3rd refusal (`cycle >= 2`) yields `arbitration_required`, keeping the block active until both approvals are recorded.
+- Absent, `unknown`, or `lost_unproven` `write_tracking` prohibits retroactive approval.
