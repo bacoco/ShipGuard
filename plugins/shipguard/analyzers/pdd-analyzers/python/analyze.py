@@ -33,9 +33,9 @@ with open(os.path.join(PACKAGE, "parameters.json"), encoding="utf-8") as handle:
     NAMES = json.load(handle)["python"]
 DOC_ATTRIBUTES = tuple(NAMES["documentation_attributes"])
 DOC_NAMES = DOC_ATTRIBUTES + tuple(NAMES["documentation_readers"])
-NAMESPACE_READERS = tuple(NAMES["namespace_readers"])
-NAMESPACE_ATTRIBUTES = tuple(NAMES["namespace_attributes"])
-COMPARISON_METHODS = tuple(NAMES["comparison_methods"])
+DYNAMIC_ACCESSORS = tuple(NAMES["dynamic_accessors"])
+DYNAMIC_CONSUMERS = tuple(NAMES["dynamic_consumers"])
+DYNAMIC_BUILTINS = tuple(NAMES["dynamic_builtins"])
 with open(os.path.join(PACKAGE, "messages.json"), encoding="utf-8") as handle:
     TEXTS = json.load(handle)
 
@@ -98,6 +98,76 @@ def pure(node):
     return False
 
 
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda) + COMPREHENSIONS
+
+
+def spelling(node):
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) and node.value.startswith("__") and node.value.endswith("__") else None
+    for field in ("id", "attr", "name", "arg", "asname"):
+        if isinstance(getattr(node, field, None), str):
+            return getattr(node, field)
+    return None
+
+
+def safe_text(node):
+    text = fold(node)
+    return (text is not None and text.isidentifier() and not (text.startswith("__") and text.endswith("__"))
+            and text not in DOC_NAMES + DYNAMIC_ACCESSORS + DYNAMIC_CONSUMERS + DYNAMIC_BUILTINS)
+
+
+def closed(iterable):
+    return isinstance(iterable, (ast.Tuple, ast.List)) and all(safe_text(item) for item in iterable.elts)
+
+
+def unresolved(tree, parent, owner):
+    def stores(scope, name):
+        return [node for node in ast.walk(scope) if owner.get(id(node)) is scope and isinstance(node, ast.Name)
+                and node.id == name and isinstance(node.ctx, ast.Store)]
+
+    def proven(name, call):
+        if safe_text(name):
+            return True
+        if not isinstance(name, ast.Name):
+            return False
+        path = [call]
+        while id(path[-1]) in parent:
+            node = parent[id(path[-1])]
+            path.append(node)
+            if isinstance(node, COMPREHENSIONS):
+                binders = [item for item in node.generators if any(isinstance(target, ast.Name) and target.id == name.id for target in ast.walk(item.target))]
+                if binders:
+                    if len(binders) != 1 or not isinstance(binders[0].target, ast.Name) or not closed(binders[0].iter) or len(stores(node, name.id)) != 1:
+                        return False
+                    child = path[-2]
+                    if not isinstance(child, ast.comprehension):
+                        return True
+                    after = node.generators.index(child) > node.generators.index(binders[0])
+                    return after or (child is binders[0] and any(path[-3] is test for test in child.ifs))
+            if isinstance(node, (ast.For, ast.AsyncFor)) and isinstance(node.target, ast.Name) and node.target.id == name.id:
+                return (closed(node.iter) and len(stores(owner[id(node)], name.id)) == 1
+                        and any(path[-2] is statement for statement in node.body))
+            if isinstance(node, SCOPES):
+                return False
+        return False
+
+    for node in ast.walk(tree):
+        text = spelling(node)
+        if text in DYNAMIC_CONSUMERS:
+            return True
+        if text in DYNAMIC_BUILTINS and not isinstance(node, ast.Constant):
+            if not isinstance(node, ast.Attribute) or getattr(node.value, "id", None) == "builtins":
+                return True
+        if text in DYNAMIC_ACCESSORS:
+            call = parent.get(id(node))
+            if not (isinstance(node, (ast.Name, ast.Attribute)) and isinstance(call, ast.Call) and call.func is node):
+                return True
+            if len(call.args) < 2 or any(isinstance(item, ast.Starred) for item in call.args[:2]) or not proven(call.args[1], call):
+                return True
+    return False
+
+
 def guarded(tree):
     candidates = []
     for node in ast.walk(tree):
@@ -108,18 +178,16 @@ def guarded(tree):
                 candidates.append((node, named, [value for value in values if fold(value) not in DOC_ATTRIBUTES]))
     if not candidates:
         return set()
-    spelled = {getattr(node, field, None) for node in ast.walk(tree) for field in ("id", "attr", "name", "arg", "value")}
-    if any(method in spelled for method in COMPARISON_METHODS):
-        return set()
-    scopes = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
     owner, parent, stack = {}, {}, [(tree, tree)]
     while stack:
         node, scope = stack.pop()
         owner[id(node)] = scope
-        inner = node if isinstance(node, scopes) else scope
+        inner = node if isinstance(node, SCOPES) else scope
         for child in ast.iter_child_nodes(node):
             parent[id(child)] = node
             stack.append((child, inner))
+    if unresolved(tree, parent, owner):
+        return set()
     escaping = (ast.Lambda, ast.Return, ast.Yield, ast.YieldFrom, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)
 
     def in_place(node):
@@ -138,7 +206,9 @@ def guarded(tree):
     def local_names(scope):
         if id(scope) not in locals_of:
             names = set()
-            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if isinstance(scope, COMPREHENSIONS):
+                names.update(item.id for generator in scope.generators for item in ast.walk(generator.target) if isinstance(item, ast.Name))
+            elif isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 arguments = scope.args
                 positional = arguments.posonlyargs + arguments.args
                 receiver = positional[:1] if isinstance(parent.get(id(scope)), ast.ClassDef) else []
@@ -154,78 +224,49 @@ def guarded(tree):
             locals_of[id(scope)] = names
         return locals_of[id(scope)]
 
-    def shared(value, scope):
-        if scope is tree:
-            return False
-        if isinstance(scope, ast.ClassDef):
-            return True
-        names = local_names(scope)
-        return any(isinstance(item, ast.Name) and item.id not in names
-                   and not (isinstance(parent.get(id(item)), ast.Call) and parent[id(item)].func is item)
-                   for item in ast.walk(value))
+    def places(value, scope):
+        found = [scope]
+        remaining = {item.id for item in ast.walk(value) if isinstance(item, ast.Name)
+                     and not (isinstance(parent.get(id(item)), ast.Call) and parent[id(item)].func is item)} - local_names(scope)
+        while remaining and scope is not tree:
+            scope = owner[id(scope)]
+            found.append(scope)
+            remaining -= local_names(scope)
+        return found
 
     wanted, kinds, reach = {}, {}, {}
     for node, _, others in candidates:
-        scope = owner[id(node)]
         for value in others:
-            reach[id(value)] = [scope, tree] if shared(value, scope) else [scope]
+            reach[id(value)] = places(value, owner[id(node)])
             for place in reach[id(value)]:
                 wanted.setdefault(id(place), set()).add(ast.unparse(value))
                 kinds.setdefault(id(place), set()).add(type(value))
     facts = {}
 
-    def accessor(node):
-        if isinstance(node, ast.Attribute) and node.attr in NAMESPACE_ATTRIBUTES:
-            return True
-        return isinstance(node, ast.Call) and (getattr(node.func, "id", None) in NAMESPACE_READERS or getattr(node.func, "attr", None) in NAMESPACE_READERS)
-
     def learn(scope):
-        if id(scope) in facts:
-            return facts[id(scope)]
-        keys = wanted.get(id(scope), set())
-        types = kinds.get(id(scope), set())
-        used, paired, direct, readers = set(), set(), set(), {}
-        for node in ast.walk(scope):
-            if type(node) in types and id(node) not in operands and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)):
-                text = ast.unparse(node)
-                if text in keys:
-                    used.add(text)
-            pairs = []
-            if isinstance(node, ast.Assign):
-                pairs = [(target, node.value) for target in node.targets]
-            elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None:
-                pairs = [(node.target, node.value)]
-            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
-                pairs = [(node.target, node.iter)]
-            elif isinstance(node, (ast.With, ast.AsyncWith)):
-                pairs = [(item.optional_vars, item.context_expr) for item in node.items if item.optional_vars is not None]
-            for target, value in pairs:
-                names = [name.id for name in ast.walk(target) if isinstance(name, ast.Name)]
-                if not isinstance(target, ast.Name):
-                    paired.update(names)
-                inner = list(ast.walk(value))
-                if any(accessor(item) for item in inner):
-                    direct.update(names)
-                for item in inner:
-                    if isinstance(item, ast.Name):
-                        readers.setdefault(item.id, set()).update(names)
-        tainted, queue = set(direct), list(direct)
-        while queue:
-            for name in readers.get(queue.pop(), ()):
-                if name not in tainted:
-                    tainted.add(name)
-                    queue.append(name)
-        facts[id(scope)] = (used, paired, tainted)
+        if id(scope) not in facts:
+            keys, types = wanted.get(id(scope), set()), kinds.get(id(scope), set())
+            used, paired = set(), set()
+            for node in ast.walk(scope):
+                if type(node) in types and id(node) not in operands and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)):
+                    text = ast.unparse(node)
+                    if text in keys:
+                        used.add(text)
+                targets = []
+                if isinstance(node, ast.Assign):
+                    targets = node.targets
+                elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension, ast.With, ast.AsyncWith)):
+                    targets = [node.target] if not isinstance(node, (ast.With, ast.AsyncWith)) else [item.optional_vars for item in node.items if item.optional_vars is not None]
+                for target in targets:
+                    if not isinstance(target, ast.Name):
+                        paired.update(item.id for item in ast.walk(target) if isinstance(item, ast.Name))
+            facts[id(scope)] = (used, paired)
         return facts[id(scope)]
 
     def open_value(value):
         for place in reach[id(value)]:
-            used, paired, tainted = learn(place)
-            if ast.unparse(value) in used:
-                return True
-            if any(accessor(item) or (isinstance(item, ast.Name) and item.id in tainted) for item in ast.walk(value)):
-                return True
-            if isinstance(value, ast.Name) and value.id in paired:
+            used, paired = learn(place)
+            if ast.unparse(value) in used or (isinstance(value, ast.Name) and value.id in paired):
                 return True
         return False
 
