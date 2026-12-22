@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,27 +66,67 @@ try {
   assert.match(patched, /moved\.py: violations/);
   assert.doesNotMatch(patched, /old\.py|gone\.py|missing|commented\.py/, 'only the files named by the patch are checked');
 
-  const pre = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: repo, session_id: 's', tool_use_id: 'shell-1' };
-  assert.equal(run(pre), null);
-  write('made.sh', 'echo hi # shell\n');
-  const shell = run({ ...pre, hook_event_name: 'PostToolUse' }).additionalContext;
-  assert.match(shell, /made\.sh: violations/);
-  assert.doesNotMatch(shell, /commented\.py|added\.py/, 'files unchanged by the shell command are not re-reported');
-  const fallback = run({ ...pre, hook_event_name: 'PostToolUse', tool_use_id: 'shell-2' }).additionalContext;
-  assert.match(fallback, /commented\.py/);
-  assert.match(fallback, /made\.sh/);
-  assert.equal(run({ ...pre, tool_use_id: 'shell-3' }), null);
-  assert.equal(run({ ...pre, hook_event_name: 'PostToolUse', tool_use_id: 'shell-3' }), null, 'a shell command that writes nothing is silent');
-  const leftovers = existsSync(join(tmpdir(), 'shipguard-write-gate')) ? readdirSync(join(tmpdir(), 'shipguard-write-gate')) : [];
-  for (const id of ['shell-1', 'shell-3']) {
+  const marker = write('marker.py', 'x = "*** Begin Patch"  # note\n');
+  assert.match(run(post('Write', { file_path: marker, content: 'x = "*** Begin Patch"  # note\n' })).additionalContext, /marker\.py: violations/, 'a Write whose content cites a patch is checked as the declared file');
+  write('again.py', 'y = 2  # again\n');
+  const recreated = run(post('apply_patch', { input: '*** Begin Patch\n*** Delete File: again.py\n*** Add File: again.py\n+y = 2  # again\n*** End Patch\n' })).additionalContext;
+  assert.match(recreated, /again\.py: violations/, 'a file deleted then added again by one patch is checked');
+  git('add', '-A');
+  git('commit', '-qm', 'tracked');
+
+  let calls = 0;
+  const shell = (command, event = 'PostToolUse') => {
+    const id = `shell-${++calls}`;
+    const pre = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo, session_id: 's', tool_use_id: id };
+    assert.equal(run(pre), null);
+    const done = spawnSync('sh', ['-c', command], { cwd: repo });
+    const result = run({ ...pre, hook_event_name: event });
+    const leftovers = existsSync(join(tmpdir(), 'shipguard-write-gate')) ? readdirSync(join(tmpdir(), 'shipguard-write-gate')) : [];
     assert.ok(!leftovers.includes(createHash('sha256').update(`s\0${id}`).digest('hex')), 'snapshots are removed after use');
-  }
+    return { status: done.status, output: result?.additionalContext ?? null, event: result?.hookEventName };
+  };
+  const made = shell('printf "echo hi # shell\\n" > made.sh').output;
+  assert.match(made, /made\.sh: violations/);
+  assert.doesNotMatch(made, /commented\.py|added\.py|marker\.py/, 'files unchanged by the shell command are not re-reported');
+  assert.equal(shell('printf "echo hi\\n" > quiet.sh').output, null, 'a conforming shell write is silent');
+  assert.equal(shell('true').output, null, 'a shell command that writes nothing is silent');
+  const committed = shell('printf "echo a # c\\n" > kept.sh && git add kept.sh && git -c user.email=f@example.test -c user.name=F commit -qm kept').output;
+  assert.match(committed, /kept\.sh as committed in [0-9a-f]{12}: violations/, 'a write committed by the same command is checked in the commit');
+  const rewritten = shell('printf "echo a # c\\n" > swap.sh && git add swap.sh && git -c user.email=f@example.test -c user.name=F commit -qm swap && printf "echo a\\n" > swap.sh').output;
+  assert.match(rewritten, /swap\.sh as committed in [0-9a-f]{12}: violations/, 'a committed version rewritten before the command ends is still checked');
+  assert.doesNotMatch(rewritten, /^swap\.sh: /m);
+  assert.doesNotMatch(rewritten, /kept\.sh/, 'commits made before the command are not re-reported');
+  mkdirSync(join(repo, 'inner'));
+  spawnSync('git', ['init', '-q'], { cwd: join(repo, 'inner') });
+  assert.match(shell('printf "echo a # c\\n" > inner/n.sh').output, /inner\/n\.sh: violations/, 'writes inside a nested repository are checked');
+  write('.gitignore', 'build/\n');
+  const ignored = shell('mkdir -p build && printf "echo a # c\\n" > build/out.sh').output;
+  assert.match(ignored, /1 written files are ignored by Git and were not checked, for example build\/out\.sh\. Coverage is unknown/);
+  assert.match(ignored, /exit 3/);
+  const failed = shell('printf "echo a # c\\n" > failed.sh; exit 4', 'PostToolUseFailure');
+  assert.equal(failed.status, 4);
+  assert.equal(failed.event, 'PostToolUseFailure');
+  assert.match(failed.output, /failed\.sh: violations/, 'a failing command is still checked');
+  writeFileSync(join(temp, 'old.sh'), 'echo a # old\n');
+  utimesSync(join(temp, 'old.sh'), new Date(2000, 0, 1), new Date(2000, 0, 1));
+  assert.match(shell(`cp -p ${JSON.stringify(join(temp, 'old.sh'))} copied.sh`).output, /copied\.sh: violations/, 'a copy that keeps an old modification time is still seen');
+  const index = join(repo, '.git', 'index');
+  utimesSync(index, new Date(2000, 0, 1), new Date(2000, 0, 1));
+  const stamp = statSync(index).mtimeMs;
+  spawnSync('touch', ['base.py'], { cwd: repo });
+  shell('true');
+  assert.equal(statSync(index).mtimeMs, stamp, 'the pre-command check never rewrites the Git index');
+
+  const orphan = run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: repo, session_id: 's', tool_use_id: 'never-seen' }).additionalContext;
+  assert.match(orphan, /No pre-command snapshot/);
+  assert.match(orphan, /unknown, not verified/);
 
   const outside = join(temp, 'outside');
   mkdirSync(outside);
-  const unknown = run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: outside }).additionalContext;
-  assert.match(unknown, /not tracked/);
-  assert.match(unknown, /unknown, not verified/);
+  const loose = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'fixture' }, cwd: outside, session_id: 's', tool_use_id: 'outside' };
+  run(loose);
+  writeFileSync(join(outside, 'loose.sh'), 'echo a # c\n');
+  assert.match(run({ ...loose, hook_event_name: 'PostToolUse' }).additionalContext, /loose\.sh: violations/, 'writes outside a Git work tree are checked under the session directory');
 
   const missing = run(post('Write', { file_path: join(repo, 'base.py') }), { SHIPGUARD_PDD: join(temp, 'absent') }).additionalContext;
   assert.match(missing, /exit 2/);
@@ -97,7 +137,8 @@ try {
   const entry = event => manifest.hooks[event].find(group => group.hooks.some(item => item.command === command));
   assert.deepEqual(entry('PostToolUse').matcher.split('|').sort(), [...WRITE_TOOLS].sort());
   assert.deepEqual(entry('PreToolUse').matcher.split('|').sort(), ['Bash', 'exec_command', 'local_shell', 'shell']);
-  console.log('write-zero-gate smoke: passed (opt-in, native writes, patches, shell snapshots, unknown coverage, no file mutation)');
+  assert.deepEqual(entry('PostToolUseFailure').matcher.split('|').sort(), ['Bash', 'exec_command', 'local_shell', 'shell']);
+  console.log('write-zero-gate smoke: passed (opt-in, native writes, patches, shell writes, commits, nested and ignored files, failures, unknown coverage, no file mutation)');
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

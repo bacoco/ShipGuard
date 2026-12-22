@@ -1,128 +1,213 @@
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { enabled } from './lib/dialogue-check.mjs';
 
 export const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'apply_patch', 'Bash', 'shell', 'exec_command', 'local_shell'];
+export const SHELL_TOOLS = ['Bash', 'shell', 'exec_command', 'local_shell'];
+export const LIMITS = { entries: 200000, files: 400, commits: 50, day: 86400000 };
 const PATCH = '*** Begin Patch';
 const gatePath = resolve(import.meta.dirname, '../cli/zero-comment-gate.mjs');
+const texts = JSON.parse(readFileSync(join(import.meta.dirname, 'write-zero-gate-messages.json'), 'utf8'));
+const say = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (_, name) => String(values[name]));
+const snapshots = join(tmpdir(), 'shipguard-write-gate');
+const quiet = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
+const git = (cwd, args, options = {}) => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: quiet, maxBuffer: 256 * 1024 * 1024, ...options });
 
-function patchFiles(tool) {
-  const text = [tool, ...Object.values(tool ?? {})].find(value => typeof value === 'string' && value.includes(PATCH));
-  if (!text) return null;
-  const written = new Set(), moved = new Set();
+export function patchFiles(text) {
+  const kept = new Map();
   let last = null;
   for (const line of text.split('\n')) {
     const [, action, path] = /^\*\*\* (Add File|Update File|Move to|Delete File): (.+)$/.exec(line) ?? [];
     if (!action) continue;
-    if (action === 'Move to') { if (last) moved.add(last); written.add(path); }
-    else if (action === 'Delete File') moved.add(path);
-    else written.add(path);
+    if (action === 'Move to') {
+      if (last) kept.set(last, false);
+      kept.set(path, true);
+    } else kept.set(path, action !== 'Delete File');
     last = action === 'Update File' ? path : null;
   }
-  return [...written].filter(path => !moved.has(path));
+  return [...kept].filter(([, present]) => present).map(([path]) => path);
 }
 
-function signature(path) {
-  try {
-    const stat = statSync(path, { bigint: true });
-    return stat.isFile() ? `${stat.mtimeNs}:${stat.size}` : null;
-  } catch { return null; }
+export function workRoot(cwd) {
+  const top = git(cwd, ['rev-parse', '--show-toplevel']);
+  return top.status === 0 ? top.stdout.trim() : resolve(cwd);
 }
 
-export function dirty(cwd) {
-  const top = spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-  if (top.status !== 0) return null;
-  const root = top.stdout.trim();
-  const status = spawnSync('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (status.status !== 0) return null;
-  const entries = status.stdout.split('\0');
-  const files = {};
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    if (entry.length < 4) continue;
-    if (entry[0] === 'R' || entry[0] === 'C') i++;
-    const path = join(root, entry.slice(3));
-    const mark = signature(path);
-    if (mark) files[path] = mark;
+export function changedSince(root, since) {
+  const files = [], repositories = [];
+  let entries = 0, truncated = false;
+  const visit = directory => {
+    let items;
+    try { items = readdirSync(directory, { withFileTypes: true }); } catch { return; }
+    if (items.some(item => item.name === '.git')) repositories.push(directory);
+    for (const item of items) {
+      if (++entries > LIMITS.entries) { truncated = true; return; }
+      const path = join(directory, item.name);
+      if (item.name === '.git') {
+        if (item.isDirectory()) visit(join(path, 'hooks'));
+      } else if (item.isDirectory()) visit(path);
+      else if (item.isFile()) {
+        try { if (statSync(path, { bigint: true }).ctimeNs >= since) files.push(path); } catch {}
+      }
+    }
+  };
+  visit(root);
+  return { files, repositories, truncated };
+}
+
+function owner(path, repositories) {
+  return repositories.filter(root => path.startsWith(root + sep)).sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+export function ignoredFiles(files, repositories) {
+  const ignored = new Set();
+  for (const root of repositories) {
+    const mine = files.filter(path => owner(path, repositories) === root && !path.includes(`${sep}.git${sep}`));
+    if (!mine.length) continue;
+    const check = git(root, ['check-ignore', '-z', '--stdin'], { input: mine.map(path => relative(root, path)).join('\0') });
+    for (const path of check.stdout.split('\0').filter(Boolean)) ignored.add(join(root, path));
   }
-  return files;
+  return ignored;
+}
+
+export function newCommits(repositories, since) {
+  const seconds = Number(since / 1000000000n);
+  const commits = [];
+  for (const root of repositories) {
+    const log = git(root, ['reflog', 'show', '--all', '--format=%H%x09%ct']);
+    if (log.status !== 0) continue;
+    const seen = new Set();
+    for (const line of log.stdout.split('\n')) {
+      const [commit, time] = line.split('\t');
+      if (!commit || seen.has(commit) || Number(time) < seconds) continue;
+      seen.add(commit);
+      commits.push({ root, commit });
+    }
+  }
+  return commits;
+}
+
+export function extractCommits(commits, into, cwd) {
+  const labels = new Map();
+  for (const { root, commit } of commits) {
+    const names = git(root, ['diff-tree', '-r', '--root', '-m', '--first-parent', '--no-commit-id', '--name-only', '-z', '--diff-filter=d', commit]);
+    for (const name of new Set(names.stdout.split('\0').filter(Boolean))) {
+      const blob = git(root, ['cat-file', 'blob', `${commit}:${name}`], { encoding: 'buffer' });
+      if (blob.status !== 0) continue;
+      const mode = git(root, ['ls-tree', commit, '--', name]).stdout.split(' ')[0];
+      const target = join(into, `${labels.size}`, name);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, blob.stdout);
+      chmodSync(target, mode === '100755' ? 0o755 : 0o644);
+      labels.set(target, say('committed', { path: relative(cwd, join(root, name)) || name, commit: commit.slice(0, 12) }));
+    }
+  }
+  return labels;
 }
 
 function snapshotPath(input) {
   if (!input.session_id || !input.tool_use_id) return null;
-  return join(tmpdir(), 'shipguard-write-gate', createHash('sha256').update(`${input.session_id}\0${input.tool_use_id}`).digest('hex'));
+  return join(snapshots, createHash('sha256').update(`${input.session_id}\0${input.tool_use_id}`).digest('hex'));
 }
 
-export function writtenFiles(input) {
+export function snapshot(input) {
+  const saved = snapshotPath(input);
+  if (!saved) return;
+  mkdirSync(snapshots, { recursive: true, mode: 0o700 });
+  for (const name of readdirSync(snapshots)) {
+    const path = join(snapshots, name);
+    try { if (Date.now() - statSync(path).mtimeMs > LIMITS.day) rmSync(path, { force: true }); } catch {}
+  }
+  const since = BigInt(Date.now()) * 1000000n;
+  const known = newCommits([workRoot(input.cwd || process.cwd())], since - 2000000000n).map(item => item.commit);
+  writeFileSync(saved, JSON.stringify({ since: String(since), known }), { mode: 0o600 });
+}
+
+export function writtenFiles(input, scratch) {
   const tool = input.tool_input ?? {};
   const cwd = input.cwd || process.cwd();
-  const patched = patchFiles(tool);
-  if (patched) return { files: patched.map(path => resolve(cwd, path)), coverage: 'patch' };
-  const declared = ['file_path', 'notebook_path', 'path'].map(key => tool[key]).filter(value => typeof value === 'string');
-  if (declared.length) return { files: declared.map(path => resolve(cwd, path)), coverage: 'declared' };
-  const now = dirty(cwd);
-  if (!now) return { files: [], coverage: 'untracked' };
+  const real = path => { try { return realpathSync(resolve(cwd, path)); } catch { return resolve(cwd, path); } };
+  if (!SHELL_TOOLS.includes(input.tool_name)) {
+    const patch = input.tool_name === 'apply_patch' ? [tool, ...Object.values(tool)].find(value => typeof value === 'string' && value.includes(PATCH)) : null;
+    if (patch) return { files: patchFiles(patch).map(real), notes: [] };
+    const declared = ['file_path', 'notebook_path', 'path'].map(key => tool[key]).filter(value => typeof value === 'string');
+    return { files: declared.map(real), notes: [] };
+  }
   const saved = snapshotPath(input);
-  let before = null;
+  let since = null, known = [];
   if (saved) {
-    try { before = JSON.parse(readFileSync(saved, 'utf8')); } catch {}
+    try { ({ since, known } = JSON.parse(readFileSync(saved, 'utf8'))); since = BigInt(since); } catch { since = null; }
     rmSync(saved, { force: true });
   }
-  const files = Object.keys(now).filter(path => !before || before[path] !== now[path]);
-  return { files, coverage: before ? 'git-changed' : 'git-dirty' };
+  if (since === null) return { files: [], notes: [say('snapshot')] };
+  const root = workRoot(cwd);
+  const walked = changedSince(root, since);
+  const notes = [];
+  if (walked.truncated) notes.push(say('truncated', { limit: LIMITS.entries, root }));
+  const ignored = ignoredFiles(walked.files, walked.repositories);
+  if (ignored.size) notes.push(say('ignored', { count: ignored.size, examples: [...ignored].slice(0, 3).map(path => relative(cwd, path)).join(', ') }));
+  const commits = newCommits(walked.repositories, since).filter(item => !known.includes(item.commit));
+  if (commits.length > LIMITS.commits) notes.push(say('commits', { limit: LIMITS.commits }));
+  const labels = extractCommits(commits.slice(0, LIMITS.commits), scratch, cwd);
+  return { files: [...walked.files.filter(path => !ignored.has(path)), ...labels.keys()], notes, labels };
 }
 
-export function message(report, cwd, coverage) {
-  const lines = [`ShipGuard write gate: exit ${report.exit}. Files were not modified by this check.`];
-  if (coverage === 'untracked') lines.push('Shell writes outside a Git work tree are not tracked: coverage is unknown, not verified.');
-  if (report.error) lines.push(`gate: ${report.error}`);
-  if (report.rule && report.rule.exit) lines.push(`rule: ${report.rule.status} (${report.rule.reason})`);
-  if (report.analyzers && report.analyzers.exit) lines.push(`analyzers: ${report.analyzers.status} (${report.analyzers.reason})`);
+export function message(report, cwd, notes = [], labels = new Map()) {
+  const lines = [say('header', { exit: report.exit }), ...notes];
+  if (report.error) lines.push(say('gate', { error: report.error }));
+  if (report.rule && report.rule.exit) lines.push(say('rule', report.rule));
+  if (report.analyzers && report.analyzers.exit) lines.push(say('analyzers', report.analyzers));
   let shown = 0, hidden = 0;
   for (const file of report.files ?? []) {
     if (!file.exit) continue;
-    lines.push(`${relative(cwd, file.path) || file.path}: ${file.status}${file.stale ? ', changed during the check' : ''}${file.reason ? ` (${file.reason})` : ''}`);
+    const path = labels.get(file.path) ?? (relative(cwd, file.path) || file.path);
+    lines.push(say('file', { path, status: file.status }) + (file.stale ? say('stale') : '') + (file.reason ? say('reason', file) : ''));
     for (const item of file.findings) {
-      if (shown < 60) { shown++; lines.push(`  ${item.line}:${item.column} ${item.rule}`); } else hidden++;
+      if (shown < 60) { shown++; lines.push(say('finding', item)); } else hidden++;
     }
   }
-  if (hidden) lines.push(`  ${hidden} more findings in the JSON report of zero-comment-gate.mjs`);
+  if (hidden) lines.push(say('hidden', { count: hidden }));
   return lines.join('\n');
 }
 
-function respond(text) {
-  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } })}\n`);
+function respond(event, text) {
+  process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })}\n`);
 }
 
 function main() {
   if (!enabled(process.env.SHIPGUARD_WRITE_GATE)) return;
   const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
   if (input.tool_name && !WRITE_TOOLS.includes(input.tool_name)) return;
-  const cwd = input.cwd || process.cwd();
-  if (input.hook_event_name === 'PreToolUse') {
-    const saved = snapshotPath(input);
-    const now = saved && !patchFiles(input.tool_input ?? {}) && dirty(cwd);
-    if (now) {
-      mkdirSync(join(tmpdir(), 'shipguard-write-gate'), { recursive: true, mode: 0o700 });
-      writeFileSync(saved, JSON.stringify(now), { mode: 0o600 });
+  const event = input.hook_event_name;
+  if (event === 'PreToolUse') {
+    if (SHELL_TOOLS.includes(input.tool_name)) snapshot(input);
+    return;
+  }
+  if (event !== 'PostToolUse' && event !== 'PostToolUseFailure') return;
+  const cwd = realpathSync(input.cwd || process.cwd());
+  input.cwd = cwd;
+  const scratch = mkdtempSync(join(tmpdir(), 'shipguard-write-gate-commits-'));
+  try {
+    const { files, notes, labels } = writtenFiles(input, scratch);
+    const unique = [...new Set(files)];
+    if (unique.length > LIMITS.files) notes.push(say('skipped', { count: unique.length - LIMITS.files }));
+    if (!unique.length) {
+      if (notes.length) respond(event, message({ exit: 3 }, cwd, notes));
+      return;
     }
-    return;
+    const run = spawnSync(process.execPath, [gatePath, ...unique.slice(0, LIMITS.files)], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 280000 });
+    let report;
+    try { report = JSON.parse(run.stdout); } catch { report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || 'no report' }; }
+    if (notes.length && !report.exit) report.exit = 3;
+    if (report.exit) respond(event, message(report, cwd, notes, labels));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
-  if (input.hook_event_name !== 'PostToolUse') return;
-  const { files, coverage } = writtenFiles(input);
-  if (!files.length) {
-    if (coverage === 'untracked') respond(message({ exit: 3 }, cwd, coverage));
-    return;
-  }
-  const run = spawnSync(process.execPath, [gatePath, ...new Set(files)], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 300000 });
-  let report;
-  try { report = JSON.parse(run.stdout); } catch { report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || 'no report' }; }
-  if (report.exit) respond(message(report, cwd, coverage));
 }
 
 if (resolve(process.argv[1] ?? '') === resolve(import.meta.filename)) {
-  try { main(); } catch (error) { respond(`ShipGuard write gate could not run: ${error.message}. Coverage is unknown, not verified.`); }
+  try { main(); } catch (error) { respond('PostToolUse', say('crash', { error: error.message })); }
 }
