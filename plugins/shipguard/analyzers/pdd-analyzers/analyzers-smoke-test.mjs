@@ -261,6 +261,15 @@ try {
   violations('getattr.py', "def f(x):\n    return getattr(x, '__doc__')\n", ['doc-reinjection@2:23']);
   violations('getdoc.py', 'import inspect\n\n\ndef f(x):\n    return inspect.getdoc(x)\n', ['doc-reinjection@5:12']);
   violations('getcomments.py', 'from inspect import getcomments\n', ['doc-reinjection@1:1']);
+  violations('computed-doc.py', 'def f():\n    pass\n\n\nsetattr(f, "__do" + "c__", "Documentation for this function")\n', ['doc-reinjection@5:12']);
+  violations('folded-doc.py', 'a = f"{\'__d\'}oc__"\nb = "_".join(["", "", "doc", "", ""])\nc = "_" * 2 + "doc__"\n', ['doc-reinjection@1:5', 'doc-reinjection@2:5', 'doc-reinjection@3:5']);
+  clean('reader-key.py', 'print({"getdoc": 1}["getdoc"])\n');
+  clean('quiet-values.py', '0\n...\nx = 1\n');
+  violations('concat.py', '"Explains " + "things"\nx = 1\n', ['inert-string@1:1']);
+  violations('void.js', 'void "Documentation for this module";\nexport const a = 1;\n', ['inert-string@1:1']);
+  violations('sum.js', '"Explains " + `things`;\nexport const a = 1;\n', ['inert-string@1:1']);
+  clean('void-zero.js', 'void 0;\nexport const a = 1;\n');
+  clean('call.js', 'console.log("a b");\n');
   violations('cfg-attr.rs', '#[cfg_attr(all(), doc = "Notice")]\npub fn f() {}\n', ['doc-reinjection@1:1']);
   clean('derive.rs', '#[derive(Debug)]\npub struct S;\n');
 

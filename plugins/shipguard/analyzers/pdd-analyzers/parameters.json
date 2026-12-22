@@ -1,7 +1,9 @@
 {
   "python": {
-    "documentation_names": [
-      "__doc__",
+    "documentation_attributes": [
+      "__doc__"
+    ],
+    "documentation_readers": [
       "getdoc",
       "getcomments"
     ]

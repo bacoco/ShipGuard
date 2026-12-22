@@ -29,13 +29,63 @@ def located(lines, rule, node):
 
 PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 with open(os.path.join(PACKAGE, "parameters.json"), encoding="utf-8") as handle:
-    DOC_NAMES = tuple(json.load(handle)["python"]["documentation_names"])
+    NAMES = json.load(handle)["python"]
+DOC_ATTRIBUTES = tuple(NAMES["documentation_attributes"])
+DOC_NAMES = DOC_ATTRIBUTES + tuple(NAMES["documentation_readers"])
 with open(os.path.join(PACKAGE, "messages.json"), encoding="utf-8") as handle:
     TEXTS = json.load(handle)
 
 
 def say(key, **values):
     return re.sub(r"\{(\w+)\}", lambda match: str(values[match.group(1)]), TEXTS[key])
+
+
+def fold(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = fold(node.left), fold(node.right)
+        return left + right if left is not None and right is not None else None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+        for text, count in ((node.left, node.right), (node.right, node.left)):
+            value = fold(text)
+            if value is not None and isinstance(count, ast.Constant) and type(count.value) is int and 0 <= count.value <= 64:
+                return value * count.value
+        return None
+    if isinstance(node, ast.JoinedStr):
+        parts = []
+        for part in node.values:
+            value = fold(part.value) if isinstance(part, ast.FormattedValue) and part.conversion == -1 and part.format_spec is None else fold(part)
+            if value is None:
+                return None
+            parts.append(value)
+        return "".join(parts)
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join" and len(node.args) == 1
+            and not node.keywords and isinstance(node.args[0], (ast.List, ast.Tuple))):
+        glue, items = fold(node.func.value), [fold(item) for item in node.args[0].elts]
+        return glue.join(items) if glue is not None and None not in items else None
+    return None
+
+
+def textual(node):
+    return any(isinstance(item, (ast.JoinedStr,)) or (isinstance(item, ast.Constant) and isinstance(item.value, (str, bytes)))
+               for item in ast.walk(node))
+
+
+def pure(node):
+    if isinstance(node, (ast.Constant, ast.JoinedStr)):
+        return True
+    if isinstance(node, ast.BinOp):
+        return pure(node.left) and pure(node.right)
+    if isinstance(node, ast.UnaryOp):
+        return pure(node.operand)
+    if isinstance(node, ast.BoolOp):
+        return all(pure(value) for value in node.values)
+    if isinstance(node, ast.Compare):
+        return pure(node.left) and all(pure(value) for value in node.comparators)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return all(pure(value) for value in node.elts)
+    return False
 
 
 def python(text):
@@ -62,19 +112,18 @@ def python(text):
         if isinstance(node, ast.JoinedStr):
             nested.update(id(part) for part in node.values)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (str, bytes)):
+        if id(node) in nested:
+            continue
+        if isinstance(node, ast.Expr) and pure(node.value) and textual(node.value):
             findings.append(located(lines, "docstring" if id(node) in documented else "inert-string", node))
-            nested.add(id(node.value))
-        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.JoinedStr):
-            findings.append(located(lines, "inert-string", node))
-            nested.add(id(node.value))
+            nested.update(id(item) for item in ast.walk(node.value))
+        elif isinstance(node, ast.expr) and fold(node) in DOC_ATTRIBUTES:
+            findings.append(located(lines, "doc-reinjection", node))
+            nested.update(id(item) for item in ast.walk(node))
         elif isinstance(node, ast.Name) and node.id in DOC_NAMES:
             findings.append(located(lines, "doc-reinjection", node))
         elif isinstance(node, ast.Attribute) and node.attr in DOC_NAMES:
             findings.append(located(lines, "doc-reinjection", node))
-        elif isinstance(node, ast.Constant) and node.value in DOC_NAMES:
-            findings.append(located(lines, "doc-reinjection", node))
-            nested.add(id(node))
         elif isinstance(node, ast.ImportFrom) and any(alias.name in DOC_NAMES for alias in node.names):
             findings.append(located(lines, "doc-reinjection", node))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in nested and has_space(node.value):

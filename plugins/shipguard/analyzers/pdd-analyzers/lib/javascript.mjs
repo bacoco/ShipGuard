@@ -39,6 +39,18 @@ export async function analyze(text, extension) {
     }
   };
   const isText = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+  const K = ts.SyntaxKind;
+  const pure = item => {
+    if (isText(item) || ts.isNumericLiteral(item) || ts.isBigIntLiteral(item) || ts.isRegularExpressionLiteral(item)) return true;
+    if (item.kind === K.TrueKeyword || item.kind === K.FalseKeyword || item.kind === K.NullKeyword) return true;
+    if (ts.isParenthesizedExpression(item) || ts.isVoidExpression(item) || ts.isTypeOfExpression(item)) return pure(item.expression);
+    if (ts.isPrefixUnaryExpression(item)) return item.operator !== K.PlusPlusToken && item.operator !== K.MinusMinusToken && pure(item.operand);
+    if (ts.isBinaryExpression(item)) return !(item.operatorToken.kind >= K.FirstAssignment && item.operatorToken.kind <= K.LastAssignment) && pure(item.left) && pure(item.right);
+    if (ts.isTemplateExpression(item)) return true;
+    if (ts.isArrayLiteralExpression(item)) return item.elements.every(pure);
+    return false;
+  };
+  const textual = item => isText(item) || ts.isTemplateExpression(item) || Boolean(item.forEachChild(textual));
   const visit = node => {
     if (isDoc(node)) return;
     if (!jsxText.has(node.pos)) {
@@ -50,8 +62,9 @@ export async function analyze(text, extension) {
     }
     if (ts.isSourceFile(node) || (ts.isBlock(node) && ts.isFunctionLike(node.parent))) markPrologue(node.statements);
     const said = ts.isExpressionStatement(node) ? ts.skipParentheses(node.expression) : null;
-    if (said && (isText(said) || ts.isTemplateExpression(said)) && !prologue.has(said)) {
-      inert.add(said);
+    if (said && pure(said) && textual(said) && !prologue.has(said)) {
+      const mark = item => { inert.add(item); item.forEachChild(mark); };
+      mark(said);
       findings.push(finding(at, 'inert-string', node.getStart(file), node.end));
     } else if (prologue.has(node)) {
       inventory.push(literal(at, node.getStart(file), node.end, 'directive'));
