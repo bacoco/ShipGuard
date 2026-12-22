@@ -380,6 +380,36 @@ bundle of 5,907,760 bytes, `732a20da…`, with analyzers 0.8.0 (packaged
 #293 is still under review. Any later change to its analyzer tree makes
 this pin stale; staging refuses it until the pair is prepared again.
 
+### Analyzer pin 0.12.1 after #293 merged, 2026-12-22
+
+#293 `66418563` (`pdd-analyzers` 0.12.1) was merged into `main` as
+`260564b0`, a preparatory merge with no tag, release or activation. The
+0.8.0 pin above is therefore stale. This branch merged `main` `260564b0`
+without conflict (`83e18ae6`).
+
+The preparation command, run on `66418563` and producer `60c98271`, proposed
+version 0.12.1 and fingerprint
+`0268880164109e32d8a16244b7ba1680d4d781f205f5e2694d112db43620753b`
+(analyzer tree `e582608ad65d1da339910d7ea0df13d455fb9875`). The declaration
+was replaced by that proposal in `b196aa4f`; the rule binding is unchanged.
+The analyzer tree of `b196aa4f` is the same `e582608a`.
+
+Rehearsal on a clean detached checkout of `b196aa4f` and a clean checkout of
+the producer at `60c98271`, Node 22.14.0, npm 10.9.2, Python 3:
+
+| Step | Result |
+| --- | --- |
+| `node scripts/check-consistency.mjs` | passed, version 2.18.7 |
+| `python3 scripts/test_release_evidence.py` | both checks passed |
+| `release_evidence.py build v2.18.7 b196aa4f… --pdd …` | exit 0, printed that provenance has not been verified |
+| Bundle | 5,866,804 bytes, `a539d5b23fd95ed3876ac3a54c3481ae17c123e2ba2e14af99898e6656cf3d66` |
+| Components | plugin 2.18.7 `0610839c…`, analyzers 0.12.1 (packaged `e953f0e9…`), rule 1.0.0 `5b8b5a7a…` at `60c98271` |
+| `release_evidence.py verify` | refused: `gh attestation verify` found no attestation, as required for a local rehearsal |
+
+Both checkouts stayed clean. No tag, release or upload was made. Activation
+stays blocked by the items listed in issue #288
+(https://github.com/bacoco/ShipGuard/issues/288#issuecomment-7961723093).
+
 ### Indeterminate gate result for AGENTS.md, 2026-12-22
 
 #291, #292 and #293 change `AGENTS.md`, so a review of the combined
