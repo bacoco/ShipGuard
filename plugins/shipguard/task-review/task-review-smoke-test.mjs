@@ -1253,7 +1253,10 @@ try {
     consumer_proofs: [makeProof({ base_sha: initialHead, tree_digest: rawWithDecision.tree_digest, git_tree_oid: rawWithDecision.git_tree_oid })],
   });
   const withheldEval = evaluateReviewState(makeValidState(withWithheld, { author: cliAuthor }), { repoPath: repoDir });
-  assert.equal(withheldEval.status, 'approved', JSON.stringify(withheldEval.errors));
+  assert.equal(withheldEval.status, 'blocked');
+  assert.ok(withheldEval.errors.some((e) => e.code === 'withheld_product_file_indeterminate' && e.field === 'docs-decision.md'));
+  assert.ok(buildAgentInputBundle(withWithheld, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'blind_blocked_withheld_file_in_product'));
+  assert.equal(readFileSync(resolve(repoDir, 'docs-decision.md'), 'utf8'), decisionContent);
   assert.ok(!JSON.stringify(makeBlindBundle(withWithheld)).includes('stakeholder choice'));
   const wrongWithheldSha = snapshotFromWorktree({
     ...metaBase,
@@ -1307,7 +1310,7 @@ try {
       baseRef: initialHead,
       withheld_from_blind: [{ path: 'docs-decision.md', sha256: sha256Hex(proseDoc), reason: 'decision_log' }],
     });
-    assert.equal(proseWithheld.code_entry_mismatches.filter((m) => m.path === 'docs-decision.md').length, 0);
+    assert.deepEqual(proseWithheld.code_entry_mismatches.filter((m) => m.path === 'docs-decision.md').map((m) => m.kind), ['withheld_file_in_product']);
   }
   unlinkSync(resolve(repoDir, 'docs-decision.md'));
 
@@ -1329,13 +1332,13 @@ try {
     assert.ok(evaluateReviewState(makeValidState(unbound)).errors.some((e) => e.code === 'withheld_decision_log_unbound' && e.field === journalPath));
   }
   const summaryBound = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, { id: 'fixture-choice', version: 1, sha256: sha256Hex(journalText), title: 'Fixture choice', options: journalValue.content.options }], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry });
-  assert.equal(summaryBound.code_entry_mismatches.filter((m) => m.path === journalPath).length, 0);
+  assert.deepEqual(summaryBound.code_entry_mismatches.filter((m) => m.path === journalPath).map((m) => m.kind), ['withheld_file_in_product']);
   const journalWithheld = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, journalValue], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry });
-  assert.equal(journalWithheld.code_entry_mismatches.filter((m) => m.path === journalPath).length, 0);
+  assert.deepEqual(journalWithheld.code_entry_mismatches.filter((m) => m.path === journalPath).map((m) => m.kind), ['withheld_file_in_product']);
   assert.ok(!evaluateReviewState(makeValidState(journalWithheld)).errors.some((e) => e.code === 'invalid_decision_entry'));
   assert.ok(journalWithheld.decisions.some((d) => d.content?.options?.[0]?.reason === SENTINEL));
   assert.ok(!evaluateReviewState(makeValidState(journalWithheld)).errors.some((e) => e.field === journalPath && e.code === 'withheld_path_not_allowlisted'));
-  assert.equal(buildAgentInputBundle(journalWithheld, { target: 'agent-b-blind', sentinels: [SENTINEL] }).ok, true);
+  assert.deepEqual(buildAgentInputBundle(journalWithheld, { target: 'agent-b-blind', sentinels: [SENTINEL] }).errors.map((e) => e.code), ['blind_blocked_withheld_file_in_product']);
   for (const [docPath, docText] of [['docs/decisions/demo.md', '# Choice\n\nWe keep a small because callers expect it.\n'], ['src/notes.json', '{"rationale": "Keep a small.", "pr_ref": "org/example#1"}\n']]) {
     mkdirSync(resolve(repoDir, docPath, '..'), { recursive: true });
     writeFileSync(resolve(repoDir, docPath), docText);
@@ -1413,14 +1416,50 @@ try {
     ['res/message.txt', "Chosen Hold because Avoid the 'delayed' state in the queue.\n"],
     ['res/message.js', 'export const m = "Avoid the \\"delayed\\" state in the queue.";\n'],
     ['res/message.html', '<p>Avoid the &quot;delayed&quot; state in the queue.</p>\n'],
+    ['res/choice.yaml', 'selected_option: Hold\nmode: active\n'],
+    ['res/choice.yaml', 'mode: active\nselected_option: Hold\n'],
+    ['res/choice.yaml', 'queue:\n  chosen:\n    title: Hold\n  mode: active\n'],
+    ['res/choice.env', 'mode=active\nCHOSEN_OPTION="Hold"\nretries=3\n'],
+    ['res/choice.json', `${JSON.stringify({ id: 'queue-mode', chosen: { title: 'Hold' } })}\n`],
+    ['res/choice.json', `${JSON.stringify({ chosen: { title: 'Hold' }, id: 'queue-mode' })}\n`],
+    ['res/choice.json', `${JSON.stringify({ settings: { decision: [{ name: 'Hold' }] } })}\n`],
+    ['res/message.json', `${JSON.stringify({ message: 'Chosen Hold because Less I/O' })}\n`],
+    ['res/message.txt', 'Less I/O\n'],
   ];
+  const shortDecision = { id: 'io-mode', title: 'IO mode', options: [{ title: 'Batch', chosen: true, reason: 'Less I/O' }, { title: 'Stream', chosen: false, reason: 'Lower latency' }] };
   for (const [variantPath, variantText] of variants) {
     mkdirSync(resolve(repoDir, variantPath, '..'), { recursive: true });
     writeFileSync(resolve(repoDir, variantPath), variantText);
-    const variant = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: variantPath, content: variantText }] });
+    const variant = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision, shortDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: variantPath, content: variantText }] });
     assert.ok(variant.code_entry_mismatches.some((m) => m.kind === 'decision_copy_exposed' && m.path === variantPath), variantText);
     assert.ok(buildAgentInputBundle(variant, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_copy_in_blind_input'), variantText);
     unlinkSync(resolve(repoDir, variantPath));
+  }
+  for (const [ordinaryPath, ordinaryText, kind] of [
+    ['res/labels.json', `${JSON.stringify({ label: 'Hold', enabled: true })}\n`, 'resources'],
+    ['res/labels.yaml', 'buttons:\n  - label: Hold\n    enabled: true\nmode: active\n', 'resources'],
+    ['res/message.json', `${JSON.stringify({ message: 'Ready &#1114112; and \\u{110000}' })}\n`, 'resources'],
+    ['res/metrics.json', `${JSON.stringify({ metric: 'Lower latencyMs', unit: 'Less I/Ops' })}\n`, 'resources'],
+    ['src/mode.mjs', 'export const selectedMode = "Hold";\n', 'new_code_entries'],
+  ]) {
+    mkdirSync(resolve(repoDir, ordinaryPath, '..'), { recursive: true });
+    writeFileSync(resolve(repoDir, ordinaryPath), ordinaryText);
+    const ordinaryEntries = kind === 'resources' ? { resources: [{ path: ordinaryPath, content: ordinaryText }] } : { new_code_entries: [...metaBase.new_code_entries, { path: ordinaryPath, content: ordinaryText }] };
+    const ordinary = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision, shortDecision], repoPath: repoDir, baseRef: initialHead, ...ordinaryEntries });
+    assert.deepEqual(ordinary.code_entry_mismatches, [], ordinaryText);
+    assert.equal(buildAgentInputBundle(ordinary, { target: 'agent-b-blind', sentinels: [] }).ok, true, ordinaryText);
+    assert.equal(readFileSync(resolve(repoDir, ordinaryPath), 'utf8'), ordinaryText);
+    unlinkSync(resolve(repoDir, ordinaryPath));
+  }
+  const composed = 'const { readFileSync } = require("node:fs");\nconst file = require("node:path").join(__dirname, "docs", "decisions", "fixture-choice", "0001.json");\nconsole.log(JSON.parse(readFileSync(file, "utf8")).content.constraints[0]);\n';
+  const built = 'const { readFileSync, readdirSync } = require("node:fs");\nconst root = ["docs", "decis" + "ions"].join("/");\nfor (const folder of readdirSync(root)) console.log(readFileSync(`${root}/${folder}/0001.json`, "utf8").length);\n';
+  for (const [codeText, kind] of [[composed, 'withheld_file_consumed'], [built, 'withheld_file_in_product']]) {
+    writeFileSync(resolve(repoDir, 'reader.cjs'), codeText);
+    const indirect = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, new_code_entries: [...metaBase.new_code_entries, { path: 'reader.cjs', content: codeText }] });
+    assert.deepEqual(indirect.code_entry_mismatches.filter((m) => m.path === journalPath).map((m) => m.kind), [kind], codeText);
+    assert.equal(buildAgentInputBundle(indirect, { target: 'agent-b-blind', sentinels: [] }).ok, false, codeText);
+    assert.equal(readFileSync(resolve(repoDir, journalPath), 'utf8'), journalText);
+    unlinkSync(resolve(repoDir, 'reader.cjs'));
   }
   const reader = "import { readFileSync } from 'node:fs';\nconsole.log(JSON.parse(readFileSync('docs/decisions/fixture-choice/0001.json', 'utf8')).content.constraints[0]);\n";
   writeFileSync(resolve(repoDir, 'reader.mjs'), reader);
@@ -1430,16 +1469,27 @@ try {
   assert.ok(buildAgentInputBundle(consumed, { target: 'agent-b-reconcile', seal: makeSeal(consumed) }).errors.some((e) => e.code === 'reconcile_blocked_withheld_file_consumed'));
   assert.ok(buildAgentInputBundle(consumed, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'blind_blocked_withheld_file_consumed' && e.field === journalPath));
   unlinkSync(resolve(repoDir, 'reader.mjs'));
-  const optionLike = '{"buttons": [{"label": "Save", "enabled": true}]}\n';
-  writeFileSync(resolve(repoDir, copyPath), optionLike);
-  const optionLikeSnap = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: copyPath, content: optionLike }] });
-  assert.equal(optionLikeSnap.code_entry_mismatches.length, 0);
-  const plainData = '{"max": 9, "label": "Order accepted"}\n';
-  writeFileSync(resolve(repoDir, copyPath), plainData);
-  const plainPaired = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: copyPath, content: plainData }] });
-  assert.equal(plainPaired.code_entry_mismatches.length, 0);
-  assert.equal(buildAgentInputBundle(plainPaired, { target: 'agent-b-blind', sentinels: [SENTINEL] }).ok, true);
-  assert.equal(buildAgentInputBundle(plainPaired, { target: 'agent-b-reconcile', seal: makeSeal(plainPaired) }).ok, true);
+  const mixedData = '{"max": 9, "label": "Order accepted"}\n';
+  writeFileSync(resolve(repoDir, copyPath), mixedData);
+  const mixed = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, journalValue], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, resources: [{ path: copyPath, content: mixedData }] });
+  assert.deepEqual(mixed.code_entry_mismatches.map((m) => `${m.kind}:${m.path}`), [`withheld_file_in_product:${journalPath}`]);
+  assert.ok(evaluateReviewState(makeValidState(mixed)).errors.some((e) => e.code === 'withheld_product_file_indeterminate' && e.field === journalPath));
+  assert.ok(buildAgentInputBundle(mixed, { target: 'agent-b-reconcile', seal: makeSeal(mixed) }).errors.some((e) => e.code === 'reconcile_blocked_withheld_file_in_product'));
+  assert.equal(readFileSync(resolve(repoDir, journalPath), 'utf8'), journalText);
+  const separateChannel = mkdtempSync(resolve(tmpdir(), 'shipguard-decisions-'));
+  writeFileSync(resolve(separateChannel, '0001.json'), journalText);
+  unlinkSync(resolve(repoDir, journalPath));
+  for (const separateData of ['{"buttons": [{"label": "Save", "enabled": true}]}\n', mixedData, '{"max": 9, "label": "Keep", "enabled": true}\n']) {
+    writeFileSync(resolve(repoDir, copyPath), separateData);
+    const separate = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, JSON.parse(readFileSync(resolve(separateChannel, '0001.json'), 'utf8'))], repoPath: repoDir, baseRef: initialHead, resources: [{ path: copyPath, content: separateData }] });
+    assert.equal(separate.code_entry_mismatches.length, 0, separateData);
+    const separateBundle = buildAgentInputBundle(separate, { target: 'agent-b-blind', sentinels: [SENTINEL] });
+    assert.equal(separateBundle.ok, true, separateData);
+    assert.ok(!JSON.stringify(separateBundle).includes(SENTINEL));
+    assert.equal(buildAgentInputBundle(separate, { target: 'agent-b-reconcile', seal: makeSeal(separate) }).ok, true, separateData);
+  }
+  rmSync(separateChannel, { recursive: true });
+  writeFileSync(resolve(repoDir, journalPath), journalText);
   const greeting = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, { id: 'fixture-choice', version: 1, title: 'Greeting' }], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry });
   const greetingReconcile = buildAgentInputBundle(greeting, { target: 'agent-b-reconcile', seal: makeSeal(greeting) });
   assert.equal(greetingReconcile.ok, false);

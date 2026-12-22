@@ -326,3 +326,72 @@ Goal set by the requester: B does not receive the author's choice before its ana
   - A program that builds the journal path at run time is not seen as reading it.
   - A label that equals an option title under a choice key is refused.
   - `real_approval` checks declared records, not who wrote them.
+
+### 20. Whole product to B, decisions apart; structured reading of what B receives
+
+Requester's decision, after reviews B `7960147688` and A `7960110495` of `8b71fa4f`:
+- Never deliver the journal to B before its verdict.
+- Never run product code in the review tool to obtain a proof. Two identical outputs do not prove universal non-use.
+- Documentation passed outside the product is distinct from files that are present in the tree and may be consumed.
+- Any omission of a product file without sufficient proof is indeterminate and blocking. The original is kept, and no approval is simulated.
+- The normal path gives B the whole product and the decisions strictly apart.
+
+**Model**
+- **Separate channel.** A decision journal reaches the review only through `decisions`. It is outside the reviewed tree, or in no delta delivered to B. B receives every changed product file.
+- **Omitted tree file.** Every `withheld_from_blind` entry names a file that is in the reviewed tree. The absence of its path in code proves nothing: the path can be composed, globbed, or read by unchanged code that B does not receive. The file therefore makes the review indeterminate:
+  - `withheld_product_file_indeterminate` blocks the verdict;
+  - `blind_blocked_withheld_file_in_product` blocks the blind bundle;
+  - `reconcile_blocked_withheld_file_in_product` blocks reconciliation.
+
+  When delivered code or parameters name its path, its decision folder or its id, the read is established instead (`withheld_file_read_by_code`). The diagnostic in both cases: separate the journal from the product at the source. The file is never removed or changed.
+- **What B receives is read as structure, not as flattened text.**
+  - JSON is walked with the full chain of parent keys.
+  - Other text is read line by line as `key: value` or `key=value`, with indentation as nesting.
+  - A choice is an option title whose key path contains a choice key (`chosen`, `selected`, `decision`, `option` and similar) or the decision id. A title used as a key with a yes/no value also counts, and so does a title beside a boolean under a choice key.
+  - Reasons of any length are matched as whole phrases, bounded by non-alphanumeric characters, in the raw, unescaped and decoded views.
+  - Code is checked for reasons and copies only. A value in code is part of what B must review (A, remark 1).
+  - A numeric character reference outside Unicode, such as `&#1114112;`, is kept as text.
+
+**Replay on copies.** Both runs merge #293 `bd057023` (gate 0.11.0) and use the pinned rule, Node 22.14.0 and the real journal `0001.json` of #10:
+- `0f72844f` merges `8b71fa4f`;
+- `e979d502` merges this code.
+
+| Case | `8b71fa4f` | Now |
+|---|---|---|
+| Journal outside the tree, passed through `decisions`; app change and `{"max": 9, "label": "Order accepted", "enabled": true}` | approved | approved |
+| Same, resource `{"message": "Ready &#1114112;"}` (B) | snapshot fails: `Invalid code point 1114112` | approved |
+| `selected_option: <chosen title>` followed by `mode: active` (B) | approved | blocked before delivery, `decision_copy_in_blind_input` |
+| `{"id": "<id>", "chosen": {"title": "<chosen title>"}}` (B) | approved | blocked before delivery |
+| `{"message": "Chosen Batch because Less I/O"}`, reason `Less I/O` (B) | approved | blocked before delivery |
+| Journal in the tree, withheld, read through `path.join(__dirname, "docs", "decisions", "<id>", "0001.json")`; the program prints the journal title (B) | approved | blocked, `withheld_file_read_by_code` |
+| Journal in the tree, withheld, raw or summarized in `decisions`, app change with no path | approved | blocked as indeterminate, `withheld_product_file_indeterminate` |
+| Journal in the tree read by its literal path; prints 9 | blocked | blocked |
+
+**Tests.** The smoke test adds these cases:
+- choices in both key orders;
+- YAML nesting and env lines;
+- nested JSON keys;
+- short reasons;
+- `&#1114112;` and `\u{110000}`;
+- labels that equal a title outside a choice key, and code that assigns a title, both admitted;
+- a composed path (established read) and a `readdir` path built from fragments (indeterminate);
+- the separate channel with three resources, approved.
+
+In a throwaway copy, each of these 10 changes makes it fail:
+- the code-point guard;
+- line splitting;
+- parent keys;
+- short reasons;
+- phrase bounds;
+- the code exemption;
+- the indeterminate state for a withheld file;
+- the choice key on a boolean;
+- the folder-name read;
+- YAML nesting.
+
+**Scope and limits**
+- The guarantees cover what B receives: the changed files and the declared entries. Unchanged files of the tree are not delivered and not inspected.
+- A choice written in prose without a choice key, a paraphrased or translated reason, and a reason split across two values are not detected.
+- A choice in code is not refused: B reviews it as code.
+- No delivery inventory is read yet. A journal kept in the tree therefore always blocks a blind review, even if the shipped package excludes it.
+- A's remark on `NODE_*` still stands: the filter covers the gate process only.
