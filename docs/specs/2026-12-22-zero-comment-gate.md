@@ -601,39 +601,102 @@ Review B `7966513519` reproduced 3 shell cases and a PyYAML gap. Review A `79665
 - Mutation: removing any one of these fixes, the `eval` prefix, the `-c` line break, the here-string descriptor, the PyYAML origin, the hook's finding rule or the creation by `Edit`, makes its smoke test fail.
 - Version: `pdd-analyzers` 0.13.1.
 
-## D23. A compared `"__doc__"` string is a value, not a documentation access (#297)
+## D23. A compared `"__doc__"` string is a value only when nothing can use it as a key (#297)
 
-`pdd-analyzers` 0.13.1 reported `doc-reinjection` for every expression whose value folds to `__doc__`. In a comparison such a string is only a value, and nothing reads or writes documentation. Code that inspects other code was therefore blocked. Each case below runs with `python3 -I`; gate results with PDD `c0315e82` and Node 22.14.0.
+### Problem
 
-| Case | 0.13.1 | 0.13.2 |
+`pdd-analyzers` 0.13.1 reported `doc-reinjection` for every expression whose value folds to `__doc__`. In a plain comparison such a string is only a value, and nothing reads or writes documentation. Code that inspects other code was therefore blocked.
+
+### First fix and why it was not enough
+
+`f6488c7` exempted every direct operand of an `ast.Compare`. Both reviews of #298 refused it:
+
+- Review A: a value compared to `"__doc__"` and then used as an attribute name was no longer reported. Examples: `if k == "__doc__": return getattr(x, k)`, `if k != "__doc__": return` followed by `setattr(x, k, v)`, `for k, v in vars(x).items(): if k == "__doc__": return v`, the ternary form, and `"__doc__" in dir(x)` or `in vars(x)`.
+- Review B: a comparison operator can pass the key to user code. Example: a class whose `__eq__` calls `setattr(self, key, …)`. B also showed key selection with `next(k for k in dir(str) if k == "__doc__")`.
+
+### Rule in 0.13.2
+
+A literal or folded `"__doc__"` that is a direct operand of a comparison is exempt only when all of the following hold:
+
+1. The file defines or names no comparison method. The list, from `parameters.json`, is `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__` and `__contains__`, whether as a definition, a name, an attribute, a keyword or a string. Otherwise an operator could pass the key to code that uses it.
+2. No other operand of that comparison is reused anywhere in the enclosing function, class or module. Reuses as an assignment target or as an operand of another comparison do not count. Any other reuse (`getattr(x, k)`, `vars(x)[k]`, `setattr`, an alias `name = k`, a formatted string…) keeps the finding.
+3. No other operand comes from an attribute namespace: `dir`, `vars`, `getmembers` or `getmembers_static`, or the attribute `__dict__`, either directly or through any chain of assignments, loops or comprehensions in the same scope.
+4. No other operand is a name bound together with other values, as in `for k, v in …`, `zip`, or tuple unpacking.
+
+Every other position of a folded `"__doc__"` is still reported, as are `__doc__`, `getdoc` and `getcomments` as names, attributes or imports, and inert string statements. There is no exception by project, file, variable or path.
+
+### Cases (gate with PDD `c0315e82`, Node 22.14.0; every positive case runs in `python3 -I` and really reaches `__doc__`)
+
+| Case | 0.13.1 | `f6488c7` | 0.13.2 final |
+|---|---|---|---|
+| `if node.attr == "__doc__":` (#297) | reported | `clean` | `clean` |
+| `if getattr(t, "id", None) == "__doc__":` (#297) | reported | `clean` | `clean` |
+| `assert "__doc__" in message` (#297) | reported | `clean` | `clean` |
+| Loop over `ast.walk(tree)` with two `if` tests on `node.attr` and `getattr(node, "id", None)` | reported | `clean` | `clean` |
+| `assert sum("a.py" in f and "__doc__" in f for f in erreurs) == 2` | reported | `clean` | `clean` |
+| Nested, chained and `lambda` comparisons | reported | `clean` | `clean` |
+| `if k == "__doc__": return getattr(x, k)`, same with `setattr`, `vars(x)[k]`, `vars(x)[k] = v` | reported | **`clean`** | reported |
+| `if k != "__doc__": return` followed by `setattr(x, k, v)` | reported | **`clean`** | reported |
+| `for k in dir(x): if k == "__doc__": sys.stdout.write(getattr(x, k))` | reported | **`clean`** | reported |
+| `for k, v in vars(x).items(): if k == "__doc__": return v` (also `zip`) | reported | **`clean`** | reported |
+| `getattr(x, k) if k == "__doc__" else None` | reported | **`clean`** | reported |
+| `"__doc__" in dir(x)`, `in vars(x)`, `in type(x).__dict__`, `not in x.__dict__`, through an alias `names = dir(x)` | reported | **`clean`** | reported |
+| Class with `__eq__` or `__contains__` that uses the key; same through `type(…, {"__eq__": …})` or `T.__eq__ = …` | reported | **`clean`** | reported |
+| `next(k for k in dir(str) if k == "__doc__")` then `getattr(str, key)` | reported | **`clean`** | reported |
+| `getattr(x, "__doc__") == y`, `x.__doc__ == "t"`, `vars(x)["__doc__"] == "t"`, `inspect.getdoc(x) == "t"`, walrus `(n := "__doc__") == w` | reported | reported | reported |
+
+### Cost
+
+The global control observed that the first version of the rule did work on every comparison and resolved aliases recursively, which grows exponentially on a diamond-shaped graph of assignments.
+
+In the final version:
+- A comparison without `"__doc__"` triggers no scope analysis. A file of 20,000 such comparisons calls `ast.unparse` 0 times.
+- Reuse is checked only for the operands of comparisons that hold `"__doc__"`, and only on nodes of the same type.
+- Origin from a namespace is propagated once per scope, iteratively, visiting each name once.
+
+Measured times:
+
+| Case | Recursive version | Final version |
 |---|---|---|
-| `if node.attr == "__doc__":` | `doc-reinjection@2` | `clean` |
-| `if getattr(t, "id", None) == "__doc__":` | `doc-reinjection@2` | `clean` |
-| `assert "__doc__" in message` | `doc-reinjection@2` | `clean` |
-| `name != "__" + "doc__" and "__doc__" not in {name}` | `doc-reinjection` | `clean` |
-| `getattr(x, "__doc__") == y` | `doc-reinjection@2:23` | `doc-reinjection@2:23` |
-| `x.__doc__ == "text"` | `doc-reinjection@2:12` | `doc-reinjection@2:12` |
-| `name = "__doc__"` then `getattr(x, name) == name` | `doc-reinjection@2:12` | `doc-reinjection@2:12` |
-| `setattr(x, "__" + "doc__", v) is None` | `doc-reinjection@2:23` | `doc-reinjection@2:23` |
-| `vars(x)["__doc__"] == "text"` | `doc-reinjection@2:20` | `doc-reinjection@2:20` |
-| `inspect.getdoc(x) == "text"` | `doc-reinjection@5:12` | `doc-reinjection@5:12` |
-| `"__doc__" == "__doc__"` as a statement | `inert-string@1:1` | `inert-string@1:1` |
+| 22-level diamond | 34.5 s | 0.12 s |
+| 200-level diamond | not measured | 0.14 s |
+| 800-link chain | not measured | 0.17 s |
 
-- Choice: in the AST, an expression that is directly an operand of an `ast.Compare` (its `left` or one of its `comparators`) is not reported for its folded value. Every other position still is: call argument, subscript, assignment, return, keyword argument, `match` case, collection element. `__doc__` and the readers as names or attributes are reported wherever they appear, comparisons included.
-- Alternatives rejected:
-  - Exempting every string under a comparison: `getattr(x, "__doc__") == y` would pass. The mutation test confirms it.
-  - Exempting by project, file or name: not generic.
-  - Tracking the data flow of the compared value: it would be larger, and a direct comparison operand cannot reach `getattr` or `setattr` in the same position.
-- Limits:
-  - A string compared indirectly, for example stored in a variable before the comparison or listed in a collection given to `in`, is still reported. That is conservative: the value may also be used for an access.
-  - A computed name, such as `getattr(x, key)` where `key` is not a literal, is not resolved. That limit is unchanged.
-- Mutation:
-  - Removing the exemption makes the three cases above fail.
-  - Widening it to every node under a comparison lets `getattr(x, "__doc__") == y` pass. The smoke test fails in both cases.
-- Version: `pdd-analyzers` 0.13.2.
+The smoke test checks a 60-level diamond and an 800-link chain, with and without a namespace origin.
+
+### Limits (conservative by choice)
+
+- Any reuse of the compared value in the scope keeps the finding, even when the program flow excludes `__doc__`, as in `[k for k in dir(x) if k != "__doc__"]` or `if k == "__doc__": continue` followed by another use of `k`. The analysis is not flow-sensitive.
+- Comparison methods defined in another module cannot be seen. A foreign `__eq__` that uses the key is the same limit as passing a dynamic name to `setattr` in that other module, which was not resolved before either.
+- A computed name that is not a literal, such as `getattr(x, key)` with `key` coming from elsewhere, is still not resolved.
+
+### Evidence
+
+- **Smoke test:** each case above is in `analyzers-smoke-test.mjs`.
+- **Mutations:** removing any one of the four conditions, or the propagation, makes a named case fail:
+  - the comparison-method condition: `doc-operator-eq.py`;
+  - reuse: `doc-compared-reused.py`;
+  - namespace origin: `doc-member-dir.py`;
+  - bound together: `doc-guarded-zip.py`;
+  - iterative propagation: `doc-diamond-namespace.py`.
+- **Recursive version with the other conditions:** this was not run to its end, because the run was stopped.
+
+### Versions
+
+- `pdd-analyzers` moves from 0.13.1 to 0.13.2: a compatible fix, with no change to the report schema, the exit codes or the rule.
+- ShipGuard moves from 2.19.0 to 2.19.1: a patch release that ships that package and the README fix. Tag `v2.19.0` stays as it is.
+- `release/inputs.json` is pinned to the final analyzer tree.
+
+### README presentation (same lot)
+
+The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in example blocks and a raw HTML table, all present on `main`. The README was changed as follows:
+
+- **Comments in example blocks:** moved into the adjacent prose (labels, command tables, sentences). Every command and every comment text is kept.
+- **Six-module table:** now native `###` sections with the same text.
+- **`audit-results.toon` sample:** shown as three lines of inline code separated by Markdown hard line breaks, each line identical byte for byte. A fenced block cannot be used: an unlabeled, `text` or `console` block is probed as shell, and its `# bugs[…]` header reads as a comment, which leaves the file indeterminate. The `#` header is required data per `sg-code-audit/references/output-schema.md`.
 
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No release, tag or changelog entry. Only the separately versioned `pdd-analyzers` package changes version.
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.2).

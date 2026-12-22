@@ -33,6 +33,9 @@ with open(os.path.join(PACKAGE, "parameters.json"), encoding="utf-8") as handle:
     NAMES = json.load(handle)["python"]
 DOC_ATTRIBUTES = tuple(NAMES["documentation_attributes"])
 DOC_NAMES = DOC_ATTRIBUTES + tuple(NAMES["documentation_readers"])
+NAMESPACE_READERS = tuple(NAMES["namespace_readers"])
+NAMESPACE_ATTRIBUTES = tuple(NAMES["namespace_attributes"])
+COMPARISON_METHODS = tuple(NAMES["comparison_methods"])
 with open(os.path.join(PACKAGE, "messages.json"), encoding="utf-8") as handle:
     TEXTS = json.load(handle)
 
@@ -95,6 +98,91 @@ def pure(node):
     return False
 
 
+def guarded(tree):
+    candidates = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            values = [node.left, *node.comparators]
+            named = [value for value in values if fold(value) in DOC_ATTRIBUTES]
+            if named:
+                candidates.append((node, named, [value for value in values if fold(value) not in DOC_ATTRIBUTES]))
+    if not candidates:
+        return set()
+    spelled = {getattr(node, field, None) for node in ast.walk(tree) for field in ("id", "attr", "name", "arg", "value")}
+    if any(method in spelled for method in COMPARISON_METHODS):
+        return set()
+    scopes = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    owner, stack = {}, [(tree, tree)]
+    while stack:
+        node, scope = stack.pop()
+        owner[id(node)] = scope
+        inner = node if isinstance(node, scopes) else scope
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    operands = {id(operand) for node in ast.walk(tree) if isinstance(node, ast.Compare) for operand in [node.left, *node.comparators]}
+    wanted = {}
+    for node, _, others in candidates:
+        wanted.setdefault(id(owner[id(node)]), set()).update(ast.unparse(value) for value in others)
+    facts = {}
+
+    def accessor(node):
+        if isinstance(node, ast.Attribute) and node.attr in NAMESPACE_ATTRIBUTES:
+            return True
+        return isinstance(node, ast.Call) and (getattr(node.func, "id", None) in NAMESPACE_READERS or getattr(node.func, "attr", None) in NAMESPACE_READERS)
+
+    def learn(scope):
+        if id(scope) in facts:
+            return facts[id(scope)]
+        keys = wanted.get(id(scope), set())
+        kinds = {type(value) for node, _, others in candidates if owner[id(node)] is scope for value in others}
+        used, paired, direct, readers = set(), set(), set(), {}
+        for node in ast.walk(scope):
+            if type(node) in kinds and id(node) not in operands and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)):
+                text = ast.unparse(node)
+                if text in keys:
+                    used.add(text)
+            pairs = []
+            if isinstance(node, ast.Assign):
+                pairs = [(target, node.value) for target in node.targets]
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None:
+                pairs = [(node.target, node.value)]
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+                pairs = [(node.target, node.iter)]
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                pairs = [(item.optional_vars, item.context_expr) for item in node.items if item.optional_vars is not None]
+            for target, value in pairs:
+                names = [name.id for name in ast.walk(target) if isinstance(name, ast.Name)]
+                if not isinstance(target, ast.Name):
+                    paired.update(names)
+                inner = list(ast.walk(value))
+                if any(accessor(item) for item in inner):
+                    direct.update(names)
+                for item in inner:
+                    if isinstance(item, ast.Name):
+                        readers.setdefault(item.id, set()).update(names)
+        tainted, queue = set(direct), list(direct)
+        while queue:
+            for name in readers.get(queue.pop(), ()):
+                if name not in tainted:
+                    tainted.add(name)
+                    queue.append(name)
+        facts[id(scope)] = (used, paired, tainted)
+        return facts[id(scope)]
+
+    def open_value(value, scope):
+        used, paired, tainted = learn(scope)
+        if ast.unparse(value) in used:
+            return True
+        if any(accessor(item) or (isinstance(item, ast.Name) and item.id in tainted) for item in ast.walk(value)):
+            return True
+        return isinstance(value, ast.Name) and value.id in paired
+
+    exempt = set()
+    for node, named, others in candidates:
+        if not any(open_value(value, owner[id(node)]) for value in others):
+            exempt.update(id(value) for value in named)
+    return exempt
+
+
 def python(text):
     lines = io.StringIO(text, newline=None).readlines() or [""]
     try:
@@ -115,12 +203,10 @@ def python(text):
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
                 documented.add(id(first))
     nested = set()
-    compared = set()
+    compared = guarded(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.JoinedStr):
             nested.update(id(part) for part in node.values)
-        if isinstance(node, ast.Compare):
-            compared.update(id(operand) for operand in [node.left, *node.comparators])
     for node in ast.walk(tree):
         if id(node) in nested:
             continue
