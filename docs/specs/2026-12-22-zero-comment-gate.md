@@ -90,14 +90,11 @@ Each entry lists the constraint, the options, the choice, the reasons and the ev
 - Choice: opt-in through `SHIPGUARD_WRITE_GATE=1`, like the dialogue hooks. The result is reported
   as `additionalContext` and is silent when clean. Blocking review or delivery is left to the
   caller, which reads the gate's exit code.
-- Shell coverage: a `PreToolUse` snapshot of modified and untracked Git files (size and
-  modification time), compared after the command. Without a snapshot, every modified or untracked
-  file is checked, which can over-report but never under-reports. Outside Git, the hook states that
-  coverage is unknown.
-- Evidence: the hook smoke test runs in a temporary Git repository. It covers opt-in, Write/Edit,
-  relative paths, reads ignored, patches (add, update, move, delete), shell snapshots, the fallback,
-  silent shells, unknown coverage, an absent `pdd` and agreement between `hooks.json` and
-  `WRITE_TOOLS`. Patch, snapshot and declared-path mutations each fail the test.
+- Correction after review of `0437260b`: the first version overstated its shell coverage. It
+  compared `git status` before and after, so it missed files committed by the same command,
+  nested repositories, ignored files, failed commands and versions committed then rewritten. Its
+  `git status` also rewrote `.git/index`. See D10 for the replacement.
+- Evidence: see D10.
 
 ## D8. Output through pipes
 
@@ -149,8 +146,50 @@ Each entry lists the constraint, the options, the choice, the reasons and the ev
     YAML detection, the JSON root check, the permission check or the link check each fails the
     analyzer test.
 
+## D10. Corrections after review of `0437260b` and `cb9f3a93`
+
+Two reviews refused `0437260b`. Every case they gave was replayed on `cb9f3a93` before changing code.
+
+| Case from the reviews | `cb9f3a93` | Now |
+|---|---|---|
+| `grep "fin$" a.txt # note`, `echo "$'" # note` | `clean` | `comment` found |
+| `echo "${x:-it's}" # note` | `invalid` | `indeterminate`: bash 3.2 and bash 4.3+ disagree |
+| `a: \| # note` in YAML | `indeterminate`, comment not reported | comment found and file `indeterminate` |
+| Python with CR line ends | comment at a wrong position | right position |
+| Here-document to `python3`, PL/pgSQL body | `clean` | analyzed, `comment` found |
+| Workflow `run: \|` | `indeterminate` | unchanged |
+| JS prologue sentence, parenthesized string | `clean` | `inert-string` |
+| f-string statement, `getattr(x, '__doc__')`, `inspect.getdoc`, `cfg_attr(..., doc = ...)` | `clean` | `inert-string` or `doc-reinjection` |
+| Empty `.mjs` in a batch | `clean` (whole batch failed on `0437260b`) | `clean`, test added |
+| Unbalanced Rust or SQL | `clean` | `invalid` |
+| Analyzer report without `sha256`, `clean` with a finding, contradicting exit code | gate exit 0 | gate exit 2 |
+| Shell write then commit, nested repository, ignored file, failed command, commit then rewrite | silent | reported, or listed as not checked |
+| `Write` citing `*** Begin Patch`, patch deleting then adding a file | silent | reported |
+| Pre-command check | rewrote `.git/index` | reads only |
+| Unlabeled, `text` or indented Markdown block hiding a comment (requested with the reviews) | `clean` | `indeterminate` |
+
+- Shell writes: the hook now records a start time and compares file change times (`ctime`) under
+  the work tree, which a command cannot set back. Options considered: a `git status` snapshot with
+  ignored files (large, and it still rewrites the index); file-system events (not portable, no
+  dependency allowed in the core); a change-time walk (chosen; 15 ms for this repository's 952
+  entries). Commits are taken from the reflog, by committer time, and analyzed as committed.
+- Ignored files are not analyzed: build outputs and caches would turn every test run into
+  `uncovered` reports. They are listed as not checked, which is the coverage-unknown answer the
+  review allowed.
+- Unlabeled Markdown blocks: Python, JavaScript and shell are probed by parsing. SQL and Rust have
+  lexers only, so any `--` or `//` would refuse CLI options, table rules and URLs (29 of the 121
+  unlabeled blocks of this repository with a plain SQL probe). A comment written as in code (`--`,
+  `//` or `/*` followed by a blank) is refused; that rule refuses none of the 121 blocks here and
+  none of the pilot's.
+- Prose in code: reasons and operator messages moved to `messages.json` files; directive and
+  documentation names to `parameters.json`. Rendered texts are unchanged.
+- Mutation checks: disabling any of the 21 new analyzer rules, the 2 lexer probe rules, the 4 gate
+  consistency rules or the 8 hook rules makes the corresponding smoke test fail.
+- Pilot recipe, unchanged public files of the rule provider: `60c98271` has 23 documents and 3
+  parameter files, its decision-journal branch 24 and 24, all `clean`.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No release, tag, version bump or changelog entry.
+- No release, tag or changelog entry. Only the separately versioned `pdd-analyzers` package changes version.

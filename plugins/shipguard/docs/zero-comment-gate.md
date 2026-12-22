@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.2.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.3.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -62,7 +62,7 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 |---|---|
 | 0 | Every file analyzed and free of findings; rule consistent or verified |
 | 1 | Certain syntactic findings in at least one file |
-| 2 | Tooling cannot be trusted: `pdd` or an analyzer missing or failing, malformed analyzer report, or a file changed during the check (`stale`) |
+| 2 | Tooling cannot be trusted: `pdd` or an analyzer missing or failing, malformed analyzer report, a report that contradicts itself (a read file without `sha256`, `clean` with findings, `violations` without one, an analyzer exit code that differs from its statuses), or a file changed during the check (`stale`) |
 | 3 | Incomplete as declared: format not covered, indeterminate or unparsable file, missing input, rule fingerprint mismatch or invalid rule text, usage error |
 
 ### File statuses
@@ -77,10 +77,12 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 | `comment` | Any comment, including documentation comments and directives written as comments (`# type:`, `// @ts-ignore`, encoding cookies) |
 | `shebang` | Interpreter line at the top of the file |
 | `docstring` | Python module, class or function docstring |
-| `inert-string` | String expression statement with no effect (Python, JS/TS outside the directive prologue) |
-| `doc-reinjection` | `__doc__` read or written (Python), `#[doc = ...]` attribute (Rust) |
+| `inert-string` | String expression statement with no effect: Python strings and f-strings; JS/TS strings, parenthesized strings and template literals, including prologue strings that are not a known directive |
+| `doc-reinjection` | Python: `__doc__`, `getdoc` or `getcomments` as a name, attribute, string or import. Rust: `doc` anywhere inside an attribute, `cfg_attr` included |
 
-`inventory` lists literals that contain whitespace, and JS directive prologues, with their positions.
+`inventory` lists literals that contain whitespace, here-documents that feed no interpreter, and JS
+directives, with their positions. Known directives (`parameters.json`): `use strict`, `use asm`,
+`use client`, `use server`, `use cache`, `use memo`, `use no memo`.
 They are not findings: whether such text is code, a parameter or a resource is decided by reviewing
 its consumers.
 
@@ -100,10 +102,27 @@ its consumers.
 Everything else is `uncovered` (exit 3), including HTML (`.html`, `.htm`), other mixed formats
 (Vue, MDX, notebooks), JSONC, plain text, Makefiles, zsh and files that are not UTF-8. HTML is
 refused rather than analyzed: its script, style, event-handler and comment regions would need a
-full HTML tokenizer, which this package does not provide. Dialect-dependent constructs are Dialect-dependent constructs are
+full HTML tokenizer, which this package does not provide. Dialect-dependent constructs are
 `indeterminate`: `#` or a backslash in a standard SQL string, nested SQL block comments, a `case`
-statement inside a nested shell command, `#` at a word start inside `(( ))`, and command
-substitutions containing `#` inside an expanding here-document.
+statement inside a nested shell command, `#` at a word start inside `(( ))`, command
+substitutions containing `#` inside an expanding here-document, and a single quote inside a
+double-quoted `${...}` (bash 3.2 reads it as a quote, bash 4.3 and later as a character).
+
+Rust and SQL are lexed, not parsed: the lexers check strings, comments and balanced delimiters,
+not the grammar.
+
+### Embedded code
+
+Code carried inside another file is analyzed in its own language and reported at its position in
+the outer file, up to four levels deep:
+
+| Carrier | Analyzed as | Refused (`indeterminate`) |
+|---|---|---|
+| Shell here-document on a line that runs `python*`, `pypy*`, `node`, `bash`, `sh`, `dash`, `source`, `.` or `eval` | That language, when the delimiter is quoted or the body has no `$`, backquote or backslash | Expanding body; `ruby`, `perl`, `php`, `lua`, `Rscript`, `osascript`, `psql`, `sqlite3`, `mysql`, `deno`, `bun`, `tsx`, `ts-node`, `zsh`, `ksh`, `fish`, `pwsh`, `tclsh`, `expect`; more than one interpreter; a command word that is not literal |
+| SQL `AS $$...$$` or `DO $$...$$` | `sql`/`plpgsql` as SQL, `plpython3u` as Python, `plv8` as JavaScript (`DO` defaults to `plpgsql`) | Other languages, no declared language, a body written as a quoted string |
+| Markdown fence in a covered language, front matter | That language | See Categories |
+
+Other here-documents are data and go to `inventory`.
 
 ### Categories
 
@@ -125,15 +144,24 @@ A Markdown file is `documentation` and `clean` only when all of these hold:
 - The whole file is not also a valid Python or JavaScript program containing an acting statement: a call, import, declaration, assignment, control statement or tagged template call.
 - No interpreter line (`#!`) and no executable permission bit.
 
-Indented code blocks are displayed text, so they are treated as inert. Refusals are reported as
+Unlabeled fences, inert fences and indented code blocks are probed: such a block is refused when it
+is also valid Python, JavaScript or shell containing a comment, or when the SQL or Rust lexer finds
+a comment written as in code (`--`, `//` or `/*` followed by a blank or the end of the line).
+Declaring the block's language makes it analyzed instead. Refusals are reported as
 `indeterminate` (exit 3) with the first reason and line. Findings from embedded blocks are still
 listed.
 
-Limits: shell commands cannot be told apart from prose, so a shell script saved as `.md` without a
-`#!` line or executable bit is accepted as documentation. A string value in parameters may still be
-executed by its consumer; single-line values are listed in `inventory` for review. The permission
-check reads the file that is analyzed: a caller that copies a write to a temporary file must give the
-copy the captured mode.
+### Limits
+
+What the gate cannot decide is either refused or listed here.
+
+- Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
+- Code passed as an argument (`python3 -c`, `node -e`, `bash -c`), stored in a variable then run by `eval`, or written to a file executed later is a literal: it goes to `inventory`, it is not analyzed.
+- Here-documents read by a command outside the interpreter list above are treated as data.
+- A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused.
+- In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
+- Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.
+- The permission check reads the file that is analyzed: a caller that copies a write to a temporary file must give the copy the captured mode.
 
 ## Write hook
 
@@ -143,19 +171,31 @@ Disabled unless the session environment sets:
 export SHIPGUARD_WRITE_GATE=1
 ```
 
-On `PostToolUse` for `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `apply_patch` and shell tools it
-runs the gate on the whole of every written file and adds the result to the agent context
-(`additionalContext`). It does not block, revert or edit anything and is silent when the gate
-returns 0.
+On `PostToolUse` for `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `apply_patch` and shell tools,
+and on `PostToolUseFailure` for shell tools, it runs the gate on the whole of every written file
+and adds the result to the agent context (`additionalContext`). It does not block, revert or edit
+anything and is silent when the gate returns 0.
 
-| Tool input | Files checked |
+| Tool | Files checked |
 |---|---|
-| `file_path`, `notebook_path`, `path` | That file, relative to the session `cwd` |
-| Patch text (`*** Begin Patch`) | Added, updated and moved-to files; deleted and moved-from files are skipped |
-| Shell command in a Git work tree | Files whose size or modification time changed since `PreToolUse`; every modified or untracked file when no snapshot exists |
-| Shell command outside a Git work tree | None; the hook reports that coverage is unknown |
+| `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | The declared `file_path`, `notebook_path` or `path`, relative to the session `cwd` |
+| `apply_patch` | Files added, updated or moved to, in patch order; a file deleted then added again is checked |
+| Shell tools | Every file under the Git work tree, or under the session directory outside Git, whose change time (`ctime`) is newer than the `PreToolUse` snapshot, nested repositories included and `.git` skipped except `.git/hooks`; and every file of each commit created during the command, as committed |
 
-The shell snapshot is a temporary file keyed by session and tool-use id, removed after use.
+The `PreToolUse` snapshot of a shell command holds only the start time and the commits already
+known. It runs no `git status` and writes nothing in the repository. It is a temporary file keyed
+by session and tool-use id, removed after use; snapshots older than a day are removed. The change
+time cannot be set back without changing the system clock, so a copy that keeps an old modification time is still seen.
 
-Limits: shell writes to ignored files or outside the work tree, writes by MCP tools, and versions
-overwritten before the hook runs are not observed. A complete write journal belongs to the caller.
+Reported as coverage unknown (exit 3), not silently skipped:
+
+- files ignored by Git that the command wrote (count and examples);
+- a shell command without a snapshot;
+- more than 200,000 entries under the walked directory, more than 400 written files, or more than 50 new commits.
+
+Limits: writes outside the walked directory (for example `/tmp` or a parent directory), writes by
+MCP tools, and intermediate versions that were overwritten before the command ended without being
+committed are not observed. Commits are found through the reflog with a committer time not older
+than the command: a commit with a forged committer date or created without updating any ref is not
+checked. A complete write journal belongs to the caller.
+
