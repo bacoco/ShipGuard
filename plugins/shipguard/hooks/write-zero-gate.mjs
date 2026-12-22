@@ -153,7 +153,9 @@ export function writtenFiles(input, scratch) {
   const commits = newCommits(walked.repositories, since).filter(item => !known.includes(item.commit));
   if (commits.length > LIMITS.commits) notes.push(say('commits', { limit: LIMITS.commits }));
   const labels = extractCommits(commits.slice(0, LIMITS.commits), scratch, cwd);
-  return { files: [...walked.files.filter(path => !ignored.has(path)), ...labels.keys()], notes, labels };
+  const kept = walked.files.filter(path => !ignored.has(path));
+  if (kept.length) notes.push(say('versions', { count: kept.length }));
+  return { files: [...kept, ...labels.keys()], notes, labels };
 }
 
 export function message(report, cwd, notes = [], labels = new Map()) {

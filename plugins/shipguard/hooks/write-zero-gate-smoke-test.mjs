@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { WRITE_TOOLS } from './write-zero-gate.mjs';
+import { SHELL_TOOLS, WRITE_TOOLS } from './write-zero-gate.mjs';
 
 const hook = join(import.meta.dirname, 'write-zero-gate.mjs');
 const temp = mkdtempSync(join(tmpdir(), 'write-zero-gate-smoke-'));
@@ -75,9 +75,9 @@ try {
   git('commit', '-qm', 'tracked');
 
   let calls = 0;
-  const shell = (command, event = 'PostToolUse') => {
+  const shell = (command, event = 'PostToolUse', tool = 'Bash') => {
     const id = `shell-${++calls}`;
-    const pre = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo, session_id: 's', tool_use_id: id };
+    const pre = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: repo, session_id: 's', tool_use_id: id };
     assert.equal(run(pre), null);
     const done = spawnSync('sh', ['-c', command], { cwd: repo });
     const result = run({ ...pre, hook_event_name: event });
@@ -88,7 +88,18 @@ try {
   const made = shell('printf "echo hi # shell\\n" > made.sh').output;
   assert.match(made, /made\.sh: violations/);
   assert.doesNotMatch(made, /commented\.py|added\.py|marker\.py/, 'files unchanged by the shell command are not re-reported');
-  assert.equal(shell('printf "echo hi\\n" > quiet.sh').output, null, 'a conforming shell write is silent');
+  const quietWrite = shell('printf "echo hi\\n" > quiet.sh').output;
+  assert.match(quietWrite, /exit 3/, 'a shell write without a version journal is never reported as verified');
+  assert.match(quietWrite, /1 files were written by this shell command: only their final and committed versions are checked/);
+  assert.doesNotMatch(quietWrite, /quiet\.sh: /, 'the final version itself is clean');
+  const overwritten = shell('printf "x = 1  # note\\n" > twice.py && printf "x = 1\\n" > twice.py').output;
+  assert.match(overwritten, /intermediate versions are not observed\. Coverage is unknown/, 'a version overwritten within one command is declared unobserved');
+  for (const tool of SHELL_TOOLS) {
+    const twice = shell(`printf "y = 2  # note\\n" > ${tool}.py && printf "y = 2\\n" > ${tool}.py`, 'PostToolUse', tool);
+    assert.match(twice.output, /exit 3/, tool);
+    assert.match(twice.output, /Coverage is unknown, not verified/, tool);
+    assert.equal(twice.event, 'PostToolUse', tool);
+  }
   assert.equal(shell('true').output, null, 'a shell command that writes nothing is silent');
   const committed = shell('printf "echo a # c\\n" > kept.sh && git add kept.sh && git -c user.email=f@example.test -c user.name=F commit -qm kept').output;
   assert.match(committed, /kept\.sh as committed in [0-9a-f]{12}: violations/, 'a write committed by the same command is checked in the commit');

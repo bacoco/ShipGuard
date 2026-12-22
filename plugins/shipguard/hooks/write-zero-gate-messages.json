@@ -15,5 +15,6 @@
   "skipped": "{count} more written files were not checked. Coverage is unknown, not verified.",
   "commits": "More than {limit} commits were created: the others were not checked. Coverage is unknown, not verified.",
   "crash": "ShipGuard write gate could not run: {error}. Coverage is unknown, not verified.",
-  "incomplete": "the gate exited with {status} without a complete JSON report"
+  "incomplete": "the gate exited with {status} without a complete JSON report",
+  "versions": "{count} files were written by this shell command: only their final and committed versions are checked, intermediate versions are not observed. Coverage is unknown, not verified."
 }
