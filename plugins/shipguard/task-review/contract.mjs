@@ -153,10 +153,10 @@ function entryNature(path, content) {
 
 function natureMismatches(projection) {
   const found = [];
-  for (const key of ['old_code_entries', 'new_code_entries', 'parameters', 'resources']) {
+  for (const key of ['new_code_entries', 'parameters', 'resources']) {
     for (const entry of Array.isArray(projection?.[key]) ? projection[key] : []) {
       const nature = entryNature(entry?.path, entry?.content);
-      if (key.endsWith('code_entries') ? nature === 'data' : nature === 'code') found.push({ code: 'entry_nature_mismatch', field: `${key}:${normalizeString(entry?.path)}` });
+      if (key === 'new_code_entries' ? nature === 'data' : nature === 'code') found.push({ code: 'entry_nature_mismatch', field: `${key}:${normalizeString(entry?.path)}` });
     }
   }
   return found;

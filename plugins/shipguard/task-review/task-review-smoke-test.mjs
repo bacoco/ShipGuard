@@ -1461,6 +1461,30 @@ try {
   assert.ok(choiceAsCodeErrors.includes('entry_nature_mismatch:new_code_entries:choice.json'), JSON.stringify(choiceAsCodeErrors));
   const drifted = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: repoDir, baseRef: initialHead, parameters: [{ path: 'choice.json', content: '{"max": 4}\n' }] });
   assert.ok(buildAgentInputBundle(drifted, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'blind_blocked_new_code_entry_mismatch' && e.field === 'choice.json'));
+  const priorRepo = mkdtempSync(resolve(tmpdir(), 'shipguard-prior-'));
+  try {
+    const g = (...args) => execFileSync('git', ['-C', priorRepo, ...args], { encoding: 'utf8' }).trim();
+    g('init', '-q');
+    g('config', 'user.email', 'fixture@example.invalid');
+    g('config', 'user.name', 'Fixture Author');
+    const priorFiles = { 'app.js': "import { readFileSync } from 'node:fs';\nconsole.log(JSON.parse(readFileSync('limits.json', 'utf8')).max);\n", 'limits.json': '{"max": 7}\n', 'res/old.yaml': 'mode: active\n' };
+    for (const [path, text] of Object.entries(priorFiles)) { mkdirSync(resolve(priorRepo, path, '..'), { recursive: true }); writeFileSync(resolve(priorRepo, path), text); }
+    g('add', '.');
+    g('commit', '-q', '-m', 'base');
+    const priorHead = g('rev-parse', 'HEAD');
+    writeFileSync(resolve(priorRepo, 'limits.json'), '{"max": 9}\n');
+    unlinkSync(resolve(priorRepo, 'res/old.yaml'));
+    const changed = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: priorRepo, baseRef: priorHead, old_code_entries: [{ path: 'limits.json', content: priorFiles['limits.json'] }, { path: 'res/old.yaml', content: priorFiles['res/old.yaml'] }], new_code_entries: [], parameters: [{ path: 'limits.json', content: '{"max": 9}\n' }] });
+    assert.deepEqual(changed.code_entry_mismatches, []);
+    const changedBundle = buildAgentInputBundle(changed, { target: 'agent-b-blind', sentinels: [] });
+    assert.equal(changedBundle.ok, true, JSON.stringify(changedBundle.errors));
+    assert.deepEqual(changedBundle.bundle.old_code_entries.map((entry) => entry.content), [priorFiles['limits.json'], priorFiles['res/old.yaml']]);
+    assert.ok(!evaluateReviewState(makeValidState(changed)).errors.some((e) => ['entry_nature_mismatch', 'missing_old_code_entry_coverage', 'missing_new_code_entry_coverage'].includes(e.code)));
+    const withoutPrior = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: priorRepo, baseRef: priorHead, old_code_entries: [], new_code_entries: [], parameters: [{ path: 'limits.json', content: '{"max": 9}\n' }] });
+    assert.deepEqual(buildAgentInputBundle(withoutPrior, { target: 'agent-b-blind', sentinels: [] }).errors.map((e) => `${e.code}:${e.field}`).sort(), ['blind_blocked_missing_old_code_entry_coverage:limits.json', 'blind_blocked_missing_old_code_entry_coverage:res/old.yaml']);
+  } finally {
+    rmSync(priorRepo, { recursive: true, force: true });
+  }
   const omitted = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: repoDir, baseRef: initialHead });
   assert.deepEqual(buildAgentInputBundle(omitted, { target: 'agent-b-blind', sentinels: [] }).errors.map((e) => `${e.code}:${e.field}`), ['blind_blocked_missing_new_code_entry_coverage:choice.json']);
   assert.equal(readFileSync(resolve(repoDir, 'choice.json'), 'utf8'), choiceText);

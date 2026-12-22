@@ -446,3 +446,18 @@ In a throwaway copy, each of these 7 changes makes the smoke test fail:
 **Limits**
 - An unknown extension declared as code keeps the full choice check and is not refused.
 - A choice stated in prose without a choice key, and a paraphrased explanation, are not detected.
+
+**Correction after reviews A and B of `d00705cd`.** As relayed by the requester, both reviews found the same regression, also on `main` `260564b0`.
+- The case: a consumed JSON parameter changed from 7 to 9. Coverage required its previous bytes in `old_code_entries`, and the nature check then refused that entry as data in a code section.
+- The effect: no section could hold the previous version, so modifying or deleting a parameter or a resource was impossible.
+- The fix: `old_code_entries` holds the previous bytes of every modified or deleted file, whatever its nature. The nature check covers only `new_code_entries`, `parameters` and `resources`.
+
+The smoke test runs a real repository:
+- `limits.json` changes from 7 to 9 and is read by `app.js`;
+- `res/old.yaml` is deleted;
+- the blind bundle is built, and both previous versions reach B byte for byte;
+- without the previous versions, the bundle is refused for each file (`blind_blocked_missing_old_code_entry_coverage`).
+
+Putting the nature check back on `old_code_entries` makes the smoke test fail. The CLI contract is the same as at `f4a6409b` for `old_code_entries`: clients that already sent data files there keep working.
+
+**Limit reported by review A `7960800988`.** A reason of any length is matched as a whole phrase, in code as well. A one-word reason such as `Simpler` therefore refuses unrelated product text such as `"Simpler setup for new users"`. The refusal names the file, and nothing is removed; the author can reword the journal reason. This follows the requester's instruction to include short reasons.
