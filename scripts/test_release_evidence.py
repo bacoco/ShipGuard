@@ -1,8 +1,10 @@
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -23,6 +25,45 @@ def commit(root):
     release.git(root, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                 "commit", "-qm", "Fixture")
     return release.git(root, "rev-parse", "HEAD").decode().strip()
+
+
+def test_members():
+    def archive(*entries):
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode="w:gz") as tar:
+            for entry in entries:
+                tar.addfile(entry)
+        return release.unpack(stream.getvalue())
+
+    markets = [tarfile.TarInfo(name) for name in sorted(release.MARKETS)]
+    assert archive(*markets).keys() == release.MARKETS
+    expect(ValueError, lambda: archive(markets[0]))
+    link = tarfile.TarInfo("analyzers/link")
+    link.type, link.linkname = tarfile.SYMTYPE, markets[0].name
+    unsafe = tarfile.TarInfo("analyzers/writable")
+    unsafe.mode = 0o666
+    for entry in (markets[0], link, unsafe, tarfile.TarInfo("analyzers/../other"),
+                  tarfile.TarInfo("analyzers/a\\b"), tarfile.TarInfo("other")):
+        expect(ValueError, lambda: archive(*markets, entry))
+
+
+def test_dependencies(tree, inputs):
+    def install(args, *, cwd, check):
+        assert args[:2] == ["npm", "ci"] and check
+        path = cwd / "node_modules/example/index.js"
+        if linked:
+            path.parent.mkdir(parents=True)
+            path.symlink_to(cwd / "package.json")
+        else:
+            write(path, "export default 1")
+
+    with patch("subprocess.run", side_effect=install):
+        linked = False
+        files = tree.copy()
+        release.dependencies(files, inputs)
+        assert files["analyzers/node_modules/example/index.js"] == (0o644, b"export default 1")
+        linked = True
+        expect(ValueError, lambda: release.dependencies(tree.copy(), inputs))
 
 
 def test(work):
@@ -60,6 +101,7 @@ def test(work):
                 "source_sha256": release.fingerprint(tree, "analyzers")}
     inputs = source / "release/inputs.json"
     write(inputs, {"rule": identity, "analyzers": declared})
+    test_dependencies(tree, json.loads(inputs.read_bytes()))
     gate = plugin / "cli/zero-comment-gate.mjs"
     write(gate, """import { available } from '../../../analyzers/index.mjs'
 import { readFileSync } from 'node:fs'
@@ -123,14 +165,25 @@ process.exitCode = code
             write(out / release.MANIFEST, changed)
             expect(ValueError, lambda: release.verify(out, tag, head))
         write(out / release.MANIFEST, manifest)
-        bundle.write_bytes(blob + b"alteration")
-        expect(ValueError, lambda: release.verify(out, tag, head))
+        for damaged in (blob + b"alteration", blob[:-1]):
+            bundle.write_bytes(damaged)
+            expect(ValueError, lambda: release.verify(out, tag, head))
+        bundle.unlink()
+        expect(FileNotFoundError, lambda: release.verify(out, tag, head))
         bundle.write_bytes(blob)
-        gh.side_effect = subprocess.CalledProcessError(1, "gh")
+    (work / "gh").symlink_to(shutil.which("false"))
+    with patch.dict(os.environ, PATH=str(work)):
         expect(subprocess.CalledProcessError, lambda: release.verify(out, tag, head))
     print(release.MESSAGES["verification_pass"])
 
     failed = work / "failed"
+    build(failed, "expected a stable tag", version=tag + "-rc.1")
+    original = gate.read_bytes()
+    release.git(source, "update-index", "--assume-unchanged", gate.relative_to(source))
+    gate.write_bytes(original + b"\n")
+    build(failed, "changed source " + str(gate.relative_to(source)))
+    gate.write_bytes(original)
+    release.git(source, "update-index", "--no-assume-unchanged", gate.relative_to(source))
     build(failed, "stale source commit", "0" * 40)
     build(failed, "plugin tag mismatch", version="v0.0.0")
     write(inputs, {"rule": {**identity, "sha256": "0" * 64}, "analyzers": declared})
@@ -171,4 +224,5 @@ def expect(error, action):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, HOME=work)
+        test_members()
         test(Path(work))

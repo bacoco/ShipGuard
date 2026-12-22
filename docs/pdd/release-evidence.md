@@ -191,3 +191,26 @@ completed. The manual release example was exercised with both commands
 replaced by shell functions. A verification failure skipped the second
 command. On success it received both file paths including a directory with
 spaces. No hosted signature, release or installation was produced.
+
+### Review A follow-up, 2026-12-22
+
+At `6deab601` the [manual procedure](../../AGENTS.md#release-preparation)
+already runs verification before creating a release with both attachments.
+Keep the existing production checks. In a disposable clone, four independent
+changes each left the rehearsal green. To reproduce, start each run from
+the same revision, make just one edit in `scripts/release_evidence.py` and
+run `python3 scripts/test_release_evidence.py`.
+
+| Edit in the disposable copy | What the rehearsal must detect |
+| --- | --- |
+| Set `check=False` on the gh invocation | A failed process must stop verification of otherwise valid assets. |
+| Replace `path not in files` with `True` | A repeated archive name must fail before extraction. |
+| Replace `not file.is_symlink()` with `True` | Installed dependency links must fail while ordinary files retain their bytes. |
+| Replace the blob ID comparison with `True` | Changed bytes must stop staging even when Git reports a clean tree. |
+
+An unconditional mock exception hid the first regression. Use a failing
+local process for that case and retain the argument check for the policy.
+Exercise archive parsing directly so the outer digest cannot mask a missing
+member check. Supply a controlled npm output directory and change only a
+fixture Git index to isolate the last two checks. Keep the ordinary repeat
+build as the positive control. None of these fixtures can attest a release.
