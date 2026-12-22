@@ -1,0 +1,968 @@
+[
+  {
+    "file": "a-direct-c.sh",
+    "lines": [
+      "python3 -c 'import sys; print(sys.stdin.read(), end=\"\")' <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "a-note-later.sh",
+    "lines": [
+      ": \"This explains why the next step runs twice\"",
+      "echo step",
+      "true; v=\"$_\"",
+      "echo \"$v\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "a-note-nested.sh",
+    "lines": [
+      ": \"Order accepted\"",
+      "x=$(printf \"%s\" \"$_\")",
+      "echo \"$x\""
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "a-note-read.sh",
+    "lines": [
+      ": \"Order accepted\"",
+      "echo \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "a-note.sh",
+    "lines": [
+      ": \"This explains why the next step runs twice\"",
+      "echo step"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "a-pipe-c.sh",
+    "lines": [
+      "cat <<'X' |",
+      "# data line",
+      "X",
+      "python3 -c 'import sys; print(sys.stdin.read(), end=\"\")'"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "a-pipe-tool.sh",
+    "lines": [
+      "cat <<'X' |",
+      "# data line",
+      "X",
+      "python3 tool.py"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "a-wrap.rs",
+    "lines": [
+      "macro_rules! wrap { ($($t:tt)*) => { $($t)* } }",
+      "wrap! {",
+      "    fn main() {",
+      "        \"this explains why we print x\";",
+      "        println!(\"x\");",
+      "    }",
+      "}"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "b-devstdin.sh",
+    "lines": [
+      "python3 /dev/stdin <<'PY'",
+      "print(42) # body comment",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "b-env-spaced.sh",
+    "lines": [
+      "cmd=python3",
+      "env -i \"$cmd\" <<'PY'",
+      "print(42) # body comment",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "b-env-tight.sh",
+    "lines": [
+      "cmd=python3",
+      "env -i \"$cmd\" <<'PY'",
+      "print(42)# body comment",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "b-nested-macro-empty.rs",
+    "lines": [
+      "macro_rules! say {",
+      "    ({ $s:literal; }) => { println!(\"{}\", $s) };",
+      "    ({}) => {};",
+      "}",
+      "fn main() {",
+      "    say! { {} }",
+      "}"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "b-nested-macro.rs",
+    "lines": [
+      "macro_rules! say {",
+      "    ({ $s:literal; }) => { println!(\"{}\", $s) };",
+      "    ({}) => {};",
+      "}",
+      "fn main() {",
+      "    say! { { \"Order accepted\"; } }",
+      "}"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "b-timeout-tight.sh",
+    "lines": [
+      "cat <<'PY' |",
+      "print(42)# body comment",
+      "PY",
+      "timeout 5 'python3'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "bashc.sh",
+    "lines": [
+      "bash -c 'read x; echo $x' <<'EOF'",
+      "# shown",
+      "EOF"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "catdata.sh",
+    "lines": [
+      "cat <<'X'",
+      "keep # this data",
+      "X"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "colon-redirect.sh",
+    "lines": [
+      ": \"a note here\" > out.txt"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "colon-underscore.sh",
+    "lines": [
+      ": \"Order accepted\"",
+      "printf '%s\\n' \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "colon.sh",
+    "lines": [
+      ": \"This explains why we echo ok\"",
+      "echo ok"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "colondyn.sh",
+    "lines": [
+      ": \"$(echo side effect)\"",
+      ": <<END",
+      "$(echo side effect)",
+      "END"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "colonheredoc.sh",
+    "lines": [
+      ": <<'END'",
+      "This explains why we echo ok: historical reasons.",
+      "END",
+      "echo ok"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "colonok.sh",
+    "lines": [
+      ": \"${NAME:=default value}\"",
+      ": > \"out file\"",
+      "while :; do break; done",
+      "echo \"$NAME\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "d1.sh",
+    "lines": [
+      "python3 -c 'print(input())' <<'DATA'",
+      "# Order accepted",
+      "DATA"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "d2.sh",
+    "lines": [
+      "python3 -c 'print(input())' <<'DATA'",
+      "Order accepted",
+      "DATA"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "d3.sh",
+    "lines": [
+      "python3 - <<'PY'",
+      "print(42) # body comment",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "do-quoted.sql",
+    "lines": [
+      "DO LANGUAGE \"plpgsql\" $$ BEGIN",
+      "-- body comment",
+      "RAISE NOTICE 'hello';",
+      "END $$;"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "do.sql",
+    "lines": [
+      "DO LANGUAGE plpgsql $$ BEGIN",
+      "-- body comment",
+      "RAISE NOTICE 'hello';",
+      "END $$;"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "envpy.sh",
+    "lines": [
+      "x=1 env python3 <<'EOF'",
+      "print(1) # c",
+      "EOF"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "escaped.sh",
+    "lines": [
+      "pyth\\on3 <<'PY'",
+      "print(42) # body comment",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "grep-arg.sh",
+    "lines": [
+      "cat <<'X' |",
+      "python3 # this is data",
+      "X",
+      "grep python3"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "keep.rs",
+    "lines": [
+      "fn main() { let s = \"keep this text\"; println!(\"{}\", s); let a = [\"x y\"; 2]; let f = || \"x y\"; }",
+      "fn g() -> &'static str { \"tail value here\" }"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "lang.sql",
+    "lines": [
+      "CREATE FUNCTION \"language\"() RETURNS int AS $$ SELECT 1; -- why $$ LANGUAGE sql;"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@1"
+    ]
+  },
+  {
+    "file": "lit.sh",
+    "lines": [
+      ": 'literal $_'",
+      "echo ok"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "macro-lines.rs",
+    "lines": [
+      "macro_rules! lines { ($($s:expr;)*) => { $(println!(\"{}\", $s);)* } }",
+      "fn main() {",
+      "    lines! {",
+      "        \"hello world\";",
+      "        \"second line\";",
+      "    }",
+      "}"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "macro.rs",
+    "lines": [
+      "macro_rules! say {",
+      "    ($s:literal;) => { println!(\"{}\", $s) };",
+      "    () => {};",
+      "}",
+      "fn main() {",
+      "    say! { \"Order accepted\"; }",
+      "}"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "mail.sh",
+    "lines": [
+      "mail -s hi me <<'EOF'",
+      "Hello there",
+      "EOF"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "nested.rs",
+    "lines": [
+      "fn main() {",
+      "    let v = vec![\"x y\"; 2];",
+      "    if true { \"inside if block note\"; }",
+      "    println!(\"{:?}\", v);",
+      "}"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@3"
+    ]
+  },
+  {
+    "file": "nodefile.sh",
+    "lines": [
+      "node app.js <<'EOF'",
+      "// data line",
+      "EOF"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "note.rs",
+    "lines": [
+      "fn main() { \"this explains the next line\"; }"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "notready.rs",
+    "lines": [
+      "fn main() {",
+      "    let ready = false;",
+      "    if !ready { \"this explains the next line\"; println!(\"done\"); }",
+      "}"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@3"
+    ]
+  },
+  {
+    "file": "ordinary.py",
+    "lines": [
+      "import json",
+      "x = 1"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "pipe.sh",
+    "lines": [
+      "cat <<'PY' |",
+      "print(42) # body comment",
+      "PY",
+      "python3"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "pipedata.sh",
+    "lines": [
+      "cat <<'X' |",
+      "keep # this data",
+      "X",
+      "grep keep"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "realcomment.sh",
+    "lines": [
+      "echo \"a # b\" # real"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@1"
+    ]
+  },
+  {
+    "file": "redefined.sh",
+    "lines": [
+      "function :() { echo hi; }",
+      ": \"a note here\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "redirected.sh",
+    "lines": [
+      "cat <<EOF > notes.txt | python3",
+      "hello # world",
+      "EOF"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "select.sql",
+    "lines": [
+      "SELECT $$ -- data $$;"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "sortpy.sh",
+    "lines": [
+      "cat <<'X' | sort | python3",
+      "print(1) # c",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "ssh.sh",
+    "lines": [
+      "ssh host <<'EOF'",
+      "ls # list",
+      "EOF"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "sudo.sh",
+    "lines": [
+      "sudo -u bob python3 <<'EOF'",
+      "print(1) # c",
+      "EOF"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "t1.sh",
+    "lines": [
+      "cat <<'PY' |",
+      "print(42) # body comment",
+      "PY",
+      "timeout 5 python3"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "t2.sh",
+    "lines": [
+      "cat <<'PY' |",
+      "print(42) # body comment",
+      "PY",
+      "timeout 5 'python3'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "t3.sh",
+    "lines": [
+      "cmd=python3",
+      "cat <<'PY' |",
+      "print(42) # body comment",
+      "PY",
+      "timeout 5 \"$cmd\""
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "t4.sh",
+    "lines": [
+      "cat <<'PY' |",
+      "print(42) # body comment",
+      "PY",
+      "env -i 'python3'"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ]
+  },
+  {
+    "file": "tool.py",
+    "lines": [
+      "import sys",
+      "print(sys.stdin.read(), end='')"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "cat-dot-stdin.sh",
+    "lines": [
+      "cat /dev/./stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-double-slash.sh",
+    "lines": [
+      "cat //dev/stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-fd-dot.sh",
+    "lines": [
+      "cat /dev/fd/./0 <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-dev-parent.sh",
+    "lines": [
+      "cat /dev/../dev/stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "pipe-subshell.sh",
+    "lines": [
+      "cat <<'X' | (python3)",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "subshell-input.sh",
+    "lines": [
+      "(python3) <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "group-input.sh",
+    "lines": [
+      "{ python3; } <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "python-dot-stdin.sh",
+    "lines": [
+      "python3 /dev/./stdin <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": []
+  },
+  {
+    "file": "cat-dev-null.sh",
+    "lines": [
+      "cat /dev/null <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "cat-file-only.sh",
+    "lines": [
+      "cat other.txt <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "file"
+    ]
+  },
+  {
+    "file": "pipe-group.sh",
+    "lines": [
+      "cat <<'X' | { python3; }",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "cat-tty.sh",
+    "lines": [
+      "cat /dev/tty <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "cat-relative-dev.sh",
+    "lines": [
+      "cat ../../dev/stdin <<'X' | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "tee-stdout.sh",
+    "lines": [
+      "cat <<'X' | tee /dev/stdout | python3",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42",
+      "42"
+    ]
+  },
+  {
+    "file": "python-tty.sh",
+    "lines": [
+      "python3 /dev/tty <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "python-c-exec.sh",
+    "lines": [
+      "python3 -c 'import sys;exec(sys.stdin.read())' <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "relay-python-c-exec.sh",
+    "lines": [
+      "cat - <<'X' | python3 -uc 'import sys;exec(sys.stdin.read())'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "bash-c-eval.sh",
+    "lines": [
+      "bash -c 'eval \"$(cat)\"' <<'X'",
+      "echo 42 # body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "node-e-eval.sh",
+    "lines": [
+      "node -e 'eval(require(\"fs\").readFileSync(0, \"utf8\"))' <<'X'",
+      "console.log(42)// body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "python-m-code.sh",
+    "lines": [
+      "python3 -m code <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      ">>> 42",
+      ">>>"
+    ]
+  },
+  {
+    "file": "python-c-print.sh",
+    "lines": [
+      "python3 -c 'import sys; print(sys.stdin.read(), end=\"\")' <<'X'",
+      "print(42)# body comment",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "print(42)# body comment"
+    ]
+  },
+  {
+    "file": "python-dot-dash.sh",
+    "lines": [
+      "python3 ./- <<'X'",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "python-dot-dot-dash.sh",
+    "lines": [
+      "python3 ././- <<'X'",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "python-parent-dash.sh",
+    "lines": [
+      "python3 sub/../- <<'X'",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "relay-python-dot-dash.sh",
+    "lines": [
+      "cat <<'X' | python3 ./-",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "relay-python-dot-dot-dash.sh",
+    "lines": [
+      "cat - <<'X' | python3 ././-",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "python-dash-literal.sh",
+    "lines": [
+      "python3 - <<'X'",
+      "print(42) # note",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
+  }
+]

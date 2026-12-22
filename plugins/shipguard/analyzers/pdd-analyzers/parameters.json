@@ -1,0 +1,22 @@
+{
+  "python": {
+    "documentation_attributes": [
+      "__doc__"
+    ],
+    "documentation_readers": [
+      "getdoc",
+      "getcomments"
+    ]
+  },
+  "javascript": {
+    "directives": [
+      "use strict",
+      "use asm",
+      "use client",
+      "use server",
+      "use cache",
+      "use memo",
+      "use no memo"
+    ]
+  }
+}
