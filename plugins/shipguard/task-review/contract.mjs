@@ -2251,6 +2251,18 @@ function resolveReportPath(entryPath, repoPath) {
   return normalizePosixPath(rel);
 }
 
+function repoRelativeGateReport(report, repoPath) {
+  if (!report || typeof report !== 'object' || Array.isArray(report) || !Array.isArray(report.files)) return report;
+  return {
+    ...report,
+    files: report.files.map((file) => {
+      if (!file || typeof file !== 'object' || Array.isArray(file) || typeof file.path !== 'string') return file;
+      const relativePath = resolveReportPath(file.path, repoPath);
+      return relativePath ? { ...file, path: relativePath } : file;
+    }),
+  };
+}
+
 function collectChangedLivePaths(snapshot) {
   const paths = new Set();
   const effective = Array.isArray(snapshot.effective_changes) ? snapshot.effective_changes : [];
@@ -3215,7 +3227,7 @@ export function snapshotFromWorktree(options) {
     rules: options.rules ?? {},
     tool_binding: options.tool_binding ?? {},
     write_tracking: options.write_tracking,
-    gate_result: options.gate_result ?? null,
+    gate_result: repoRelativeGateReport(options.gate_result ?? null, repoPath),
     author: options.author ?? null,
     problem_statement: options.problem_statement ?? '',
     old_code_entries: oldCodeEntries,

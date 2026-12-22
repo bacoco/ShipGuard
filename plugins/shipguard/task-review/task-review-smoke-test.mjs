@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import {
@@ -1125,6 +1125,90 @@ try {
   assert.equal(JSON.parse(verifyOk.stdout).real_approval, false);
   assert.equal(JSON.parse(verifyOk.stdout).gate_run.bundled_gate, false);
   assert.ok(JSON.parse(verifyOk.stdout).warnings.some((w) => w.code === 'gate_not_bundled'));
+  const echoGatePath = resolve(fixtureRoot, 'gate-echo.mjs');
+  writeFileSync(echoGatePath, [
+    "import { createHash } from 'node:crypto';",
+    "import { readFileSync } from 'node:fs';",
+    "import { resolve } from 'node:path';",
+    "const report = JSON.parse(readFileSync(new URL('./gate-report.json', import.meta.url), 'utf8'));",
+    "const args = process.argv.slice(2).filter((arg, at, all) => !arg.startsWith('--') && !all[at - 1]?.startsWith('--'));",
+    "const paths = args.map((arg) => resolve(arg)).concat(process.env.ECHO_GATE_EXTRA ? [process.env.ECHO_GATE_EXTRA] : []);",
+    "report.files = paths.map((path) => ({ path, status: 'clean', sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), stale: false, exit: 0, findings: [], inventory: [] }));",
+    "report.summary = { ...report.summary, files: report.files.length, clean: report.files.length };",
+    "process.stdout.write(JSON.stringify(report));",
+    '',
+  ].join('\n'));
+  const echoGate = (root, extra = {}) => {
+    const live = rawCliSnap.effective_changes.filter((change) => change.status !== 'D').map((change) => resolve(root, change.path)).sort();
+    return JSON.parse(execFileSync(process.execPath, [echoGatePath, '--rule-sha256', RULE_SHA, ...live], { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra } }));
+  };
+  const frozenReport = echoGate(repoDir);
+  assert.ok(frozenReport.files.every((file) => file.path.startsWith(resolve(repoDir))));
+  const rootMetaPath = resolve(fixtureRoot, 'meta-root.json');
+  writeFileSync(rootMetaPath, JSON.stringify({ ...metaNoGate, gate_result: frozenReport }));
+  const rootSnapPath = resolve(fixtureRoot, 'snapshot-root.json');
+  assert.equal(spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', rootMetaPath, '--expected-rule-sha256', RULE_SHA, '--out', rootSnapPath], { encoding: 'utf8' }).status, 0);
+  const rootSnap = JSON.parse(readFileSync(rootSnapPath, 'utf8'));
+  assert.deepEqual(rootSnap.gate_result.files.map((file) => file.path), rawCliSnap.effective_changes.filter((change) => change.status !== 'D').map((change) => change.path).sort());
+  const rootBlind = resolve(fixtureRoot, 'blind-root.json');
+  assert.equal(spawnSync(process.execPath, [cliPath, 'bundle', '--snapshot', rootSnapPath, '--role', 'agent-b-blind', '--sentinels', sentinelsPath, '--out', rootBlind], { encoding: 'utf8' }).status, 0);
+  const rootSeal = resolve(fixtureRoot, 'seal-root.json');
+  assert.equal(spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', rootSnapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--model-family', 'family-beta', '--origin', 'live', '--cycle', '0', '--sealed-at', '2026-12-22T10:00:00.000Z', '--input', sealInput, '--out', rootSeal], { encoding: 'utf8' }).status, 0);
+  const rootStatePath = resolve(fixtureRoot, 'state-root.json');
+  writeFileSync(rootStatePath, JSON.stringify({
+    ...baseCliState,
+    snapshot: rootSnap,
+    agent_a_verdict: makeVerdict(rootSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
+    agent_b_blind_bundle: JSON.parse(readFileSync(rootBlind, 'utf8')).bundle,
+    agent_b_blind_seal: JSON.parse(readFileSync(rootSeal, 'utf8')),
+    agent_b_verdict: makeVerdict(rootSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
+  }));
+  const verifyAt = (root, env = {}) => {
+    const run = spawnSync(process.execPath, [cliPath, 'verify', '--state', rootStatePath, '--repo', root, '--base', initialHead, '--live-meta', metaNoGatePath, '--run-gate=true', '--gate-cli', echoGatePath, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8', env: { ...process.env, ...env } });
+    return { exit: run.status, ...JSON.parse(run.stdout) };
+  };
+  const sameRoot = verifyAt(repoDir);
+  assert.equal(sameRoot.exit, 0, JSON.stringify(sameRoot.errors));
+  assert.equal(sameRoot.status, 'approved');
+  const otherParent = mkdtempSync(resolve(tmpdir(), 'shipguard-other-root-'));
+  try {
+    const otherRoot = resolve(otherParent, 'elsewhere', 'repo');
+    cpSync(repoDir, otherRoot, { recursive: true });
+    assert.notEqual(resolve(otherRoot), resolve(repoDir));
+    assert.notDeepEqual(echoGate(otherRoot).files.map((file) => file.path), frozenReport.files.map((file) => file.path));
+    const otherRootRun = verifyAt(otherRoot);
+    assert.equal(otherRootRun.exit, 0, JSON.stringify(otherRootRun.errors));
+    assert.equal(otherRootRun.status, 'approved');
+    assert.equal(otherRootRun.gate_run.ran_by_verify, true);
+    const outside = resolve(otherParent, 'outside.mjs');
+    writeFileSync(outside, 'export const outside = 1;\n');
+    const outsideRun = verifyAt(otherRoot, { ECHO_GATE_EXTRA: outside });
+    assert.equal(outsideRun.exit, 1);
+    assert.ok(outsideRun.errors.some((e) => e.code === 'invalid_gate_files'), JSON.stringify(outsideRun.errors));
+    const changedPath = rawCliSnap.effective_changes.find((change) => change.status !== 'D').path;
+    const original = readFileSync(resolve(otherRoot, changedPath));
+    writeFileSync(resolve(otherRoot, changedPath), Buffer.concat([original, Buffer.from('export const drift = 1;\n')]));
+    const driftRun = verifyAt(otherRoot);
+    assert.equal(driftRun.exit, 1);
+    assert.ok(driftRun.errors.some((e) => e.code === 'stale_snapshot'), JSON.stringify(driftRun.errors));
+    writeFileSync(resolve(otherRoot, changedPath), original);
+    renameSync(resolve(otherRoot, changedPath), resolve(otherRoot, `${changedPath}.moved`));
+    const movedRun = verifyAt(otherRoot);
+    assert.equal(movedRun.exit, 1);
+    assert.ok(movedRun.errors.some((e) => e.code === 'stale_snapshot'), JSON.stringify(movedRun.errors));
+    renameSync(resolve(otherRoot, `${changedPath}.moved`), resolve(otherRoot, changedPath));
+    unlinkSync(resolve(otherRoot, changedPath));
+    writeFileSync(outside, original);
+    symlinkSync(outside, resolve(otherRoot, changedPath));
+    const linkedRun = verifyAt(otherRoot);
+    assert.equal(linkedRun.exit, 1);
+    assert.equal(linkedRun.approved, false, JSON.stringify(linkedRun.errors));
+    unlinkSync(resolve(otherRoot, changedPath));
+    writeFileSync(resolve(otherRoot, changedPath), original);
+    assert.equal(verifyAt(otherRoot).status, 'approved');
+  } finally {
+    rmSync(otherParent, { recursive: true, force: true });
+  }
   const preloadPath = resolve(fixtureRoot, 'preload.mjs');
   const preloadMarker = resolve(fixtureRoot, 'preload-ran');
   writeFileSync(preloadPath, `import { writeFileSync } from 'node:fs';\nif (process.argv[1]?.endsWith('gate-fixture.mjs')) writeFileSync(${JSON.stringify(preloadMarker)}, 'ran');\n`);

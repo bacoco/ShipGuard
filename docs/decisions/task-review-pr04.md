@@ -582,3 +582,36 @@ Twelve mutations were each caught by the test:
 - A text with a node property or an alias that also names an option title is indeterminate, even when the YAML is legitimate.
 - Markdown with `* item` or `> quote` lines that name an option title is indeterminate.
 - The CLI contract is the same as in the first version of this decision.
+
+### 23. Gate file paths relative to the reviewed root
+
+**Request.** As relayed by the requester, the author of LaFamille #525 measured this on `main` `c50f847b` with #291 `22ae6fb8`.
+- The gate reports each file by its absolute path (`files[].path`).
+- The snapshot keeps the gate report as it is, and its digest includes it.
+- `verify --run-gate=true` runs the gate again on `--repo`.
+
+So a snapshot frozen in the author's folder became `stale_snapshot` when it was verified in a witness copy placed elsewhere, even with identical bytes and relative paths. The refusal was safe, but it left no positive path. The requester asked for an end-to-end test with two different roots and `verify --run-gate=true`. Every refusal had to be kept: a file outside the root or ambiguous, a change of content, a change of relative path. File identity and checks could not be weakened.
+
+**Decision.** `snapshotFromWorktree` now records each gate file path relative to `--repo`, both when the snapshot is frozen and when `verify` rebuilds it. The relative path is computed by the existing `resolveReportPath`, which follows symbolic links. A path that is outside the root, or that cannot be resolved inside it, stays exactly as the gate reported it, and validation still refuses it with `invalid_gate_files`. Nothing else in the report changes:
+- the `sha256` of each file;
+- its status and findings;
+- `analyzers.path`;
+- the rule.
+
+The gate itself (#293, on `main`) is unchanged.
+
+**What still refuses, through the CLI with a gate that reports absolute paths and real digests:**
+
+| Case | Result |
+|---|---|
+| Frozen in root A, verified in A | approved |
+| Frozen in A, verified in a copy B elsewhere | approved (previously `stale_snapshot`) |
+| B with a gate entry outside the root | `invalid_gate_files` |
+| B with one changed file's content altered | `stale_snapshot` |
+| B with one changed file moved to another relative path | `stale_snapshot` |
+| B with one changed file replaced by a symbolic link to the same bytes outside the root | refused |
+| B restored | approved |
+
+Removing the normalization makes the smoke test fail. Keeping the raw path of an outside entry is not the only guard: `verify` also validates the live gate report, which carries the absolute outside path.
+
+**Format change for LaFamille #524/#525.** The command, its arguments, the error codes and the output schema are unchanged, but `snapshot.gate_result.files[].path` is now relative to `--repo`. A snapshot frozen with an earlier head of #291 stored absolute paths. Verified with this head, its gate digest differs, and it is reported `stale_snapshot`, even in the same folder. Such snapshots must be frozen again with this head. Gate reports supplied through `--gate-result` or `gate_result` in the meta are normalized the same way.
