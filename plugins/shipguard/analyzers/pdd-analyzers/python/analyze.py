@@ -112,16 +112,66 @@ def guarded(tree):
     if any(method in spelled for method in COMPARISON_METHODS):
         return set()
     scopes = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-    owner, stack = {}, [(tree, tree)]
+    owner, parent, stack = {}, {}, [(tree, tree)]
     while stack:
         node, scope = stack.pop()
         owner[id(node)] = scope
         inner = node if isinstance(node, scopes) else scope
-        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+        for child in ast.iter_child_nodes(node):
+            parent[id(child)] = node
+            stack.append((child, inner))
+    escaping = (ast.Lambda, ast.Return, ast.Yield, ast.YieldFrom, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)
+
+    def in_place(node):
+        if any(isinstance(item, ast.NamedExpr) for item in ast.walk(node)):
+            return False
+        while not isinstance(node, (ast.stmt, ast.Module)):
+            node = parent[id(node)]
+            if isinstance(node, escaping):
+                return False
+        return True
+
+    candidates = [candidate for candidate in candidates if in_place(candidate[0])]
     operands = {id(operand) for node in ast.walk(tree) if isinstance(node, ast.Compare) for operand in [node.left, *node.comparators]}
-    wanted = {}
+    locals_of = {}
+
+    def local_names(scope):
+        if id(scope) not in locals_of:
+            names = set()
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                arguments = scope.args
+                positional = arguments.posonlyargs + arguments.args
+                receiver = positional[:1] if isinstance(parent.get(id(scope)), ast.ClassDef) else []
+                every = positional + arguments.kwonlyargs + [item for item in (arguments.vararg, arguments.kwarg) if item]
+                names.update(item.arg for item in every if item not in receiver)
+                declared = set()
+                for node in ast.walk(scope):
+                    if owner[id(node)] is scope and isinstance(node, (ast.Global, ast.Nonlocal)):
+                        declared.update(node.names)
+                    elif owner[id(node)] is scope and isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                        names.add(node.id)
+                names -= declared
+            locals_of[id(scope)] = names
+        return locals_of[id(scope)]
+
+    def shared(value, scope):
+        if scope is tree:
+            return False
+        if isinstance(scope, ast.ClassDef):
+            return True
+        names = local_names(scope)
+        return any(isinstance(item, ast.Name) and item.id not in names
+                   and not (isinstance(parent.get(id(item)), ast.Call) and parent[id(item)].func is item)
+                   for item in ast.walk(value))
+
+    wanted, kinds, reach = {}, {}, {}
     for node, _, others in candidates:
-        wanted.setdefault(id(owner[id(node)]), set()).update(ast.unparse(value) for value in others)
+        scope = owner[id(node)]
+        for value in others:
+            reach[id(value)] = [scope, tree] if shared(value, scope) else [scope]
+            for place in reach[id(value)]:
+                wanted.setdefault(id(place), set()).add(ast.unparse(value))
+                kinds.setdefault(id(place), set()).add(type(value))
     facts = {}
 
     def accessor(node):
@@ -133,10 +183,10 @@ def guarded(tree):
         if id(scope) in facts:
             return facts[id(scope)]
         keys = wanted.get(id(scope), set())
-        kinds = {type(value) for node, _, others in candidates if owner[id(node)] is scope for value in others}
+        types = kinds.get(id(scope), set())
         used, paired, direct, readers = set(), set(), set(), {}
         for node in ast.walk(scope):
-            if type(node) in kinds and id(node) not in operands and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)):
+            if type(node) in types and id(node) not in operands and not isinstance(getattr(node, "ctx", None), (ast.Store, ast.Del)):
                 text = ast.unparse(node)
                 if text in keys:
                     used.add(text)
@@ -168,17 +218,20 @@ def guarded(tree):
         facts[id(scope)] = (used, paired, tainted)
         return facts[id(scope)]
 
-    def open_value(value, scope):
-        used, paired, tainted = learn(scope)
-        if ast.unparse(value) in used:
-            return True
-        if any(accessor(item) or (isinstance(item, ast.Name) and item.id in tainted) for item in ast.walk(value)):
-            return True
-        return isinstance(value, ast.Name) and value.id in paired
+    def open_value(value):
+        for place in reach[id(value)]:
+            used, paired, tainted = learn(place)
+            if ast.unparse(value) in used:
+                return True
+            if any(accessor(item) or (isinstance(item, ast.Name) and item.id in tainted) for item in ast.walk(value)):
+                return True
+            if isinstance(value, ast.Name) and value.id in paired:
+                return True
+        return False
 
     exempt = set()
     for node, named, others in candidates:
-        if not any(open_value(value, owner[id(node)]) for value in others):
+        if not any(open_value(value) for value in others):
             exempt.update(id(value) for value in named)
     return exempt
 

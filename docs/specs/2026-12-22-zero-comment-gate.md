@@ -613,13 +613,15 @@ Review B `7966513519` reproduced 3 shell cases and a PyYAML gap. Review A `79665
 
 - Review A: a value compared to `"__doc__"` and then used as an attribute name was no longer reported. Examples: `if k == "__doc__": return getattr(x, k)`, `if k != "__doc__": return` followed by `setattr(x, k, v)`, `for k, v in vars(x).items(): if k == "__doc__": return v`, the ternary form, and `"__doc__" in dir(x)` or `in vars(x)`.
 - Review B: a comparison operator can pass the key to user code. Example: a class whose `__eq__` calls `setattr(self, key, …)`. B also showed key selection with `next(k for k in dir(str) if k == "__doc__")`.
+- Second review B, on `6242edd`, found two remaining forms. One is an assignment inside the comparison, `if (key := record["key"]) == "__doc__": return getattr(str, key)` (also with `setattr`): the target `key` is what gets reused, not the compared expression. The other is a key chosen by a predicate, `next(filter(lambda k: k == "__doc__", dir(str)))`.
 
 ### Rule in 0.13.2
 
 A literal or folded `"__doc__"` that is a direct operand of a comparison is exempt only when all of the following hold:
 
+0. The comparison is used in place, as a data comparison with no provable effect. It contains no assignment expression (`:=`). Its result does not leave it before the enclosing statement: it is not in a `lambda`, and not in the value of a `return`, `yield`, `yield from`, assignment or `:=`. A test (`if`, `while`, `assert`, a conditional or comprehension condition) or an argument such as `sum(…)` keeps it in place. A predicate whose result is returned, yielded, assigned or produced by a `lambda` (for example one used through `filter`) is therefore never exempt. The analyzer does not try to emulate Python further.
 1. The file defines or names no comparison method. The list, from `parameters.json`, is `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__` and `__contains__`, whether as a definition, a name, an attribute, a keyword or a string. Otherwise an operator could pass the key to code that uses it.
-2. No other operand of that comparison is reused anywhere in the enclosing function, class or module. Reuses as an assignment target or as an operand of another comparison do not count. Any other reuse (`getattr(x, k)`, `vars(x)[k]`, `setattr`, an alias `name = k`, a formatted string…) keeps the finding.
+2. No other operand of that comparison is reused anywhere in the enclosing function, class or module. When the operand depends on a name that is not local to the function, the check covers the whole module. Such names are a global or enclosing name, the receiver of a method (its first parameter, such as `self`), or any name in a class body. This follows review A on `6242edd`: `self.k == "__doc__"` in one method with `getattr(x, self.k)` in another, or `K == "__doc__"` and `getattr(x, K)` in two functions, were `clean`. Parameters, local variables and loop variables keep the per-function check. Reuses as an assignment target or as an operand of another comparison do not count. Any other reuse (`getattr(x, k)`, `vars(x)[k]`, `setattr`, an alias `name = k`, a formatted string…) keeps the finding.
 3. No other operand comes from an attribute namespace: `dir`, `vars`, `getmembers` or `getmembers_static`, or the attribute `__dict__`, either directly or through any chain of assignments, loops or comprehensions in the same scope.
 4. No other operand is a name bound together with other values, as in `for k, v in …`, `zip`, or tuple unpacking.
 
@@ -634,7 +636,6 @@ Every other position of a folded `"__doc__"` is still reported, as are `__doc__`
 | `assert "__doc__" in message` (#297) | reported | `clean` | `clean` |
 | Loop over `ast.walk(tree)` with two `if` tests on `node.attr` and `getattr(node, "id", None)` | reported | `clean` | `clean` |
 | `assert sum("a.py" in f and "__doc__" in f for f in erreurs) == 2` | reported | `clean` | `clean` |
-| Nested, chained and `lambda` comparisons | reported | `clean` | `clean` |
 | `if k == "__doc__": return getattr(x, k)`, same with `setattr`, `vars(x)[k]`, `vars(x)[k] = v` | reported | **`clean`** | reported |
 | `if k != "__doc__": return` followed by `setattr(x, k, v)` | reported | **`clean`** | reported |
 | `for k in dir(x): if k == "__doc__": sys.stdout.write(getattr(x, k))` | reported | **`clean`** | reported |
@@ -643,6 +644,12 @@ Every other position of a folded `"__doc__"` is still reported, as are `__doc__`
 | `"__doc__" in dir(x)`, `in vars(x)`, `in type(x).__dict__`, `not in x.__dict__`, through an alias `names = dir(x)` | reported | **`clean`** | reported |
 | Class with `__eq__` or `__contains__` that uses the key; same through `type(…, {"__eq__": …})` or `T.__eq__ = …` | reported | **`clean`** | reported |
 | `next(k for k in dir(str) if k == "__doc__")` then `getattr(str, key)` | reported | **`clean`** | reported |
+| `self.k == "__doc__"` in one method, `getattr(x, self.k)` in another; module name `K` compared in one function, read in another | reported | **`clean`** | reported |
+| `node.attr == "__doc__"` in one method or function, `node.attr` used in another with its own local `node` | reported | `clean` | `clean` |
+| `if (key := record["key"]) == "__doc__":` then `getattr(str, key)` or `setattr(o, key, …)` | reported | **`clean`** | reported |
+| `next(filter(lambda k: k == "__doc__", dir(str)))`, same with a `def` predicate that returns the comparison, directly or through a variable; `yield k == "__doc__"` | reported | **`clean`** | reported |
+| Nested or chained comparison in a `return`, `lambda s: s == "__doc__"` | reported | `clean` | reported |
+| The same nested or chained comparison in an `if` or an `assert` | reported | `clean` | `clean` |
 | `getattr(x, "__doc__") == y`, `x.__doc__ == "t"`, `vars(x)["__doc__"] == "t"`, `inspect.getdoc(x) == "t"`, walrus `(n := "__doc__") == w` | reported | reported | reported |
 
 ### Cost
@@ -666,6 +673,8 @@ The smoke test checks a 60-level diamond and an 800-link chain, with and without
 
 ### Limits (conservative by choice)
 
+- A comparison returned, assigned, yielded or written in a `lambda` keeps the finding even when it only compares data, as in `return node.attr == "__doc__"`.
+- A predicate given to a decorator or stored in a container without being returned or assigned is not traced.
 - Any reuse of the compared value in the scope keeps the finding, even when the program flow excludes `__doc__`, as in `[k for k in dir(x) if k != "__doc__"]` or `if k == "__doc__": continue` followed by another use of `k`. The analysis is not flow-sensitive.
 - Comparison methods defined in another module cannot be seen. A foreign `__eq__` that uses the key is the same limit as passing a dynamic name to `setattr` in that other module, which was not resolved before either.
 - A computed name that is not a literal, such as `getattr(x, key)` with `key` coming from elsewhere, is still not resolved.
@@ -679,6 +688,7 @@ The smoke test checks a 60-level diamond and an 800-link chain, with and without
   - namespace origin: `doc-member-dir.py`;
   - bound together: `doc-guarded-zip.py`;
   - iterative propagation: `doc-diamond-namespace.py`.
+- **Discriminating pairs for the position rule:** the same comparison is `clean` in an `if` or an `assert` and reported in a `return` or a `lambda` (`doc-compared-chain.py` and `doc-returned-chain.py`, `doc-compared-folded.py` and `doc-compared-returned.py`). The forms from the second review B are smoke cases (`doc-walrus-target*.py`, `doc-filter-*.py`, `doc-yielded.py`), and each one, run in `python3 -I`, reaches `__doc__`. No additional mutation run was made for this condition.
 - **Recursive version with the other conditions:** this was not run to its end, because the run was stopped.
 
 ### Versions
