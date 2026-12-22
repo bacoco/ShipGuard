@@ -712,3 +712,53 @@ No file was changed in any run.
 **Limits.**
 - The reader covers a subset. A valid YAML text outside it is indeterminate when it names a title; it is never delivered with a guessed reading.
 - Prose that names an option title and is not valid YAML is indeterminate. The author can write it as valid YAML text, or leave the title out.
+
+**Correction after Astra's reproduction on `4b885267`.** As relayed by the requester, Astra reproduced two blocking cases before publishing review B.
+- `{<<: {chosen: true}, label: Hold}` reached B, and `verify` returned 0, although the equivalent block form was refused as indeterminate. An anchor and an alias (`{<<: *a, label: Hold}`) leaked the same way.
+- Under a complex key, `"Hold\_queue"` reached B, although the same value under a plain key was refused. A reason written `"Less\_I/O"` under a complex key leaked the same way.
+
+The requester asked to fix the common causes, so that an uncertain reading never lets an escaped or split decision through. When a YAML document is uncertain, its delivery to B must stop, without changing the file. The nominal witnesses must stay.
+
+**Causes.**
+- The merge key was refused only on the block-key path. In a flow mapping, `<<` became an ordinary key, so the reading was wrongly certain, and the merged fields stayed apart from `label`.
+- For an uncertain text, the reason and title checks only saw the raw text and its JavaScript-style decoding. In YAML, `\_` is a non-breaking space, but that decoding turned it into `_`, so `Less_I/O` and `hold_queue` matched nothing.
+
+**Decision.**
+- `<<` is refused where every key is defined (`yamlDefine`), so flow mappings, block mappings and flow pairs follow one rule.
+- An uncertain text is also decoded with the YAML escape table (`yamlUnescaped`). The reason check and the title check use this view too.
+- The title and decision id are matched with every character that is not a letter or a digit removed, so separators written with escapes, underscores or punctuation cannot split them. A mark made only of such characters is matched as it is.
+- A parameter, resource or previous version whose path ends in `.yaml` or `.yml` is a YAML document. When its reading is uncertain, it is `decision_structure_indeterminate`, whether or not it names a title. Other texts keep the rule based on names. The file is never changed.
+
+**Replay through the bundle** of 14 texts, as `res/x.yaml` and `res/x.txt`, with the decisions `queue-mode`, `io-mode` and `queue-pick`:
+
+| Texts | `4b885267` | This head |
+|---|---|---|
+| `{<<: {chosen: true}, label: Hold}`, `item: {<<: *a, label: Hold}` | **delivered** | indeterminate |
+| `? why` / `: "Less\_I/O"` | **delivered** | `decision_copy_in_blind_input` |
+| block forms with `<<`, `Hold\_queue` or `Ho\x6cd` under a complex key | indeterminate | indeterminate |
+| the same values under a plain key | copy | copy |
+| `{label: Hold, enabled: true}`, `row: &row {…}` with `retries: 0x10`, `max: 9`, help text | delivered | delivered |
+| `? x` / `: y`, which names nothing | delivered | indeterminate as `.yaml`, delivered as `.txt` |
+
+**Smoke test.**
+- Every indeterminate witness now runs both as `res/complex.yaml` and as `res/complex.txt`. They include `{<<: {chosen: true}, label: Hold}`, the alias form, and `Hold\_queue` under a complex key with only the decision `Hold queue` relevant.
+- `? why` / `: "Less\_I/O"` is refused as a copy.
+- `? x` / `: y` is indeterminate as `.yaml`, for the bundle and the verdict, and delivered as `.txt`.
+- `Hold_queue` and `"Hold\_queue"` under a complex key in a `.txt` file, with only the decision `Hold queue`, are indeterminate.
+
+**Checks.**
+- The smoke test catches each of six mutations:
+  - `<<` allowed in `yamlDefine`;
+  - the YAML-decoded view removed;
+  - the YAML-document rule removed;
+  - the former title comparison;
+  - the path not passed to the bundle check;
+  - the path not passed to the verdict check.
+- Against PyYAML 6.0.3, on the same 4664 texts: 3380 read with the same value, 0 different, 1283 uncertain.
+- Through the bundle:
+  - grid, 1150 runs: 0 delivered;
+  - corpus, 148 runs: 0 choices delivered, and the same 18 ordinary texts delivered;
+  - B's cases, 42 runs: 0 choices delivered, and 10 ordinary runs delivered.
+- No file was changed.
+
+**Format for LaFamille #524/#525.** There is no new code. A `.yaml` or `.yml` file outside the subset is now indeterminate, even when it names no option. Before, it was indeterminate only when it named one. The author can rewrite it inside the subset; otherwise the review stops before B.

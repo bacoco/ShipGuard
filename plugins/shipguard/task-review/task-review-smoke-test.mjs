@@ -1537,6 +1537,7 @@ try {
     ['res/choice.yaml', 'selected_option: "\\U00000048old"\n'],
     ['res/choice.yaml', 'why: "Less I/\\U0000004F"\n'],
     ['res/choice.txt', 'note = "Less I/\\U0000004F"\n'],
+    ['res/choice.txt', '? why\n: "Less\\_I/O"\n'],
     ['res/choice.yaml', '{label: &h Hold, selected_option: *h}\n'],
     ['res/choice.yaml', 'selected_option: Hold\n  queue\n'],
     ['res/choice.yaml', 'selected_option: >-\n  Hold\n  queue\n'],
@@ -1556,13 +1557,32 @@ try {
     unlinkSync(resolve(repoDir, variantPath));
   }
   mkdirSync(resolve(repoDir, 'res'), { recursive: true });
-  for (const complexText of ['? selected_option\n: Hold\n', '* Hold the line\n', '<<: {selected_option: Hold}\n', 'selected_option: !custom Hold\n', '%YAML 1.1\n---\nselected_option: Hold\n', 'label: Hold\nselected_option: *missing\n', 'selected_option: Hold\nmode: a: b\n', '- Hold the line\nPress Go when ready.\n', 'selected_option: Go\nselected_option: Hold\n', `label: Hold\n${Array.from({ length: 40 }, (_, at) => `l${at + 1}: &l${at + 1} [${at ? `*l${at}, *l${at}` : 'x, x'}]`).join('\n')}\n`]) {
-    writeFileSync(resolve(repoDir, 'res/complex.yaml'), complexText);
-    const complex = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, parameters: [{ path: 'res/complex.yaml', content: complexText }] });
-    assert.ok(complex.code_entry_mismatches.some((m) => m.kind === 'decision_structure_indeterminate' && m.path === 'res/complex.yaml'), complexText);
-    assert.ok(buildAgentInputBundle(complex, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_structure_indeterminate' && e.field === 'parameters:res/complex.yaml'), complexText);
-    assert.ok(evaluateReviewState(makeValidState(complex)).errors.some((e) => e.code === 'decision_structure_indeterminate' && e.field === 'res/complex.yaml'), complexText);
-    assert.equal(readFileSync(resolve(repoDir, 'res/complex.yaml'), 'utf8'), complexText);
+  for (const complexPath of ['res/complex.yaml', 'res/complex.txt']) {
+  for (const complexText of ['? selected_option\n: Hold\n', '* Hold the line\n', '<<: {selected_option: Hold}\n', '{<<: {chosen: true}, label: Hold}\n', 'base: &a {chosen: true}\nitem: {<<: *a, label: Hold}\n', '? selected_option\n: "Hold\\_queue"\n', 'selected_option: !custom Hold\n', '%YAML 1.1\n---\nselected_option: Hold\n', 'label: Hold\nselected_option: *missing\n', 'selected_option: Hold\nmode: a: b\n', '- Hold the line\nPress Go when ready.\n', 'selected_option: Go\nselected_option: Hold\n', `label: Hold\n${Array.from({ length: 40 }, (_, at) => `l${at + 1}: &l${at + 1} [${at ? `*l${at}, *l${at}` : 'x, x'}]`).join('\n')}\n`]) {
+    writeFileSync(resolve(repoDir, complexPath), complexText);
+    const complex = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, summary, quotedDecision, queueDecision], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry, parameters: [{ path: complexPath, content: complexText }] });
+    assert.ok(complex.code_entry_mismatches.some((m) => m.kind === 'decision_structure_indeterminate' && m.path === complexPath), `${complexPath} ${complexText}`);
+    assert.ok(buildAgentInputBundle(complex, { target: 'agent-b-blind', sentinels: [] }).errors.some((e) => e.code === 'decision_structure_indeterminate' && e.field === `parameters:${complexPath}`), `${complexPath} ${complexText}`);
+    assert.ok(evaluateReviewState(makeValidState(complex)).errors.some((e) => e.code === 'decision_structure_indeterminate' && e.field === complexPath), `${complexPath} ${complexText}`);
+    assert.equal(readFileSync(resolve(repoDir, complexPath), 'utf8'), complexText, complexPath);
+  }
+  }
+  unlinkSync(resolve(repoDir, 'res/complex.txt'));
+  for (const [unsurePath, unsureCodes] of [['res/unsure.yaml', ['decision_structure_indeterminate']], ['res/unsure.txt', []]]) {
+    const unsureText = '? x\n: y\n';
+    writeFileSync(resolve(repoDir, unsurePath), unsureText);
+    const unsure = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, quotedDecision], repoPath: repoDir, baseRef: initialHead, parameters: [{ path: unsurePath, content: unsureText }] });
+    assert.deepEqual(buildAgentInputBundle(unsure, { target: 'agent-b-blind', sentinels: [] }).errors.filter((e) => e.field === `parameters:${unsurePath}`).map((e) => e.code), unsureCodes, unsurePath);
+    assert.equal(evaluateReviewState(makeValidState(unsure)).errors.some((e) => e.code === 'decision_structure_indeterminate' && e.field === unsurePath), unsureCodes.length > 0, unsurePath);
+    assert.equal(readFileSync(resolve(repoDir, unsurePath), 'utf8'), unsureText);
+    unlinkSync(resolve(repoDir, unsurePath));
+  }
+  for (const splitText of ['? selected_option\n: Hold_queue\n', '? selected_option\n: "Hold\\_queue"\n']) {
+    writeFileSync(resolve(repoDir, 'res/split.txt'), splitText);
+    const split = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, queueDecision], repoPath: repoDir, baseRef: initialHead, parameters: [{ path: 'res/split.txt', content: splitText }] });
+    assert.deepEqual(buildAgentInputBundle(split, { target: 'agent-b-blind', sentinels: [] }).errors.filter((e) => e.field === 'parameters:res/split.txt').map((e) => e.code), ['decision_structure_indeterminate'], splitText);
+    assert.equal(readFileSync(resolve(repoDir, 'res/split.txt'), 'utf8'), splitText);
+    unlinkSync(resolve(repoDir, 'res/split.txt'));
   }
   unlinkSync(resolve(repoDir, 'res/complex.yaml'));
   const forgotten = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, journalValue], repoPath: repoDir, baseRef: initialHead });

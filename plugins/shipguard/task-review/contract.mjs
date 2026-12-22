@@ -288,7 +288,7 @@ function yamlFold(lines) {
 }
 
 function yamlDefine(target, key, value) {
-  if (Object.prototype.hasOwnProperty.call(target, key)) yamlUncertain();
+  if (key === '<<' || Object.prototype.hasOwnProperty.call(target, key)) yamlUncertain();
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
@@ -468,7 +468,6 @@ function parseYaml(text) {
     const colon = cut.search(/:(\s|$)/);
     if (colon <= 0) return null;
     const key = cut.slice(0, colon).trimEnd();
-    if (key === '<<') yamlUncertain();
     return { key: String(yamlPlain(key)), rest: cut.slice(colon + 1) };
   };
   const flowFrom = (first, parent) => {
@@ -645,6 +644,18 @@ function parseYaml(text) {
   }
 }
 
+function yamlUnescaped(text) {
+  return text.replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|\r?\n[ \t]*|.)/g, (all, code) => {
+    if (code[0] === '\r' || code[0] === '\n') return '';
+    if (code.length > 1) return codePoint(Number.parseInt(code.slice(1), 16), all);
+    return Object.prototype.hasOwnProperty.call(YAML_ESCAPES, code) ? YAML_ESCAPES[code] : all;
+  });
+}
+
+function yamlNature(path) {
+  return /\.ya?ml$/i.test(normalizeString(path) ?? '');
+}
+
 function structuredFacts(text) {
   const facts = [];
   const trees = [];
@@ -699,10 +710,11 @@ function holdsReason(view, reason) {
   return false;
 }
 
-function disclosesDecision(text, marks, code = false) {
+function disclosesDecision(text, marks, code = false, path = null) {
   if (typeof text !== 'string' || text.length === 0) return false;
   const { facts, trees, unsure } = structuredFacts(text);
-  const views = [text, unescaped(text), ...facts.map((fact) => String(fact.value))].map(folded);
+  const decoded = [text, unescaped(text), yamlUnescaped(text)];
+  const views = [...decoded, ...facts.map((fact) => String(fact.value))].map(folded);
   if (views.some((view) => marks.reasons.some((reason) => holdsReason(view, reason)))) return 'decision_copy_exposed';
   const parsed = parseJson(text);
   const values = parsed.ok ? [parsed.value, ...trees] : trees;
@@ -711,9 +723,11 @@ function disclosesDecision(text, marks, code = false) {
   if (values.some(visit)) return 'decision_copy_exposed';
   if (code) return false;
   if (facts.some((fact) => choiceFact(fact, marks)) || values.some((value) => selectionProjection(value, marks))) return 'decision_copy_exposed';
-  const compact = (value) => value.replace(/[\s\\"'`]/g, '').toLowerCase();
-  const named = compact(`${text}${unescaped(text)}`);
-  if (unsure.length > 0 && [...marks.titles, ...marks.ids].some((mark) => named.includes(compact(mark)))) return 'decision_structure_indeterminate';
+  if (unsure.length > 0 && yamlNature(path)) return 'decision_structure_indeterminate';
+  const compact = (value) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const named = decoded.map(compact).join('\n');
+  const lowered = decoded.join('\n').toLowerCase();
+  if (unsure.length > 0 && [...marks.titles, ...marks.ids].some((mark) => (compact(mark) ? named.includes(compact(mark)) : lowered.includes(mark.toLowerCase())))) return 'decision_structure_indeterminate';
   return false;
 }
 
@@ -724,7 +738,7 @@ function blindDisclosures(projection, decisions) {
   if (problem) found.push({ kind: problem, field: 'problem_statement' });
   for (const key of ['old_code_entries', 'new_code_entries', 'parameters', 'resources']) {
     for (const entry of Array.isArray(projection?.[key]) ? projection[key] : []) {
-      const kind = disclosesDecision(entry?.content, marks, key.endsWith('code_entries') && entryNature(entry?.path, entry?.content) === 'code');
+      const kind = disclosesDecision(entry?.content, marks, key.endsWith('code_entries') && entryNature(entry?.path, entry?.content) === 'code', entry?.path);
       if (kind) found.push({ kind, field: `${key}:${normalizeString(entry?.path)}` });
     }
   }
@@ -3473,7 +3487,7 @@ export function snapshotFromWorktree(options) {
     if (typeof entry?.content === 'string' && isDecisionDocument(normalizeString(entry.path), entry.content)) {
       codeEntryMismatches.push({ kind: 'decision_log_exposed', path: normalizeString(entry.path) || 'invalid' });
     } else {
-      const kind = disclosesDecision(entry?.content, marks, (oldCodeEntries.includes(entry) || newCodeEntries.includes(entry)) && entryNature(entry?.path, entry?.content) === 'code');
+      const kind = disclosesDecision(entry?.content, marks, (oldCodeEntries.includes(entry) || newCodeEntries.includes(entry)) && entryNature(entry?.path, entry?.content) === 'code', entry?.path);
       if (kind) codeEntryMismatches.push({ kind, path: normalizeString(entry.path) || 'invalid' });
     }
   }
