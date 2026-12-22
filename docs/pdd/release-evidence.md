@@ -100,7 +100,22 @@ different version, or run the verifier from an unverified download.
   the concatenated lines `<lowercase SHA-256>  ./<relative path>\n`.
   The outer archive includes both local marketplaces. Pass the extracted analyzer root
   with `--analyzers` or `SHIPGUARD_ANALYZERS` to the controller. Preserve the verified staged bytes through
-  transfer and compare them again at destination.
+  transfer and compare them again at destination. Keep the attested
+  archive bytes as they are: recompressing changes the gzip header (its
+  operating-system byte differs between Python builds) and therefore the
+  digest.
+* The consumers do not read the packaged rule or analyzers by themselves.
+  An installation is complete only when the consuming session also has:
+  `SHIPGUARD_ANALYZERS` set to the extracted `analyzers` directory;
+  `SHIPGUARD_RULE_SHA256` set to the manifest's rule digest, so that the
+  gate reports `rule: verified` and never `consistent` with another rule;
+  and a `pdd` command whose `pdd rule` prints the packaged `rule/rule.md`
+  and whose `pdd rule --sha256` prints its digest. No such rule provider is
+  shipped today, so a release stays blocked until one is provided and
+  reviewed. Before switching, check in that session that the write hook is
+  silent on a clean file and reports a written comment, and that
+  `task-review verify --run-gate=true` approves a clean change and blocks
+  one with a comment.
 * On any failure stop publication or activation. Keep the prior verified set
   and live sessions intact. If already switched, restore the previous plugin,
   analyzers and rule together, verify their recorded identities, retest the
@@ -339,6 +354,31 @@ failure is the recorder navigation test, "unedited emitted YAML replays
 successfully" (exit 2 instead of 0). Run alone on the same tree it failed
 once and passed once. No lot changes `plugins/shipguard/skills/sg-record/`.
 The consistency check passed.
+
+### Analyzer pin 0.8.0 and installer contract, 2026-12-22
+
+Reviews A and B of `7b70edde` accepted the staging mechanism and kept
+publication blocked. Review A found that the packaged rule and analyzers
+are not used after installation unless the session is configured; the
+installer contract above now lists the three required settings and the
+session checks, and records that no rule provider is shipped. Review B
+found that two builds differ only by the gzip operating-system byte; the
+contract now says to keep the attested bytes.
+
+#293 moved to `675809a0` with `pdd-analyzers` 0.8.0 after its own reviews.
+The preparation command, run on #293 `675809a0` and producer `60c98271`,
+proposed version 0.8.0 and fingerprint
+`5e60ff2cbd5d93bf6b9cdfa1a4516207a0fa4ae2c239ae83e4ba7b04acb69700`
+(analyzer tree `a3a95baf351fcf188eac9a63ac80313ff02e9a26`); the declaration
+was replaced by that proposal, and the rule binding is unchanged. #291
+`26ec45fc`, #292 `799e962d`, #293 `675809a0` and #295 `fc522322` merged on
+`c198d4bf` without conflict (merge `50366188`). Staging with Node 22.14.0
+and npm 10.9.2 printed that provenance has not been verified and wrote a
+bundle of 5,907,760 bytes, `732a20da…`, with analyzers 0.8.0 (packaged
+`932e6781…`) and rule 1.0.0 `5b8b5a7a…` at `60c98271`.
+
+#293 is still under review. Any later change to its analyzer tree makes
+this pin stale; staging refuses it until the pair is prepared again.
 
 ### Indeterminate gate result for AGENTS.md, 2026-12-22
 
