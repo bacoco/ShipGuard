@@ -19,7 +19,7 @@
   "versions": "{count} files were written by this shell command: only their final and committed versions are checked, intermediate versions are not observed. Coverage is unknown, not verified.",
   "background": "This shell command runs in the background: its later writes are not observed. Coverage is unknown, not verified.",
   "entries": "Entries were added, removed or renamed in {count} directories during this shell command, for example {example}: a file removed or moved out of the walked directory is not checked. Coverage is unknown, not verified.",
-  "refused-before": "ShipGuard write gate refused this write before it happened: the file would not conform. Nothing was written. Rewrite the content so that the gate reports it clean.",
+  "refused-before": "ShipGuard write gate refused this write before it happened: the whole file would not conform. Nothing was written. Write the whole file without any finding, keeping its code and data.",
   "refused-after": "ShipGuard write gate: the files written by this command do not conform. The write already happened and was not undone. Fix the files listed below before continuing; a commit or merge of them will be refused.",
   "unchecked-before": "ShipGuard write gate could not compute the content of this write in advance; it will be checked after the write.",
   "failed-before": "ShipGuard write gate refused this write before it happened: the check could not run, so conformity is not verified. Nothing was written. Repair the check (see below) or ask the owner.",

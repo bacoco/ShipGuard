@@ -577,6 +577,30 @@ Astra reproduced on the candidate: with `SHIPGUARD_WRITE_GATE=1` and the gate at
 - Engines: protocol fields from the Claude Code and Codex hook references; the Codex 0.178.0 binary embeds the same `PreToolUse` and `PostToolUse` output schemas. Not verified: a live session of either engine obeying the answer.
 - Mutation: removing the `deny`, the exit-2 refusal, the `block` or the computed content makes the hook smoke test fail.
 
+## D22. Corrections after reviews A and B of `ff53fc1f`
+
+Review B `7966513519` reproduced 3 shell cases and a PyYAML gap. Review A `7966558582` raised 2 reservations. Each case below was run with `/bin/bash` 3.2, then checked with the gate, PDD `c0315e82` and Node 22.14.0.
+
+| Case; real output | `ff53fc1f` | Now (0.13.1) |
+|---|---|---|
+| `eval "printf '%s' '$(cat <<'EOF'` with `# visible`; prints `# visible` (data) (B) | `comment@2` | `indeterminate` |
+| `eval "x$(cat <<…)"`, `eval $(cat <<…)` unquoted, `eval echo "$(cat <<…)"` | `comment@2` | `indeterminate` |
+| `eval "$(cat <<'EOF'` with `echo 1 # c`; prints 1 | `comment@2` | `comment@2` |
+| `bash -c 'true⏎bash' <<'EOF'` with `echo ran # comment`; prints `ran` (B) | `clean` | `indeterminate` |
+| `bash /dev/fd/3 3<<< 'echo ran # comment'`; prints `ran` (B) | `clean` | `indeterminate` |
+| Package without `python_modules`, `python3` seeing a PyYAML outside the package (B) | `clean` | `unavailable` |
+| `echo hi # c` then a here-document read by an unknown command: indeterminate with `comment@1`, `Write` before | advice | `deny` |
+| `Edit` with `old_string: ""` creating a file with a comment (A) | advice, then `block` after the write | `deny`, file not created |
+
+- `eval`: its text is shell code only when it is exactly the substitution, written `eval "$(`. Anything else around the substitution is `indeterminate`, because the text can be data, as in B's case. Alternative rejected: treating every `eval` of an exact flow as code; that is B's false positive.
+- `-c`: a program is a single command only when it holds no line break.
+- A here-string on a descriptor other than 0 is `indeterminate`, like `3<<`.
+- PyYAML is accepted only when the imported module is the one in the package's `python_modules`. Otherwise the result is `unavailable`, as documented.
+- Hook: a certain finding is refused even when the file is also `indeterminate`.
+- Reservation 2 of A, which says that an edit of a file that already holds comments is refused: kept, by decision of the requester. The whole file is checked. A file is made conforming in one write of the whole file, without comments, keeping its code and data. Alternative rejected: comparing the number of findings before and after the edit, which would let a file keep comments.
+- Mutation: removing any one of these fixes, the `eval` prefix, the `-c` line break, the here-string descriptor, the PyYAML origin, the hook's finding rule or the creation by `Edit`, makes its smoke test fail.
+- Version: `pdd-analyzers` 0.13.1.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.13.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.13.1 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -221,19 +221,27 @@ documented for [Claude Code](https://code.claude.com/docs/en/hooks) and
 
 | Moment | Tools | Gate result | Answer |
 |---|---|---|---|
-| Before the write (`PreToolUse`) | `Write`, `Edit`, `MultiEdit`, `apply_patch` | 1 (findings) or 2 (check cannot run) | Refused: `hookSpecificOutput.permissionDecision: "deny"` with the report as `permissionDecisionReason`. Nothing is written |
-| Before the write | same | 3 (uncovered, indeterminate) | Allowed, report as `additionalContext` |
+| Before the write (`PreToolUse`) | `Write`, `Edit`, `MultiEdit`, `apply_patch` | a finding in the whole resulting file, whatever its status, or 2 (check cannot run) | Refused: `hookSpecificOutput.permissionDecision: "deny"` with the report as `permissionDecisionReason`. Nothing is written |
+| Before the write | same | 3 without any finding (uncovered, indeterminate, rule fingerprint mismatch) | Allowed, report as `additionalContext` |
 | Before the write | same, content not computable (edit text not found, patch hunk not unique, `NotebookEdit`) | none | Allowed, `additionalContext` says the write is checked after it |
-| After the write (`PostToolUse`) | every write tool, shell tools | 1 or 2 | Explicit failure: top-level `decision: "block"` with the report as `reason`. The write already happened and is kept |
-| After the write | same | 3, or coverage unknown | `additionalContext` |
+| After the write (`PostToolUse`) | every write tool, shell tools | a finding, or 2 | Explicit failure: top-level `decision: "block"` with the report as `reason`. The write already happened and is kept |
+| After the write | same | 3 without any finding, or coverage unknown | `additionalContext` |
 | After a failed shell command (`PostToolUseFailure`) | shell tools | non-zero | `additionalContext`, the only answer this event accepts |
 | Any | any | 0 | Silent |
 
 The content checked before the write is computed from the tool input: `Write` content, `Edit` and
-`MultiEdit` replacements applied in order to the current file, `apply_patch` added files and
-hunks applied to the current files. It is written to a private temporary copy with the target's
+`MultiEdit` replacements applied in order to the current file (an `Edit` with an empty
+`old_string` on a missing file creates it with `new_string`), `apply_patch` added files and
+hunks applied to the current files. The whole resulting file is checked, not only the edited
+text: an edit that leaves any comment in the file is refused, even if it removes another one.
+A file that still holds comments is made conforming by one write of the whole file without
+them, keeping its code and data. It is written to a private temporary copy with the target's
 name and mode, checked, then removed. Shell commands cannot be checked before they run: their
-writes are checked only after the command.
+writes are checked only after the command. `NotebookEdit` is checked only after the write.
+
+A file with a certain finding and an indeterminate part is refused: the finding counts. A file
+that is only indeterminate (for example an HTML comment in Markdown, which is raw HTML) or a rule
+fingerprint that differs from `SHIPGUARD_RULE_SHA256` gives exit 3 and advice only.
 
 What the engines do with these answers, according to their documentation: a `deny` prevents the
 tool call in both engines; after the write, Claude Code shows the `reason` next to the tool result

@@ -197,7 +197,7 @@ function block(text) {
 
 export function refuses(report) {
   if (report.exit === 2) return 'failed';
-  return (report.files ?? []).some(file => file.status === 'violations') ? 'refused' : null;
+  return (report.files ?? []).some(file => file.findings?.length) ? 'refused' : null;
 }
 
 function replaced(text, from, to, all) {
@@ -238,8 +238,13 @@ export function proposedFiles(input) {
     if (typeof tool.file_path !== 'string') return null;
     const path = target(tool.file_path);
     let text = current(path);
-    const edits = input.tool_name === 'Edit' ? [tool] : Array.isArray(tool.edits) ? tool.edits : null;
-    if (text === null || !edits) return null;
+    let edits = input.tool_name === 'Edit' ? [tool] : Array.isArray(tool.edits) ? tool.edits : null;
+    if (!edits) return null;
+    if (text === null && edits[0]?.old_string === '' && typeof edits[0].new_string === 'string') {
+      text = edits[0].new_string;
+      edits = edits.slice(1);
+    }
+    if (text === null) return null;
     for (const edit of edits) {
       text = replaced(text, edit?.old_string, edit?.new_string, edit?.replace_all === true);
       if (text === null) return null;

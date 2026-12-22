@@ -59,7 +59,7 @@ const nodeValued = /^(-r|--require|--import|--loader|--experimental-loader|-C|--
 const nodeFlags = /^(-i|--interactive|--no-warnings|--no-deprecation|--trace-warnings|--trace-deprecation|--enable-source-maps|--preserve-symlinks|--abort-on-uncaught-exception|--expose-gc|--experimental-[a-z-]+|--no-experimental-[a-z-]+)$/;
 
 const runsInput = /\b(exec\w*|eval|compile|runpy|source|Function|vm|system|popen|Popen|subprocess|spawn\w*|child_process|pty|interact)\b|\$\(\s*cat\b|(^|[;&|(\s])\.\s|\bimport\s*\(|\brequire\s*\(/;
-const simpleProgram = /^\s*[\w./=+:@%,-]+(\s+[\w./=+:@%,-]+)*\s*$/;
+const simpleProgram = /^[ \t]*[\w./=+:@%,-]+([ \t]+[\w./=+:@%,-]+)*[ \t]*$/;
 
 function shellProgram(text, name) {
   if (text === null || text === undefined) return { role: 'unknown', reason: name };
@@ -193,7 +193,10 @@ export function analyze(text) {
     const command = resolve(state.words);
     if (command.unresolved) return { role: 'unknown', reason: command.unresolved, unresolved: true };
     if (!command.name) return /^[A-Za-z_][A-Za-z0-9_]*=/.test(state.partial) ? { role: 'data' } : { role: 'unknown', reason: '$(…)' };
-    if (command.name === 'eval') return end.exact ? { role: 'code', language: 'shell' } : { role: 'unknown', reason: 'eval' };
+    if (command.name === 'eval') {
+      const whole = end.exact && !command.args.length && /(^|[\s;&|(])eval[ \t]+"\$\($/.test(text.slice(0, frame.opened));
+      return whole ? { role: 'code', language: 'shell' } : { role: 'unknown', reason: 'eval' };
+    }
     if (['source', '.', 'echo', 'printf'].includes(command.name) || language(command.name) || others.has(command.name)) return { role: 'unknown', reason: `${command.name} $(…)` };
     return { role: 'data' };
   };
@@ -316,7 +319,7 @@ export function analyze(text) {
 
   function command(i, terminator, kind = null) {
     if (terminator !== null) nesting++;
-    const frame = { kind, peek: null };
+    const frame = { kind, peek: null, opened: i };
     frames.push(frame);
     try {
       return scope(i, terminator, frame);
@@ -418,7 +421,8 @@ export function analyze(text) {
         if ((c === '<' || c === '>') && text[i + 1] === '(') { i = command(i + 2, ')', c === '<' ? 'input' : 'output'); wordStart = false; literalWord = false; word += '\0'; continue; }
         if (c === '<' && text[i + 1] === '<' && text[i + 2] !== '<') { target = false; i = heredoc(i + 2, pipeline, pipeline.stages.length - 1, descriptor); continue; }
         if (c === '<' && text[i + 1] === '<') {
-          if (descriptor === null || descriptor === '0') waiting.push({ hereString: true, opened: i, pipeline, stage: pipeline.stages.length - 1, frame: frames.at(-1), parent: frames.at(-2) });
+          if (descriptor !== null && descriptor !== '0') unclear(say('heredoc-unknown', { command: `${descriptor}<<<` }), i);
+          waiting.push({ hereString: true, opened: i, pipeline, stage: pipeline.stages.length - 1, frame: frames.at(-1), parent: frames.at(-2) });
           i += 3;
           continue;
         }

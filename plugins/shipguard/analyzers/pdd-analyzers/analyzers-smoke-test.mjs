@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -389,6 +389,11 @@ try {
     ['other-descriptor.sh', "python3 /dev/fd/3 3<<'X'\nprint(42)  # why\nX\n", /3<</],
     ['c-program-runs.sh', "cat <<'X' | python3 -c 'import os; os.system(\"python3\")'\nprint(42)  # why\nX\n", /may run its input/],
     ['c-complex-runner.sh', "cat <<'X' | bash -c 'cd /tmp && python3'\nprint(42)  # why\nX\n", /may run its input/],
+    ['eval-quoted-substitution.sh', "eval \"printf '%s' '$(cat <<'EOF'\n# visible\nEOF\n)'\"\n", /eval/],
+    ['eval-unquoted.sh', "eval $(cat <<'EOF'\necho 42 # why\nEOF\n)\n", /eval/],
+    ['eval-substitution-argument.sh', "eval echo \"$(cat <<'EOF'\n# visible\nEOF\n)\"\n", /eval/],
+    ['c-two-lines.sh', "bash -c 'true\nbash' <<'EOF'\necho ran # comment\nEOF\n", /may run its input/],
+    ['herestring-descriptor.sh', "bash /dev/fd/3 3<<< 'echo ran # comment'\n", /3<<</],
   ]) assert.match(status(name, text, 'indeterminate', 3).reason, reason, name);
   for (const [name, text] of [
     ['commit-message.sh', "git commit -m \"$(cat <<'EOF'\nFix it  # issue 4\nEOF\n)\"\n"],
@@ -443,6 +448,16 @@ try {
   writeFileSync(join(planted, 'ast.py'), 'raise SystemExit(9)\n');
   const isolated = analyze([write('isolated.yaml', 'answer: 42\n'), write('isolated.py', 'answer = 42\n')], entry, { ...process.env, PYTHONPATH: planted, PYTHONUSERBASE: planted, HOME: planted });
   assert.deepEqual(isolated.report.files.map(file => file.status), ['clean', 'clean'], 'a module planted outside the package is never loaded');
+  const stripped = join(temp, 'bare-package');
+  cpSync(here, stripped, { recursive: true, filter: source => !/[\\/](node_modules|python_modules)$/.test(source) });
+  symlinkSync(join(here, 'node_modules'), join(stripped, 'node_modules'));
+  const ambient = join(temp, 'ambient');
+  cpSync(join(here, 'python_modules', 'yaml'), join(ambient, 'site', 'yaml'), { recursive: true });
+  const real = spawnSync('sh', ['-c', 'command -v python3'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(join(ambient, 'python3'), `#!/bin/sh\nPYTHONPATH=${JSON.stringify(join(ambient, 'site'))} exec ${JSON.stringify(real)} -B "$3"\n`);
+  chmodSync(join(ambient, 'python3'), 0o755);
+  const foreign = analyze([write('foreign.yaml', 'answer: 42\n')], join(stripped, 'analyze.mjs'), { ...process.env, PATH: `${ambient}:${process.env.PATH}` });
+  assert.equal(foreign.report.files[0].status, 'unavailable', 'a PyYAML found outside the package is refused');
   console.log('pdd-analyzers smoke: passed (python, js/mjs/cjs/ts/tsx, shell, yaml, rust, sql, json, markdown documentation, parameters, concealment, uncovered formats)');
 } finally {
   rmSync(temp, { recursive: true, force: true });

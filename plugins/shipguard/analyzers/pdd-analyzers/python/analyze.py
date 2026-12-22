@@ -147,6 +147,8 @@ def yaml_check(text):
         import yaml
     except ImportError:
         return {"status": "unavailable", "reason": say("pyyaml-missing")}
+    if os.path.dirname(os.path.realpath(yaml.__file__)) != os.path.realpath(os.path.join(PACKAGE, "python_modules", "yaml")):
+        return {"status": "unavailable", "reason": say("pyyaml-missing")}
     try:
         tokens = list(yaml.scan(text, Loader=yaml.SafeLoader))
         documents = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
