@@ -698,7 +698,7 @@ The smoke test keeps a 60-level diamond and an 800-link chain.
 
 ### Evidence
 
-- **Smoke test.** Every case above is in `analyzers-smoke-test.mjs`. Every positive case was run in `python3 -I` and reaches `__doc__`. The two operational forms (AST comparisons plus a proven `getattr` comprehension or loop) are `clean`. Each unsafe variant of the same file is reported.
+- **Smoke test.** The cases above are in `analyzers-smoke-test.mjs`, except the `match` variant, which is checked separately (see below). The operational forms (AST comparisons plus `getattr` as the element of a simple list or dict comprehension over safe literals) are `clean`. The same access through a `for` loop is reported, and so is each unsafe variant of the same file. The cases taken from the reviews were run in `python3 -I` and reach `__doc__`. The other reported cases, such as a loop without rebinding or a comprehension with a condition, are conservative refusals and are not claimed to reach it.
 - **Mutations of the previous version.** They were run on the version before the file-level rule. Removing one of its conditions made a named case fail:
   - the comparison method: `doc-operator-eq.py`;
   - reuse: `doc-compared-reused.py`;
