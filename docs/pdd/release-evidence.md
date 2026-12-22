@@ -296,3 +296,81 @@ GitHub CLI 2.108.0 accepted the policy flags. GitHub returned HTTP 404 for
 the local manifest and verification exited 1 with empty stdout. Before
 release, freeze the inputs, review the final pair and integrated content,
 and require hosted verification on the reviewed stable tag.
+
+### Analyzer pin for the reviewed lots, 2026-12-22
+
+Before this change `release/inputs.json` declared `pdd-analyzers` 0.1.0 with
+source fingerprint `3d5c9769…`. #293 is now at `1e0ed895` with 0.6.0. In a
+disposable clone, #291 `a8be023d`, #292 `281f4644`, #293 `1e0ed895` and #295
+`fc522322` merged on `c198d4bf` without conflict (merge `2c3489b6`). Staging
+that merge with the producer checkout at `60c98271`, Node 22.14.0 and npm
+10.9.2 failed with `invalid or stale analyzer package` and wrote nothing.
+
+The [preparation command](../../scripts/prepare_release_inputs.py) read #293
+`1e0ed895` and producer `60c98271` from committed objects. It proposed
+version 0.6.0 and fingerprint
+`4bf2e3d5cb43b3307691776f28e093289e47963b5e60caf5c6b1a1e5409186a7`
+for analyzer tree `7b01389eff9fb67474a7be468f2a54bde8280731`. The rule
+binding is unchanged. The two analyzer values were copied by hand after
+reviewing the difference; the edited declaration equals the proposal.
+The analyzer fingerprint method was also checked against #293's own
+record: the same computation on `ee9c3dd7` returns its published `3e1a284c…`.
+
+With the new declaration the same four lots merged without conflict
+(merge `282fe4d7`). Staging wrote the bundle and manifest and printed that
+provenance has not been verified. The packaged probe ran the 0.6.0 gate
+on clean code, a comment and a wrong rule digest. A second build produced
+the same bundle digest `8f1bb13d8e97…` and an identical manifest. The
+manifest records analyzer version 0.6.0 and packaged fingerprint
+`4938ac59…`, which includes the locked dependencies. The local bundle
+check accepted it.
+
+Provenance remains unverified. The GitHub CLI on this machine is 2.62.0;
+it refused the signer digest flag and `verify` exited 1. No tag, release,
+workflow run or attestation was created, and no client was installed or
+upgraded. The earlier HTTP 404 with 2.108.0 still describes the hosted
+side. A later change to the analyzer tree makes this pin stale, and
+staging refuses it until the pair is prepared and reviewed again. #291
+and #293 must stay at the heads above while they are reviewed.
+
+The full smoke suite on merge `282fe4d7` with Node 22.14.0 and npm 10.9.2
+gave 55 passed and 1 failed. The release evidence test passed. The
+failure is the recorder navigation test, "unedited emitted YAML replays
+successfully" (exit 2 instead of 0). Run alone on the same tree it failed
+once and passed once. No lot changes `plugins/shipguard/skills/sg-record/`.
+The consistency check passed.
+
+### Indeterminate gate result for AGENTS.md, 2026-12-22
+
+#291, #292 and #293 change `AGENTS.md`, so a review of the combined
+change receives the gate's exit 3 for it. With #293 `1e0ed895` and the pinned
+rule, the file is `indeterminate`. Its structure tree is a fence without
+a language at line 55, annotated as `path   # description`. The gate
+reads such a block as possible shell code with a comment and cannot
+decide. This is not a pass. The dual review in #291 records it as an
+indeterminate count and refuses approval until the file changes. The
+report keeps the path and the reason, which makes the examination
+traceable.
+
+Observed on copies of the file:
+
+| Copy | Gate result |
+| --- | --- |
+| Unchanged | `indeterminate`, block at line 56 |
+| Fence labelled `text` | `indeterminate`, same reason |
+| Annotation separator `# ` replaced by `— ` on the 45 tree lines | `clean` |
+| `rm -rf build  # cleanup` in a `text` fence | `indeterminate` |
+| `make build  # why` in an unlabelled fence | `indeterminate` |
+| `make build  # why` in a `bash` fence | `violations`, comment at line 4 |
+
+A label cannot make a comment valid: a `text` block is still probed. The
+gate's hint "declare its language" does not resolve this block, because
+`text` is probed too and `bash` would report the annotations as comments.
+That hint belongs to #293 and is left unchanged during its review.
+
+Recommendation, not applied here: in a separate lot after the reviews of
+#291, #292 and #293, write the tree annotations with `— ` instead of `# `.
+The tested copy changes only that separator on lines 56 to 101 and keeps
+every path and description. It needs no exception, no label and no
+change to the rule or the gate. Applying it now would touch a file that
+the three lots under review also change.
