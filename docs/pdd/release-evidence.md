@@ -172,3 +172,22 @@ module which exits 73. The package probe runs the actual controller with
 the extracted analyzer directory, the packaged rule and no global Node
 search paths. The verifier still requires hosted provenance. The local
 `check_bundle` comparison exercises integrity only.
+
+### Rehearsal of the corrected path
+
+On the isolated branch at `5d58cf898a306477b123b4864bb2a0a6bec0959f`, the
+missing analyzer package stopped staging before output creation. In a
+disposable clone on that revision, applying the full #293 diff from
+`c198d4bf` through `8defcff8` produced Git tree
+`b0701f093a99f946d5e48e5040cfaddbcb343a8e`. The stage used the pinned
+PDD source with an empty home directory. The repository verifier checked
+346 archive entries. Wrong digests for each component and the bundle, and
+an extra byte, each failed. See the [terminal output](../../visual-tests/_results/change-reports/release-evidence/integrated.txt).
+These observations concern that temporary tree only.
+
+With the same competing package the [original test](../../visual-tests/_results/change-reports/release-evidence/isolation-before.txt)
+failed and the [corrected test](../../visual-tests/_results/change-reports/release-evidence/isolation-after.txt)
+completed. The manual release example was exercised with both commands
+replaced by shell functions. A verification failure skipped the second
+command. On success it received both file paths including a directory with
+spaces. No hosted signature, release or installation was produced.
