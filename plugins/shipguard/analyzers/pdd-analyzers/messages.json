@@ -69,5 +69,6 @@
   "yaml-syntax": "yaml syntax: {error}",
   "yaml-outside": "text outside YAML tokens at line {line}",
   "yaml-root": "a YAML document is not a mapping or a sequence of parameters",
-  "too-nested": "nesting too deep for the parser"
+  "too-nested": "nesting too deep for the parser",
+  "herestring-reader": "here-string run by {command}: its code is not analyzed"
 }

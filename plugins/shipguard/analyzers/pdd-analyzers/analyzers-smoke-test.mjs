@@ -366,6 +366,33 @@ try {
   const equivalenceReport = analyze(equivalences.map((item, index) => write(`equivalence-${index}.sh`, item.text))).report;
   equivalences.forEach((item, index) => assert.equal(equivalenceReport.files[index].status, item.expected, item.text));
   assert.equal(equivalences.length, 891);
+  for (const reader of ['bash -- -', 'bash - -', 'sh -- -', 'dash -- -']) {
+    assert.deepEqual(clean(`script-named-dash-${reader.length}.sh`, `cat <<'X' | ${reader}\necho data # kept\nX\n`).inventory.map(item => item.line), [2], reader);
+  }
+  for (const [name, text] of [
+    ['c-python.sh', "cat - <<'X' | bash -c 'python3'\nprint(42)  # why\nX\n"],
+    ['c-python-stdin.sh', "cat /dev/./stdin <<'X' | bash -c 'python3'\nprint(42)  # why\nX\n"],
+    ['c-nested.sh', "bash -c 'bash -c python3' <<'X'\nprint(42)  # why\nX\n"],
+    ['descriptor-zero.sh', "cat 0<<'X' | python3\nprint(42)  # why\nX\n"],
+    ['descriptor-stderr.sh', "python3 2>/dev/null <<'X'\nprint(42)  # why\nX\n"],
+    ['eval-substitution.sh', "eval \"$(cat <<'X'\necho 42  # why\nX\n)\"\n"],
+  ]) violations(name, text, [`comment@${where(text, '# why')}`]);
+  for (const [name, text, reason] of [
+    ['process-substitution.sh', "python3 <(cat <<'X'\nprint(42)  # why\nX\n)\n", /through <\(…\)/],
+    ['here-string.sh', "python3 - <<< 'print(42)  # why'\n", /here-string run by python/],
+    ['substitution-command-word.sh', "$(cat <<'X'\necho 42  # why\nX\n)\n", /through \$\(…\)/],
+    ['substitution-argument.sh', "python3 -c \"$(cat <<'X'\nprint(42)  # why\nX\n)\"\n", /through python3 \$\(…\)/],
+    ['other-descriptor.sh', "python3 /dev/fd/3 3<<'X'\nprint(42)  # why\nX\n", /3<</],
+    ['c-program-runs.sh', "cat <<'X' | python3 -c 'import os; os.system(\"python3\")'\nprint(42)  # why\nX\n", /may run its input/],
+    ['c-complex-runner.sh', "cat <<'X' | bash -c 'cd /tmp && python3'\nprint(42)  # why\nX\n", /may run its input/],
+  ]) assert.match(status(name, text, 'indeterminate', 3).reason, reason, name);
+  for (const [name, text] of [
+    ['commit-message.sh', "git commit -m \"$(cat <<'EOF'\nFix it  # issue 4\nEOF\n)\"\n"],
+    ['assigned-text.sh', "msg=$(cat <<'X'\nhello  # data\nX\n)\necho \"$msg\"\n"],
+    ['c-read-loop.sh', "bash -c 'while read l; do echo \"$l\"; done' <<'X'\nline  # data\nX\n"],
+    ['c-grep.sh', "cat <<'X' | bash -c 'grep x'\nx  # data\nX\n"],
+    ['string-data.sh', "grep x <<< 'x  # data'\n"],
+  ]) clean(name, text);
   for (const text of ["python3 < other.txt <<'X'\nprint(42)# body comment\nX\n", "python3 <<'A' <<'B'\nprint(1)# first\nA\nprint(2)# second\nB\n", "cat <<'X' | python3 < other.txt\nprint(42)# body comment\nX\n", "bash -Q <<'X'\necho 42 # body comment\nX\n", "bash --debugger <<'X'\necho 42 # body comment\nX\n"]) {
     assert.equal(analyze([write('several-inputs.sh', text)]).report.files[0].status, 'indeterminate', text);
   }

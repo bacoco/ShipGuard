@@ -541,6 +541,42 @@ Review B `7961314588` of `43d099a0` found a regression in D18. A regular file na
 - Limit, unchanged by this fix: in `cat /dev/./stdin <<'X' | bash -c 'python3'`, the `-c` program passes its input to another interpreter. It prints 42 and stays `clean`. The `-c` forms recognized as running their input do not include this one.
 - Version: `pdd-analyzers` 0.12.1.
 
+## D20. Shell end of options and `-c` programs, after issue #288
+
+Executed by `bash` 3.2 on Dev in the folder of each fixture, then gated on `main` `b93f594b` (0.12.1) and on this change (0.13.0). Every "runs" case prints 42 from `print(42) # note`.
+
+| Case; real behavior | `b93f594b` | Now |
+|---|---|---|
+| `bash -- - <<'X'`, `bash - -`, `sh -- -`, `dash -- -`; looks for a file named `-`, the body is data | `comment@2` | `clean` |
+| `bash -c python3 <<'X'`, `bash -c 'python3 -'`, `bash -c "bash -c python3"`; runs | `clean` | `comment@2` |
+| `cat 0<<'X' \| python3`, `python3 2>/dev/null <<'X'`; runs | `clean` | `comment@2` |
+| `eval "$(cat <<'X'…)"`; runs | `clean` | `comment@2` |
+| `python3 <(cat <<'X'…)`, `python3 <<< "$(cat <<'X'…)"`, `$(cat <<'X'…)` as command word; runs | `clean` | `indeterminate` |
+| `bash -c 'cd /tmp && python3'`, `bash -c 'os.system…'`; may run | `clean` | `indeterminate` |
+| `git commit -m "$(cat <<'EOF'…)"`, `x=$(cat <<'X'…)`, `bash -c 'while read l; do …'`, `bash -c 'grep x'`, `grep x <<< …`; data | `clean` | `clean` |
+
+- Choice: after `--` or a first `-`, the operand `-` of a shell is a file name. A `-c` program made only of plain words is resolved as a command; any other program is `indeterminate` when it names an interpreter, `eval`, `source`, `.`, `exec` or a call that runs input. A here-document or here-string read through `$(…)` follows its consumer: data for an assignment or an ordinary argument, code for `eval` of an exact flow, `indeterminate` otherwise. A here-document on a descriptor other than 0 is `indeterminate`.
+- Alternative rejected: refusing every `-c` program. It would make ordinary commit messages and read loops `indeterminate`.
+- Mutation: each of the 8 parts removed, and the whole previous `shell.mjs`, makes the smoke test fail.
+- Limit: an operand that is a symbolic link to standard input is not resolved.
+- Version: `pdd-analyzers` 0.13.0.
+
+## D21. The write hook refuses instead of informing
+
+Astra reproduced on the candidate: with `SHIPGUARD_WRITE_GATE=1` and the gate at exit 1 on a comment, the hook answered 0 with `additionalContext` only. The engines treat that as advice.
+
+| Case | Before | Now |
+|---|---|---|
+| `Write`, `Edit`, `MultiEdit`, `apply_patch` whose result has a finding | written, then advice | `PreToolUse` `permissionDecision: "deny"`, nothing written |
+| Same with a check that cannot run (exit 2) | written, then advice | `deny` |
+| Same with a declared limit (exit 3) | written, advice | written, advice |
+| Any write found non-conforming after it happened (exit 1 or 2) | advice | `PostToolUse` `decision: "block"`, the write is kept |
+
+- Choice: refuse before the write whenever its content can be computed from the tool input; after the write, report an explicit failure and keep the owner's file. Exit 3 stays advice so that uncovered formats can still be written; the commit or merge check of the caller remains the boundary for them.
+- Alternatives rejected: reverting or rewriting the file after the write, which could destroy the owner's correction; refusing exit 3 before the write, which would block every uncovered format.
+- Engines: protocol fields from the Claude Code and Codex hook references; the Codex 0.178.0 binary embeds the same `PreToolUse` and `PostToolUse` output schemas. Not verified: a live session of either engine obeying the answer.
+- Mutation: removing the `deny`, the exit-2 refusal, the `block` or the computed content makes the hook smoke test fail.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
