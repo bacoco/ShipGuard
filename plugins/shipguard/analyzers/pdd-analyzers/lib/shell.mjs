@@ -26,7 +26,7 @@ function inputPath(word) {
     else parts.push(part);
   }
   const path = `${word.startsWith('/') ? '/' : ''}${parts.join('/')}`;
-  if (standardInput.has(path)) return 'input';
+  if (path !== '-' && standardInput.has(path)) return 'input';
   if (path === '/dev/null') return 'file';
   if (parts.some(part => ['dev', 'proc', 'fd', 'stdin', '..'].includes(part))) return 'unknown';
   return 'file';

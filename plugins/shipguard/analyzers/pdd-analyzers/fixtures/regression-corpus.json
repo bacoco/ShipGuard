@@ -884,5 +884,85 @@
     "bash": [
       "print(42)# body comment"
     ]
+  },
+  {
+    "file": "python-dot-dash.sh",
+    "lines": [
+      "python3 ./- <<'X'",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "python-dot-dot-dash.sh",
+    "lines": [
+      "python3 ././- <<'X'",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "python-parent-dash.sh",
+    "lines": [
+      "python3 sub/../- <<'X'",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "relay-python-dot-dash.sh",
+    "lines": [
+      "cat <<'X' | python3 ./-",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "relay-python-dot-dot-dash.sh",
+    "lines": [
+      "cat - <<'X' | python3 ././-",
+      "# Order accepted",
+      "X"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "# Order accepted"
+    ]
+  },
+  {
+    "file": "python-dash-literal.sh",
+    "lines": [
+      "python3 - <<'X'",
+      "print(42) # note",
+      "X"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "42"
+    ]
   }
 ]

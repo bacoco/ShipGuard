@@ -523,6 +523,24 @@ Requester's goal, after review B and review A `7960805084` of `bd057023`:
   - A regular file operand that is a symbolic link to standard input is not resolved.
 - Version: `pdd-analyzers` 0.12.0.
 
+## D19. The bare word `-` and a path that resolves to `-`
+
+Review B `7961314588` of `43d099a0` found a regression in D18. A regular file named `-` contains `print(input())`. `python3 ./- <<'X'` followed by `# Order accepted` prints `# Order accepted`, so the body is data. D18 resolved `./-` to `-` and read it as the standard-input operand, which reported `comment@2`.
+
+| Case, run by `bash -o pipefail` in a folder holding the file `-`; output | `43d099a0` | Now (0.12.1) |
+|---|---|---|
+| `python3 ./- <<'X'`; `# Order accepted` (B) | `comment@2` | `clean` |
+| `python3 ././- <<'X'`, `python3 sub/../- <<'X'`; `# Order accepted` | `comment@2` | `clean` |
+| `cat <<'X' \| python3 ./-`, `cat - <<'X' \| python3 ././-`; `# Order accepted` (B) | `comment@2` | `clean` |
+| `python3 - <<'X'` with `print(42) # note`; 42 | `comment@2` | `comment@2` |
+
+- Choice: only the bare word `-` means standard input. A path is resolved and then compared with `/dev/stdin`, `/dev/fd/0` and `/proc/self/fd/0` only. A path that resolves to `-` is a file of that name.
+- Corpus: the 6 executed cases above are added, each with its `bash` output. The corpus now holds 82 cases.
+- Equivalences: on the 810 variants run by `bash`, there are 0 inverted verdicts.
+- Mutation: comparing the resolved path with `-` again makes the smoke test fail.
+- Limit, unchanged by this fix: in `cat /dev/./stdin <<'X' | bash -c 'python3'`, the `-c` program passes its input to another interpreter. It prints 42 and stays `clean`. The `-c` forms recognized as running their input do not include this one.
+- Version: `pdd-analyzers` 0.12.1.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
