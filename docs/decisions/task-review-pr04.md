@@ -518,3 +518,67 @@ A text that was delivered before can now be refused with `decision_copy_in_blind
 - This is not a full YAML parser. Multi-document streams are read as one text. Merge keys (`<<`) and multi-line plain scalars are read approximately.
 - An approximate reading may refuse more than it should, but it does not deliver a choice that was found.
 - A Markdown or text file that names an option title on a line starting with `?` is indeterminate, because it is valid YAML.
+
+**Correction after review B of `22ae6fb8`.** As relayed by the requester, B showed that `&row {selected_option: Hold}` and `!!map {selected_option: Hold}` still reached B, although PyYAML loads the same object. The line was split at its first `: `, inside the flow mapping, so the key `&row {selected_option` was accepted. The requester asked not to handle these forms one at a time: either use a real safe YAML reader, or block constructs that are not established as indeterminate.
+
+The repository has no dependency, so it has no YAML library. This head therefore keeps the reading strict, and it treats everything outside the strict reading as not established.
+- A key is established only if it is quoted or starts like a YAML plain scalar.
+- A value is established only if it is plain, quoted (including a quote continued on the next line, folded as YAML does), a flow collection that parses fully, or a block-scalar header.
+- Anything else is not established:
+  - a tag `!` or an anchor `&`, anywhere;
+  - an alias `*`;
+  - a `?` complex key or a `%` directive;
+  - a start with an indicator (`,`, `]`, `}`, `|`, `>`, `@`, a backtick);
+  - a plain value containing `: `;
+  - an unclosed or unparsable flow or quote.
+- Tags are not resolved, aliases are not followed, and no code runs. Hand resolution of tags, anchors and aliases, added in the first version of this decision, is removed.
+- A text that holds a construct that is not established, and names an option title or the decision id, is `decision_structure_indeterminate`. The match ignores whitespace, backslashes, quotes and case, so a title written across an escaped line break is still found.
+- A merge key `<<: {selected_option: Hold}` is read as an ordinary key, so the choice under it is refused as a copy.
+
+**Combinatorial grid compared with PyYAML 6.0.3.**
+- 13 node prefixes: none, `&a`, `!!map`, `---`, `--- &a`, `-`, `- &a`, `- !!map`, `x:`, `x: &a`, `x: !!map`, `[ ]`, and a next-line value.
+- 5 key styles: plain, two quotes, `!!str`, `&k`.
+- 12 value styles: plain, two quotes, `\x6f`, `!!str`, `&v`, a quote continued after `\`, a comment, `|-`, `>-`, and a value on the next line.
+- Each combination is written in block form, flow form, or both, where YAML allows it.
+
+This gives 575 distinct texts, and PyYAML loads every one of them as the choice of Hold. Each text went through the real bundle as a resource and as a parameter:
+
+| Head | Delivered to B | `decision_copy_in_blind_input` | `decision_structure_indeterminate` | File changed |
+|---|---|---|---|---|
+| `22ae6fb8` | **300** | 412 | 438 | 0 |
+| this head | **0** | 300 | 850 | 0 |
+
+In a second corpus of 74 texts, 60 are choices for PyYAML: none is delivered. The ordinary texts are still delivered:
+- `{label: Hold, enabled: true}`;
+- `buttons: [{label: Hold}, {label: Go}]`;
+- `modes: [Hold, Go]`;
+- help text and comments;
+- `- Hold the line` with a heading;
+- an anchored map `base: &defaults {retries: 3}` that names no option.
+
+`* Hold the line` is now indeterminate. It is not valid YAML, but the reader cannot establish that.
+
+**Smoke test and mutations.** The smoke test checks:
+- B's two forms, `!!str`, `&h`/`*h`, `{selected_option: !!str Hold}`, `* Hold the line` and an escaped title under an anchor, which give indeterminate, with the bundle and the verdict refused and the file unchanged;
+- `<<: {…}` and a quoted value continued on the next line, which are refused as copies;
+- two ordinary witnesses.
+
+Twelve mutations were each caught by the test:
+- flow parsing off;
+- indeterminate off;
+- comments kept;
+- key start not checked;
+- value start not checked;
+- next-line value ignored;
+- block scalars ignored;
+- flow trees left out of the boolean check;
+- flow kept to one line;
+- open quote not joined;
+- the doubt check reduced to a literal word;
+- the nature check back on `old_code_entries`.
+
+**Limits.**
+- This is not a full YAML parser. When it cannot establish a construct, it says so; it does not guess.
+- A text with a node property or an alias that also names an option title is indeterminate, even when the YAML is legitimate.
+- Markdown with `* item` or `> quote` lines that name an option title is indeterminate.
+- The CLI contract is the same as in the first version of this decision.

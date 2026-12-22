@@ -217,12 +217,13 @@ function flowDepth(text) {
     const char = text[at];
     if (quote) {
       if (char === '\\' && quote === '"') at++;
+      else if (char === quote && quote === "'" && text[at + 1] === "'") at++;
       else if (char === quote) quote = null;
     } else if (char === '"' || char === "'") quote = char;
     else if (char === '{' || char === '[') depth++;
     else if (char === '}' || char === ']') depth--;
   }
-  return depth;
+  return quote ? depth + 1 : depth;
 }
 
 function yamlScalar(text) {
@@ -231,7 +232,12 @@ function yamlScalar(text) {
 
 function flowValue(text) {
   let at = 0;
-  const space = () => { while (at < text.length && /\s/.test(text[at])) at++; };
+  const space = () => {
+    while (at < text.length && (/\s/.test(text[at]) || (text[at] === '#' && (at === 0 || /\s/.test(text[at - 1]))))) {
+      if (text[at] === '#') while (at < text.length && text[at] !== '\n') at++;
+      else at++;
+    }
+  };
   const node = () => {
     space();
     const open = text[at];
@@ -266,7 +272,9 @@ function flowValue(text) {
         const char = text[at++];
         if (char === open && open === "'" && text[at] === "'") { raw += "'"; at++; continue; }
         if (char === open) return open === '"' ? unescaped(raw) : raw;
+        if (char === '\\' && open === '"' && text[at] === '\n') { at++; while (/[ \t]/.test(text[at] ?? '')) at++; continue; }
         if (char === '\\' && open === '"') { raw += char + (text[at++] ?? ''); continue; }
+        if (char === '\n') { raw = raw.replace(/[ \t]+$/, ''); while (/[ \t]/.test(text[at] ?? '')) at++; raw += ' '; continue; }
         raw += char;
       }
       throw new Error('quote');
@@ -287,65 +295,84 @@ function flowValue(text) {
   }
 }
 
+const YAML_PLAIN_START = /^(?![-?:](\s|$))[^,[\]{}#&*!|>'"%@`\s]/;
+
+function quotedEnd(text) {
+  const quote = text[0];
+  for (let at = 1; at < text.length; at++) {
+    if (quote === '"' && text[at] === '\\') at++;
+    else if (text[at] === quote && quote === "'" && text[at + 1] === "'") at++;
+    else if (text[at] === quote) return at + 1;
+  }
+  return -1;
+}
+
 function structuredFacts(text) {
   const facts = [];
   const trees = [];
   const unsure = [];
   const parsed = parseJson(text);
   if (parsed.ok) walkFacts(parsed.value, [], facts);
-  const anchors = new Map();
   const open = [];
   const lines = unescaped(text).split(/\r\n|\r|\n/);
   const node = (source, keys, at) => {
-    let value = uncommented(source).trim();
-    let anchor = null;
-    for (let props = value.match(/^(![^\s]*|&[^\s]+)(\s+|$)/); props; props = value.match(/^(![^\s]*|&[^\s]+)(\s+|$)/)) {
-      if (props[1][0] === '&') anchor = props[1].slice(1);
-      value = value.slice(props[0].length);
-    }
-    if (!value || /^[|>][-+0-9]*$/.test(value)) return { open: true, at };
-    if (/^\*[^\s,[\]{}]+$/.test(value)) {
-      if (!anchors.has(value.slice(1))) { unsure.push(at); return { at }; }
-      const target = anchors.get(value.slice(1));
-      trees.push(target);
-      walkFacts(target, keys, facts);
-      return { at };
-    }
+    const value = uncommented(source).trim();
+    if (!value) return { open: true, at };
+    if (/^[|>][-+0-9]*$/.test(value)) return { open: true, block: true, at };
     if (value[0] === '{' || value[0] === '[' || value[0] === '"' || value[0] === "'") {
       let joined = value;
-      while (flowDepth(joined) > 0 && at + 1 < lines.length) joined += ` ${uncommented(lines[++at]).trim()}`;
+      while (flowDepth(joined) > 0 && at + 1 < lines.length) joined += `\n${lines[++at]}`;
       const read = flowValue(joined);
       if (!read.ok) { unsure.push(at); return { at }; }
-      if (anchor !== null) anchors.set(anchor, read.value);
-      trees.push(read.value);
+      if (read.value && typeof read.value === 'object') trees.push(read.value);
       walkFacts(read.value, keys, facts);
       return { at };
     }
-    if (/^[@%?]/.test(value)) { unsure.push(at); return { at }; }
-    const scalar = yamlScalar(unquoted(value));
-    if (anchor !== null) anchors.set(anchor, scalar);
-    facts.push({ keys, value: scalar });
+    if (!YAML_PLAIN_START.test(value) || /:(\s|$)/.test(value)) { unsure.push(at); return { at }; }
+    facts.push({ keys, value: yamlScalar(value) });
     return { at };
   };
   for (let at = 0; at < lines.length; at++) {
     const raw = lines[at];
-    const depth = raw.match(/^[ \t]*(- +)?/)[0].length;
+    const indent = raw.match(/^[ \t]*/)[0].length;
+    if (open.length > 0 && open.at(-1).block && open.at(-1).depth < indent && raw.trim()) {
+      facts.push({ keys: open.map((item) => item.key), value: raw.trim() });
+      continue;
+    }
+    const depth = raw.match(/^[ \t]*(-( +|$))*/)[0].length;
     const whole = raw.slice(depth).trim();
     let body = uncommented(raw.slice(depth)).trim();
-    if (/^---(\s|$)/.test(body)) body = body.slice(3).trim();
+    if (/^---(\s|$)/.test(body) && depth === 0) body = body.slice(3).trim();
     if (!body || body === '...') continue;
     while (open.length > 0 && open.at(-1).depth >= depth) open.pop();
     const keys = open.map((item) => item.key);
     facts.push({ keys, value: whole, line: true });
-    if (/^[?:](\s|$)/.test(body) || (depth === 0 && body[0] === '%')) { unsure.push(at); continue; }
-    const listed = /^[ \t]*- /.test(raw);
-    const split = /^[{[]/.test(body) ? -1 : body.search(/:\s|:$|=/);
-    if (split > 0) {
-      const key = unquoted(body.slice(0, split));
-      const read = node(body.slice(split + 1), [...keys, key], at);
-      if (read.open) open.push({ depth, key });
+    const assign = body.match(/^([\p{L}\p{N}_.$-]+)\s*=\s*(.*)$/u);
+    if (assign) facts.push({ keys: [...keys, assign[1]], value: unquoted(assign[2]) });
+    let key = null;
+    let rest = body;
+    if (body[0] === '"' || body[0] === "'") {
+      const close = quotedEnd(body);
+      const after = close > 0 ? body.slice(close).trimStart() : '';
+      if (close > 0 && /^:(\s|$)/.test(after)) {
+        key = flowValue(body.slice(0, close)).value;
+        rest = after.slice(1);
+      }
+    } else {
+      const split = body.search(/:(\s|$)/);
+      if (split > 0 && !/^[{[]/.test(body)) {
+        key = body.slice(0, split).trim();
+        rest = body.slice(split + 1);
+        if (!YAML_PLAIN_START.test(key) || /\s#/.test(key)) { unsure.push(at); continue; }
+      }
+    }
+    if (key !== null) {
+      const read = node(rest, [...keys, String(key)], at);
+      if (read.open) open.push({ depth, key: String(key), block: read.block === true });
       at = read.at;
-    } else if (listed || /^[{["'*&!]/.test(body) || (open.length > 0 && open.at(-1).depth < depth)) {
+    } else if (assign && YAML_PLAIN_START.test(body)) {
+      continue;
+    } else {
       at = node(body, keys, at).at;
     }
   }
@@ -401,8 +428,9 @@ function disclosesDecision(text, marks, code = false) {
   if (values.some(visit)) return 'decision_copy_exposed';
   if (code) return false;
   if (facts.some((fact) => choiceFact(fact, marks)) || values.some((value) => selectionProjection(value, marks))) return 'decision_copy_exposed';
-  const named = folded(unescaped(text));
-  if (unsure.length > 0 && [...marks.titles, ...marks.ids].some((mark) => holdsReason(named, folded(mark)))) return 'decision_structure_indeterminate';
+  const compact = (value) => value.replace(/[\s\\"'`]/g, '').toLowerCase();
+  const named = compact(`${text}${unescaped(text)}`);
+  if (unsure.length > 0 && [...marks.titles, ...marks.ids].some((mark) => named.includes(compact(mark)))) return 'decision_structure_indeterminate';
   return false;
 }
 
