@@ -62,7 +62,17 @@ const ALLOWED_WITHHELD_PREFIXES = ['docs/decisions/', 'docs/pdd/', '.pdd/'];
 const ALLOWED_WITHHELD_ROOT_FILES = new Set(['docs-decision.md']);
 const AGENT_INSTRUCTION_FILES = new Set(['skill.md', 'agents.md', 'agents.override.md', 'claude.md', 'claude.local.md', 'gemini.md', 'copilot-instructions.md']);
 const MARKDOWN_FENCE = /^ {0,3}(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+)*(?:`{3,}|~{3,})/m;
-const MARKDOWN_INDENTED_CODE = /^(?: {4}|\t)[ \t]*(?!(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))\S/m;
+const MARKDOWN_INDENTED_CODE = /^ {0,3}(?:>[ \t]?[ \t]{0,3})*(?:(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S|(?: {4}|\t)[ \t]*(?!(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))\S)/m;
+const DECISION_LOG_SCHEMA = /^pdd\.decision\.v\d+$/;
+
+function isDecisionLog(text) {
+  try {
+    const value = JSON.parse(text);
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && typeof value.schema === 'string' && DECISION_LOG_SCHEMA.test(value.schema);
+  } catch {
+    return false;
+  }
+}
 
 function normalizePosixPath(value) {
   let out = normalizeString(value).replaceAll('\\', '/');
@@ -78,6 +88,7 @@ function isAllowedWithheldPath(rawPath) {
   const base = basename(path).toLowerCase();
   if (AGENT_INSTRUCTION_FILES.has(base)) return false;
   const ext = extname(base);
+  if (ext === '.json') return /^docs\/decisions\/[^/]+\/\d+\.json$/.test(path);
   if (!ALLOWED_WITHHELD_EXTENSIONS.has(ext)) return false;
   if (parts.length === 1) {
     return ALLOWED_WITHHELD_ROOT_FILES.has(base) || base.endsWith('.decision.md');
@@ -1031,6 +1042,8 @@ export function verifyIndependence(author, agentA, agentB, options = {}) {
         warnings.push({ code: 'same_model_family_detected', field: 'model_family' });
       }
     }
+  } else if (requireDistinctModelFamilies) {
+    errors.push({ code: 'model_family_missing', field: 'model_family' });
   } else {
     warnings.push({ code: 'model_family_incomplete', field: 'model_family' });
   }
@@ -1481,6 +1494,13 @@ export function buildAgentInputBundle(snapshot, options = {}) {
 
   if (target === 'agent-b-blind') {
     bundle = makeBlindProjection(snapshot);
+    const exposedLogs = ['old_code_entries', 'new_code_entries', 'parameters', 'resources']
+      .flatMap((key) => (Array.isArray(bundle[key]) ? bundle[key] : [])
+        .filter((entry) => typeof entry?.content === 'string' && isDecisionLog(entry.content))
+        .map((entry) => ({ code: 'decision_log_in_blind_input', field: `${key}:${normalizeString(entry.path)}` })));
+    if (exposedLogs.length > 0) {
+      return { ok: false, bundle: null, errors: exposedLogs };
+    }
     leakOptions = {
       sentinels,
       forbiddenKeys: FORBIDDEN_BLIND_KEYS,
@@ -2151,7 +2171,9 @@ export function evaluateReviewState(state, options = {}) {
               ? 'withheld_file_shebang'
               : mismatch?.kind === 'withheld_file_code'
                 ? 'withheld_file_contains_code'
-                : 'new_code_entry_tree_mismatch';
+                : mismatch?.kind === 'decision_log_exposed'
+                  ? 'decision_log_in_blind_input'
+                  : 'new_code_entry_tree_mismatch';
       errors.push({
         code,
         field: normalizeString(mismatch?.path) || 'code_entries',
@@ -2473,6 +2495,7 @@ export function snapshotFromWorktree(options) {
   readOnlyGitEnv.GIT_OPTIONAL_LOCKS = '0';
   const baseSha = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`], { env: readOnlyGitEnv, encoding: 'utf8' }).trim();
   const realObjects = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--path-format=absolute', '--git-path', 'objects'], { env: readOnlyGitEnv, encoding: 'utf8' }).trim();
+  const realIndex = execFileSync('git', [...gitBaseArgs, 'rev-parse', '--path-format=absolute', '--git-path', 'index'], { env: readOnlyGitEnv, encoding: 'utf8' }).trim();
 
   const tempDir = mkdtempSync(resolve(tmpdir(), 'shipguard-snapshot-'));
   let gitTreeOid = '';
@@ -2501,6 +2524,12 @@ export function snapshotFromWorktree(options) {
 
     const captureTree = () => {
       execFileSync('git', [...gitBaseArgs, 'read-tree', 'HEAD'], { env: gitEnv });
+      const indexed = existsSync(realIndex)
+        ? execFileSync('git', [...gitBaseArgs, 'ls-files', '-z', '--cached'], { env: readOnlyGitEnv, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER }).split('\0').filter((path) => path && lstatSync(resolve(repoPath, path), { throwIfNoEntry: false }))
+        : [];
+      for (let k = 0; k < indexed.length; k += 1000) {
+        execFileSync('git', [...gitBaseArgs, 'add', '-f', '--', ...indexed.slice(k, k + 1000)], { env: gitEnv });
+      }
       execFileSync('git', [...gitBaseArgs, 'add', '-A'], { env: gitEnv });
       return execFileSync('git', [...gitBaseArgs, 'write-tree'], { env: gitEnv, encoding: 'utf8' }).trim();
     };
@@ -2654,7 +2683,7 @@ export function snapshotFromWorktree(options) {
       continue;
     }
     const withheldText = rawBytes.toString('utf8');
-    if (MARKDOWN_FENCE.test(withheldText) || MARKDOWN_INDENTED_CODE.test(withheldText)) {
+    if (extname(entry.path).toLowerCase() === '.json' ? !isDecisionLog(withheldText) : (MARKDOWN_FENCE.test(withheldText) || MARKDOWN_INDENTED_CODE.test(withheldText))) {
       codeEntryMismatches.push({ kind: 'withheld_file_code', path: entry.path });
       continue;
     }
@@ -2680,6 +2709,12 @@ export function snapshotFromWorktree(options) {
       if (actual !== entry.content) {
         codeEntryMismatches.push({ kind: 'new_code_entry_mismatch', path: entry.path });
       }
+    }
+  }
+
+  for (const entry of [...oldCodeEntries, ...newCodeEntries, ...parameters, ...resources]) {
+    if (typeof entry?.content === 'string' && isDecisionLog(entry.content)) {
+      codeEntryMismatches.push({ kind: 'decision_log_exposed', path: normalizeString(entry.path) || 'invalid' });
     }
   }
 

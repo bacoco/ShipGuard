@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import {
@@ -419,6 +419,13 @@ const sameFamilyBlock = evaluateReviewState(makeValidState(baseSnap, {
 }), { requireDistinctModelFamilies: true });
 assert.equal(sameFamilyBlock.approved, false);
 assert.ok(sameFamilyBlock.errors.some((e) => e.code === 'same_model_family_forbidden'));
+const missingFamilyState = makeValidState(baseSnap, {
+  agent_a_verdict: makeVerdict(baseSnap, { model_family: '' }),
+});
+assert.equal(evaluateReviewState(missingFamilyState).approved, true);
+const missingFamilyBlock = evaluateReviewState(missingFamilyState, { requireDistinctModelFamilies: true });
+assert.equal(missingFamilyBlock.approved, false);
+assert.ok(missingFamilyBlock.errors.some((e) => e.code === 'model_family_missing'));
 
 for (const patch of [
   { agent_a_verdict: makeVerdict(baseSnap, { verdict_origin: 'trial' }) },
@@ -1111,6 +1118,10 @@ try {
   assert.equal(JSON.parse(verifyOk.stdout).status, 'approved');
   assert.equal(JSON.parse(verifyOk.stdout).gate_run.ran_by_verify, true);
   assert.equal(JSON.parse(verifyOk.stdout).gate_run.gate_cli_sha256, sha256Hex(readFileSync(fakeGatePath)));
+  assert.equal(JSON.parse(verifyOk.stdout).approved, true);
+  assert.equal(JSON.parse(verifyOk.stdout).real_approval, false);
+  assert.equal(JSON.parse(verifyOk.stdout).gate_run.bundled_gate, false);
+  assert.ok(JSON.parse(verifyOk.stdout).warnings.some((w) => w.code === 'gate_not_bundled'));
 
   const verifySuppliedOnly = spawnSync(process.execPath, [cliPath, 'verify', '--state', statePath, '--repo', repoDir, '--base', initialHead, '--live-meta', metaPath, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8' });
   assert.equal(verifySuppliedOnly.status, 1, verifySuppliedOnly.stdout);
@@ -1267,6 +1278,9 @@ try {
     ['fenced', '# Demo\n\nWhy.\n\n```js\nexport const hiddenCode = 42\n```\n'],
     ['tilde', '# Demo\n\n> ~~~\n> run()\n> ~~~\n'],
     ['indented', '# Demo\n\nWhy.\n\n    export const hiddenCode = 42\n'],
+    ['quoted-indented', '# Choice\n\n>     console.log(42)\n'],
+    ['nested-quoted-indented', '# Choice\n\n> >      console.log(42)\n'],
+    ['list-indented', '# Choice\n\n-     console.log(42)\n'],
   ]) {
     writeFileSync(resolve(repoDir, 'docs-decision.md'), codeDoc);
     const codeWithheld = snapshotFromWorktree({
@@ -1278,7 +1292,63 @@ try {
     assert.ok(codeWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_code' && m.path === 'docs-decision.md'), label);
     assert.ok(evaluateReviewState(makeValidState(codeWithheld)).errors.some((e) => e.code === 'withheld_file_contains_code' && e.field === 'docs-decision.md'), label);
   }
+  for (const proseDoc of ['# Choice\n\n> Keep a small.\n>\n> - because callers expect it\n\n- one\n    - nested item\n']) {
+    writeFileSync(resolve(repoDir, 'docs-decision.md'), proseDoc);
+    const proseWithheld = snapshotFromWorktree({
+      ...metaBase,
+      repoPath: repoDir,
+      baseRef: initialHead,
+      withheld_from_blind: [{ path: 'docs-decision.md', sha256: sha256Hex(proseDoc), reason: 'decision_log' }],
+    });
+    assert.equal(proseWithheld.code_entry_mismatches.filter((m) => m.path === 'docs-decision.md').length, 0);
+  }
   unlinkSync(resolve(repoDir, 'docs-decision.md'));
+
+  const journalPath = 'docs/decisions/fixture-choice/0001.json';
+  const journalText = `${JSON.stringify({ schema: 'pdd.decision.v1', id: 'fixture-choice', version: 1, content: { title: 'Fixture choice', problem: 'Fixture problem.', options: [{ title: 'Keep', chosen: true, reason: SENTINEL }, { title: 'Drop', chosen: false, reason: 'Fixture reason.' }] } }, null, 2)}\n`;
+  mkdirSync(resolve(repoDir, 'docs/decisions/fixture-choice'), { recursive: true });
+  writeFileSync(resolve(repoDir, journalPath), journalText);
+  const journalExposed = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, resources: [{ path: journalPath, content: journalText }] });
+  assert.ok(journalExposed.code_entry_mismatches.some((m) => m.kind === 'decision_log_exposed' && m.path === journalPath));
+  assert.ok(evaluateReviewState(makeValidState(journalExposed)).errors.some((e) => e.code === 'decision_log_in_blind_input' && e.field === journalPath));
+  const journalBundle = buildAgentInputBundle(journalExposed, { target: 'agent-b-blind', sentinels: [] });
+  assert.equal(journalBundle.ok, false);
+  assert.ok(journalBundle.errors.some((e) => e.code === 'decision_log_in_blind_input'));
+  const journalWithheld = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(journalText), reason: 'decision_log' }] });
+  assert.equal(journalWithheld.code_entry_mismatches.filter((m) => m.path === journalPath).length, 0);
+  assert.ok(!evaluateReviewState(makeValidState(journalWithheld)).errors.some((e) => e.field === journalPath && e.code === 'withheld_path_not_allowlisted'));
+  assert.equal(buildAgentInputBundle(journalWithheld, { target: 'agent-b-blind', sentinels: [SENTINEL] }).ok, true);
+  const otherJson = '{"max": 9}\n';
+  writeFileSync(resolve(repoDir, journalPath), otherJson);
+  const otherWithheld = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(otherJson), reason: 'decision_log' }] });
+  assert.ok(otherWithheld.code_entry_mismatches.some((m) => m.kind === 'withheld_file_code' && m.path === journalPath));
+  rmSync(resolve(repoDir, 'docs/decisions'), { recursive: true });
+
+  const forcedRepo = mkdtempSync(resolve(tmpdir(), 'shipguard-forced-'));
+  try {
+    const g = (...args) => execFileSync('git', ['-C', forcedRepo, ...args], { encoding: 'utf8' }).trim();
+    g('init', '-q');
+    g('config', 'user.email', 'fixture@example.invalid');
+    g('config', 'user.name', 'Fixture Author');
+    writeFileSync(resolve(forcedRepo, '.gitignore'), 'forced.js\n');
+    writeFileSync(resolve(forcedRepo, 'app.js'), 'export const a = 1;\n');
+    g('add', '.');
+    g('commit', '-q', '-m', 'base');
+    const forcedBase = g('rev-parse', 'HEAD');
+    writeFileSync(resolve(forcedRepo, 'app.js'), 'export const a = 2;\n');
+    writeFileSync(resolve(forcedRepo, 'forced.js'), 'export const f = 1;\n');
+    g('add', '-f', 'forced.js');
+    const indexBefore = readFileSync(resolve(forcedRepo, '.git/index'));
+    const forcedSnap = snapshotFromWorktree({ repoPath: forcedRepo, baseRef: forcedBase });
+    assert.deepEqual(forcedSnap.effective_changes.map((c) => `${c.status} ${c.path}`).sort(), ['A forced.js', 'M app.js']);
+    assert.ok(readFileSync(resolve(forcedRepo, '.git/index')).equals(indexBefore));
+    g('add', 'app.js');
+    g('commit', '-q', '-m', 'same index');
+    assert.equal(forcedSnap.git_tree_oid, g('rev-parse', 'HEAD^{tree}'));
+    assert.equal(snapshotFromWorktree({ repoPath: forcedRepo, baseRef: forcedBase }).git_tree_oid, forcedSnap.git_tree_oid);
+  } finally {
+    rmSync(forcedRepo, { recursive: true, force: true });
+  }
 
   const largeRepo = mkdtempSync(resolve(tmpdir(), 'shipguard-large-'));
   try {
