@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { locator, finding, literal, hasSpace } from './position.mjs';
+import { locator, finding, literal, hasSpace, say } from './position.mjs';
 
 class Unclear extends Error {}
 class Broken extends Error {}
@@ -22,8 +22,8 @@ export function analyze(text) {
   const at = locator(text);
   const findings = [], inventory = [], pending = [], regions = [];
   const n = text.length;
-  const unclear = (reason, index) => { throw new Unclear(`${reason} at line ${at(index).line}`); };
-  const broken = (reason, index) => { throw new Broken(`${reason} at line ${at(index).line}`); };
+  const unclear = (reason, index) => { throw new Unclear(say('at-line', { reason, line: at(index).line })); };
+  const broken = (reason, index) => { throw new Broken(say('at-line', { reason, line: at(index).line })); };
 
   const heredocs = start => {
     let i = start;
@@ -41,11 +41,11 @@ export function analyze(text) {
         i = Math.min(end + 1, n);
       }
       const content = text.slice(body, stop);
-      if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear('command substitution with # inside an expanding here-document', opened);
-      if (consumer.unknown) unclear('here-document whose command is not a literal word', opened);
+      if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
+      if (consumer.unknown) unclear(say('heredoc-unknown'), opened);
       const languages = [...new Set(consumer.words.map(runner).filter(Boolean))];
-      if (languages.length > 1 || languages.some(language => !extensionOf[language])) unclear(`here-document passed to ${languages.join(', ')}, whose code is not covered`, opened);
-      if (languages.length && expand && /[$`\\]/.test(content)) unclear(`here-document expanded before reaching ${languages[0]}`, opened);
+      if (languages.length > 1 || languages.some(language => !extensionOf[language])) unclear(say('heredoc-other', { interpreters: languages.join(', ') }), opened);
+      if (languages.length && expand && /[$`\\]/.test(content)) unclear(say('heredoc-expanded', { interpreter: languages[0] }), opened);
       if (languages.length) regions.push({ language: languages[0], extension: extensionOf[languages[0]], text: lines.length ? `${lines.join('\n')}\n` : '', line: at(body).line, offsets });
       else if (hasSpace(content)) inventory.push(literal(at, body, stop));
       if (!found && i >= n) break;
@@ -56,7 +56,7 @@ export function analyze(text) {
   const single = (i, escapes) => {
     let j = i;
     while (j < n && text[j] !== "'") j += escapes && text[j] === '\\' ? 2 : 1;
-    if (j >= n) broken('unterminated single quote', i);
+    if (j >= n) broken(say('unterminated-single'), i);
     if (hasSpace(text.slice(i, j))) inventory.push(literal(at, i - 1, j + 1));
     return j + 1;
   };
@@ -71,7 +71,7 @@ export function analyze(text) {
       if (/\s/.test(text[j])) words = true;
       j++;
     }
-    if (j >= n) broken('unterminated double quote', i);
+    if (j >= n) broken(say('unterminated-double'), i);
     if (words) inventory.push(literal(at, start, j + 1));
     return j + 1;
   };
@@ -81,7 +81,7 @@ export function analyze(text) {
     while (j < n) {
       const c = text[j];
       if (c === '\\') { j += 2; continue; }
-      if (c === "'" && quoted) unclear("single quote inside a double-quoted parameter expansion depends on the bash version", j);
+      if (c === "'" && quoted) unclear(say('parameter-quote'), j);
       if (c === "'") { j = single(j + 1, false); continue; }
       if (c === '"') { j = double(j + 1); continue; }
       if (c === '`') { j = command(j + 1, '`'); continue; }
@@ -90,7 +90,7 @@ export function analyze(text) {
       if (c === '}' && --depth === 0) return j + 1;
       j++;
     }
-    broken('unterminated parameter expansion', i);
+    broken(say('unterminated-parameter'), i);
   };
 
   const arithmetic = i => {
@@ -102,12 +102,12 @@ export function analyze(text) {
       if (c === '`') { j = command(j + 1, '`'); continue; }
       if (c === "'") { j = single(j + 1, false); continue; }
       if (c === '"') { j = double(j + 1); continue; }
-      if (c === '#' && breaks.has(text[j - 1])) unclear('# at a word start inside (( ))', j);
+      if (c === '#' && breaks.has(text[j - 1])) unclear(say('arithmetic-hash'), j);
       if (c === '(') depth++;
       if (c === ')' && --depth === 0) return j + 1;
       j++;
     }
-    broken('unterminated arithmetic expansion', i);
+    broken(say('unterminated-arithmetic'), i);
   };
 
   const dollar = (i, quoted = false) => {
@@ -148,7 +148,7 @@ export function analyze(text) {
         continue;
       }
       if (breaks.has(c)) {
-        if (nested && word === 'case') unclear('case statement inside a nested command', i);
+        if (nested && word === 'case') unclear(say('nested-case'), i);
         close();
         wordStart = true;
         if (separators.has(c)) fresh = true;
@@ -177,7 +177,7 @@ export function analyze(text) {
       word += c;
       i++;
     }
-    if (terminator) broken(`unterminated ${terminator === '`' ? 'backquote' : 'command substitution'}`, i);
+    if (terminator) broken(say(terminator === '`' ? 'unterminated-backquote' : 'unterminated-substitution'), i);
     close();
     for (const item of pending) item.consumer ??= consumer;
     if (pending.length) heredocs(n);
@@ -194,14 +194,14 @@ export function analyze(text) {
       const c = text[i];
       if (c === "'" || c === '"') {
         const end = text.indexOf(c, i + 1);
-        if (end < 0) broken('unterminated here-document delimiter', i);
+        if (end < 0) broken(say('unterminated-delimiter'), i);
         delimiter += text.slice(i + 1, end);
         expand = false;
         i = end + 1;
       } else if (c === '\\') { delimiter += text[i + 1] ?? ''; expand = false; i += 2; }
       else { delimiter += c; i++; }
     }
-    if (!delimiter) broken('missing here-document delimiter', opened);
+    if (!delimiter) broken(say('missing-delimiter'), opened);
     pending.push({ delimiter, strip, expand, opened });
     return i;
   }
@@ -209,14 +209,14 @@ export function analyze(text) {
   try {
     command(0, null);
   } catch (error) {
-    if (error instanceof Unclear) return { status: 'indeterminate', reason: `shell: ${error.message}`, findings, inventory };
-    if (error instanceof Broken) return { status: 'invalid', reason: `shell: ${error.message}` };
+    if (error instanceof Unclear) return { status: 'indeterminate', reason: say('shell-reason', { reason: error.message }), findings, inventory };
+    if (error instanceof Broken) return { status: 'invalid', reason: say('shell-reason', { reason: error.message }) };
     throw error;
   }
   const check = spawnSync('bash', ['-n'], { input: text, encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C' }, timeout: 10000 });
-  if (check.error?.code === 'ENOENT') return { status: 'unavailable', reason: 'bash is not installed', findings, inventory };
-  if (check.error) return { status: 'failed', reason: `bash -n: ${check.error.message}`, findings, inventory };
-  if (check.status !== 0) return { status: 'invalid', reason: `bash -n: ${check.stderr.trim().split('\n')[0]}` };
+  if (check.error?.code === 'ENOENT') return { status: 'unavailable', reason: say('bash-missing'), findings, inventory };
+  if (check.error) return { status: 'failed', reason: say('bash-reason', { error: check.error.message }), findings, inventory };
+  if (check.status !== 0) return { status: 'invalid', reason: say('bash-reason', { error: check.stderr.trim().split('\n')[0] }) };
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
   return { status: findings.length ? 'violations' : 'clean', findings, inventory, regions };
 }

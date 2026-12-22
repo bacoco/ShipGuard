@@ -267,7 +267,7 @@ try {
   status('empty.json', '', 'invalid', 3);
 
   const bare = join(temp, 'bare');
-  for (const part of ['analyze.mjs', 'package.json', 'parameters.json', 'lib', 'python']) cpSync(join(here, part), join(bare, part), { recursive: true });
+  for (const part of ['analyze.mjs', 'package.json', 'parameters.json', 'messages.json', 'lib', 'python']) cpSync(join(here, part), join(bare, part), { recursive: true });
   const absent = analyze([write('e.js', 'export const a = 1;\n'), write('f.py', 'x = 1\n')], join(bare, 'analyze.mjs'));
   assert.equal(absent.report.files[0].status, 'unavailable');
   assert.equal(absent.report.files[1].status, 'clean');
@@ -276,7 +276,7 @@ try {
   assert.equal(noMarkdown.code, 2);
   assert.equal(absent.code, 2);
 
-  for (const source of ['analyze.mjs', 'lib/position.mjs', 'lib/javascript.mjs', 'lib/rust.mjs', 'lib/shell.mjs', 'lib/sql.mjs', 'lib/json.mjs', 'lib/markdown.mjs', 'python/analyze.py', 'parameters.json', 'analyzers-smoke-test.mjs']) {
+  for (const source of ['analyze.mjs', 'lib/position.mjs', 'lib/javascript.mjs', 'lib/rust.mjs', 'lib/shell.mjs', 'lib/sql.mjs', 'lib/json.mjs', 'lib/markdown.mjs', 'python/analyze.py', 'parameters.json', 'messages.json', 'analyzers-smoke-test.mjs']) {
     const { file } = { file: analyze([join(here, source)]).report.files[0] };
     assert.equal(file.status, 'clean', `${source} must carry no comment: ${JSON.stringify(file.findings)}`);
   }

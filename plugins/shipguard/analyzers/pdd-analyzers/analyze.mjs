@@ -8,6 +8,7 @@ import * as shell from './lib/shell.mjs';
 import * as sql from './lib/sql.mjs';
 import * as json from './lib/json.mjs';
 import * as markdown from './lib/markdown.mjs';
+import { say } from './lib/position.mjs';
 
 const here = import.meta.dirname;
 const manifest = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
@@ -34,8 +35,8 @@ function inspect(path) {
   let bytes, mode;
   try {
     const stat = statSync(path);
-    if (!stat.isFile()) return { path, category: null, status: 'uncovered', reason: 'not a regular file' };
-    if (stat.size > MAX_BYTES) return { path, category: null, status: 'uncovered', reason: `larger than ${MAX_BYTES} bytes` };
+    if (!stat.isFile()) return { path, category: null, status: 'uncovered', reason: say('not-regular') };
+    if (stat.size > MAX_BYTES) return { path, category: null, status: 'uncovered', reason: say('too-large', { bytes: MAX_BYTES }) };
     mode = stat.mode;
     bytes = readFileSync(path);
   } catch (error) {
@@ -44,14 +45,14 @@ function inspect(path) {
   const entry = { path, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
-    return { ...entry, language: null, category: null, status: 'uncovered', reason: 'not valid UTF-8 text' };
+    return { ...entry, language: null, category: null, status: 'uncovered', reason: say('not-utf8') };
   }
   const extension = extname(path).toLowerCase();
   const language = languages[extension] ?? (extension === '' ? interpreter(text) : null);
-  if (!language) return { ...entry, language: null, category: null, status: 'uncovered', reason: `no analyzer for ${extension || 'files without extension'}` };
+  if (!language) return { ...entry, language: null, category: null, status: 'uncovered', reason: say('no-analyzer', { extension: extension || say('no-extension') }) };
   const category = categories[language];
-  if (category !== 'code' && text.startsWith('#!')) return { ...entry, language, category, status: 'indeterminate', reason: `interpreter line in a ${category} file` };
-  if (category !== 'code' && mode & 0o111) return { ...entry, language, category, status: 'indeterminate', reason: `executable permission on a ${category} file` };
+  if (category !== 'code' && text.startsWith('#!')) return { ...entry, language, category, status: 'indeterminate', reason: say('interpreter-line', { category }) };
+  if (category !== 'code' && mode & 0o111) return { ...entry, language, category, status: 'indeterminate', reason: say('executable', { category }) };
   return { ...entry, language, category, extension: languages[extension] ? extension : '.js', text };
 }
 
@@ -61,24 +62,24 @@ function python(units) {
     input: JSON.stringify(units.map(({ language, text }) => ({ language, text }))),
     encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000,
   });
-  if (run.error?.code === 'ENOENT') return units.map(() => ({ status: 'unavailable', reason: 'python3 is not installed' }));
-  if (run.error || run.status !== 0) return units.map(() => ({ status: 'failed', reason: `python analyzer: ${(run.error?.message ?? run.stderr).trim().split('\n').pop()}` }));
+  if (run.error?.code === 'ENOENT') return units.map(() => ({ status: 'unavailable', reason: say('python-missing') }));
+  if (run.error || run.status !== 0) return units.map(() => ({ status: 'failed', reason: say('python-failed', { error: (run.error?.message ?? run.stderr).trim().split('\n').pop() }) }));
   return JSON.parse(run.stdout);
 }
 
 async function single(unit) {
   try {
     if (unit.language === 'javascript') return await javascript.analyze(unit.text, unit.extension);
-    if (unit.language === 'javascript-program') return (await javascript.program(unit.text)) ?? { status: 'unavailable', reason: 'the typescript dependency of pdd-analyzers is not installed' };
+    if (unit.language === 'javascript-program') return (await javascript.program(unit.text)) ?? { status: 'unavailable', reason: say('typescript-missing') };
     if (unit.language === 'markdown') return await markdown.analyze(unit.text);
     if (unit.language === 'rust') return rust.analyze(unit.text);
     if (unit.language === 'shell') return shell.analyze(unit.text);
     if (unit.language === 'sql') return sql.analyze(unit.text);
     if (unit.language === 'json') return json.analyze(unit.text);
   } catch (error) {
-    return { status: 'failed', reason: `${unit.language} analyzer: ${error.message}` };
+    return { status: 'failed', reason: say('analyzer-failed', { language: unit.language, error: error.message }) };
   }
-  return { status: 'failed', reason: `no analyzer for ${unit.language}` };
+  return { status: 'failed', reason: say('no-analyzer', { extension: unit.language }) };
 }
 
 async function analyzeUnits(units) {
@@ -117,7 +118,7 @@ function descend(entry, { regions = [], blocks = [] }, parent) {
 
 async function run(args) {
   const identity = { name: manifest.name, version: manifest.version };
-  if (!args.length || args.some(arg => arg.startsWith('-'))) return { code: 3, report: { schema: 'pdd-analyzers/1', analyzer: identity, error: 'usage: analyze.mjs <file>...' } };
+  if (!args.length || args.some(arg => arg.startsWith('-'))) return { code: 3, report: { schema: 'pdd-analyzers/1', analyzer: identity, error: say('usage') } };
   const entries = args.map(inspect).map(entry => ({ findings: [], inventory: [], ...entry }));
   const pending = entries.filter(entry => entry.text !== undefined);
   const results = await analyzeUnits(pending);
@@ -136,20 +137,20 @@ async function run(args) {
       const { regions, blocks, ...outcome } = outcomes[index];
       if (unit.probe) {
         const kind = unit.language === 'python-program' ? 'Python' : 'JavaScript';
-        if (outcome.program) merge(unit.entry, { status: 'indeterminate', reason: `the content is also a valid ${kind} program (statement at line ${outcome.line}); the extension may be misleading` }, '');
+        if (outcome.program) merge(unit.entry, { status: 'indeterminate', reason: say('program', { kind, line: outcome.line }) }, '');
         else if (outcome.status) merge(unit.entry, outcome, '');
       } else if (unit.block) {
         if ((outcome.findings ?? []).some(item => item.rule === 'comment' || item.rule === 'shebang')) {
-          merge(unit.entry, { status: 'indeterminate', reason: `the block without a language at line ${unit.block.line} also reads as ${unit.language} code with a comment; declare its language` }, '');
+          merge(unit.entry, { status: 'indeterminate', reason: say('unlabeled', { line: unit.block.line, language: unit.language }) }, '');
         } else if (['unavailable', 'failed'].includes(outcome.status)) merge(unit.entry, outcome, '');
       } else {
-        merge(unit.entry, outcome, `embedded ${unit.language} block at line ${unit.region.line}: `, unit.region);
+        merge(unit.entry, outcome, say('embedded', { language: unit.language, line: unit.region.line }), unit.region);
         next.push(...descend(unit.entry, { regions, blocks }, unit.region));
       }
     });
     work = next;
   }
-  for (const unit of work) merge(unit.entry, { status: 'indeterminate', reason: `embedded code nested more than four levels deep at line ${unit.line}` }, '');
+  for (const unit of work) merge(unit.entry, { status: 'indeterminate', reason: say('too-deep', { line: unit.line }) }, '');
   for (const entry of entries) {
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
     if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';

@@ -1,8 +1,8 @@
-import { locator, literal, hasSpace } from './position.mjs';
+import { locator, literal, hasSpace, say } from './position.mjs';
 
 export function analyze(text) {
   let value;
-  try { value = JSON.parse(text); } catch (error) { return { status: 'invalid', reason: `json: ${error.message}` }; }
+  try { value = JSON.parse(text); } catch (error) { return { status: 'invalid', reason: say('json-syntax', { error: error.message }) }; }
   const at = locator(text);
   const inventory = [];
   let embedded = null;
@@ -16,10 +16,10 @@ export function analyze(text) {
     i = j;
   }
   if (value === null || typeof value !== 'object') {
-    return { status: 'indeterminate', reason: 'the JSON value is not an object or an array of parameters', findings: [], inventory };
+    return { status: 'indeterminate', reason: say('json-root'), findings: [], inventory };
   }
   if (embedded !== null) {
-    return { status: 'indeterminate', reason: `multi-line text value at line ${embedded}: whether it is executed depends on its consumer`, findings: [], inventory };
+    return { status: 'indeterminate', reason: say('multi-line', { line: embedded }), findings: [], inventory };
   }
   return { status: 'clean', findings: [], inventory };
 }

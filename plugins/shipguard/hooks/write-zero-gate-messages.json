@@ -14,5 +14,6 @@
   "ignored": "{count} written files are ignored by Git and were not checked, for example {examples}. Coverage is unknown, not verified.",
   "skipped": "{count} more written files were not checked. Coverage is unknown, not verified.",
   "commits": "More than {limit} commits were created: the others were not checked. Coverage is unknown, not verified.",
-  "crash": "ShipGuard write gate could not run: {error}. Coverage is unknown, not verified."
+  "crash": "ShipGuard write gate could not run: {error}. Coverage is unknown, not verified.",
+  "no-report": "the gate printed no JSON report"
 }

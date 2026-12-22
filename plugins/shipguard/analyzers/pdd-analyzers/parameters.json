@@ -1,5 +1,20 @@
 {
   "python": {
-    "documentation_names": ["__doc__", "getdoc", "getcomments"]
+    "documentation_names": [
+      "__doc__",
+      "getdoc",
+      "getcomments"
+    ]
+  },
+  "javascript": {
+    "directives": [
+      "use strict",
+      "use asm",
+      "use client",
+      "use server",
+      "use cache",
+      "use memo",
+      "use no memo"
+    ]
   }
 }

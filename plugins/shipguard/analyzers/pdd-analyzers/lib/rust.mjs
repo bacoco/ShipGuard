@@ -1,4 +1,4 @@
-import { locator, finding, literal, hasSpace } from './position.mjs';
+import { locator, finding, literal, hasSpace, say } from './position.mjs';
 
 const identifierStart = /[\p{XID_Start}_]/u;
 const identifierPart = /[\p{XID_Continue}]/u;
@@ -8,7 +8,7 @@ export function analyze(text) {
   const findings = [], inventory = [], tokens = [];
   const n = text.length;
   let i = 0;
-  const fail = (reason, index) => ({ status: 'invalid', reason: `rust lexer: ${reason} at line ${at(index).line}` });
+  const fail = (reason, index) => ({ status: 'invalid', reason: say('rust-reason', { reason, line: at(index).line }) });
   if (text.startsWith('#!') && !text.slice(2).trimStart().startsWith('[')) {
     const end = text.indexOf('\n') < 0 ? n : text.indexOf('\n');
     findings.push(finding(at, 'shebang', 0, end));
@@ -47,14 +47,14 @@ export function analyze(text) {
         else if (text[j] === '*' && text[j + 1] === '/') { depth--; j += 2; }
         else j++;
       }
-      if (depth) return fail('unterminated block comment', i);
+      if (depth) return fail(say('unterminated-block-comment'), i);
       findings.push(finding(at, 'comment', i, j));
       i = j;
       continue;
     }
     if (c === '"') {
       const end = quoted(i, i);
-      if (end < 0) return fail('unterminated string', i);
+      if (end < 0) return fail(say('unterminated-string'), i);
       i = end;
       continue;
     }
@@ -63,7 +63,7 @@ export function analyze(text) {
       if (text[i + 1] === '\\') {
         j = i + 2;
         while (j < n && text[j] !== "'") j += text[j] === '\\' ? 2 : 1;
-        if (j >= n) return fail('unterminated character', i);
+        if (j >= n) return fail(say('unterminated-character'), i);
         i = j + 1;
         continue;
       }
@@ -81,7 +81,7 @@ export function analyze(text) {
       const word = text.slice(i, j);
       if (['r', 'br', 'cr'].includes(word) && (text[j] === '"' || (text[j] === '#' && (text[j + 1] === '#' || text[j + 1] === '"')))) {
         const end = raw(i, j);
-        if (end < 0) return fail('unterminated raw string', i);
+        if (end < 0) return fail(say('unterminated-raw-string'), i);
         i = end;
         continue;
       }
@@ -94,14 +94,14 @@ export function analyze(text) {
       }
       if ((word === 'b' || word === 'c') && text[j] === '"') {
         const end = quoted(i, j);
-        if (end < 0) return fail('unterminated string', i);
+        if (end < 0) return fail(say('unterminated-string'), i);
         i = end;
         continue;
       }
       if (word === 'b' && text[j] === "'") {
         let k = j + 1;
         while (k < n && text[k] !== "'") k += text[k] === '\\' ? 2 : 1;
-        if (k >= n) return fail('unterminated byte', i);
+        if (k >= n) return fail(say('unterminated-byte'), i);
         i = k + 1;
         continue;
       }
@@ -122,9 +122,9 @@ export function analyze(text) {
   for (const token of tokens) {
     if (token.type !== 'punct') continue;
     if ('([{'.includes(token.value)) open.push(token);
-    else if (pairs[token.value] && open.pop()?.value !== pairs[token.value]) return fail('unbalanced delimiters', token.start);
+    else if (pairs[token.value] && open.pop()?.value !== pairs[token.value]) return fail(say('unbalanced-delimiters'), token.start);
   }
-  if (open.length) return fail('unbalanced delimiters', open[0].start);
+  if (open.length) return fail(say('unbalanced-delimiters'), open[0].start);
   for (let t = 0; t < tokens.length; t++) {
     if (tokens[t].value !== '#') continue;
     let k = t + 1;

@@ -3,6 +3,9 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
+const texts = JSON.parse(readFileSync(join(import.meta.dirname, 'zero-comment-gate-messages.json'), 'utf8'));
+const say = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (_, name) => String(values[name]));
+
 export const SCHEMA = 'shipguard/zero-comment-gate/1';
 export const ANALYZER_SCHEMA = 'pdd-analyzers/1';
 const HEX = /^[0-9a-f]{64}$/;
@@ -25,19 +28,19 @@ export function options(argv, env = process.env) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (keys[arg]) {
-      if (argv[i + 1] === undefined) throw new Usage(`${arg} needs a value`);
+      if (argv[i + 1] === undefined) throw new Usage(say('needs-value', { option: arg }));
       chosen[keys[arg]] = argv[++i];
     } else if (arg === '--') {
       chosen.files.push(...argv.slice(i + 1));
       break;
     } else if (arg.startsWith('-')) {
-      throw new Usage(`unknown option ${arg}`);
+      throw new Usage(say('unknown-option', { option: arg }));
     } else {
       chosen.files.push(arg);
     }
   }
-  if (!chosen.files.length) throw new Usage('no file to check');
-  if (chosen.expected !== null && !HEX.test(chosen.expected)) throw new Usage('the expected rule fingerprint must be 64 lowercase hexadecimal characters');
+  if (!chosen.files.length) throw new Usage(say('no-file'));
+  if (chosen.expected !== null && !HEX.test(chosen.expected)) throw new Usage(say('fingerprint-format'));
   chosen.files = chosen.files.map(file => resolve(file));
   chosen.analyzers = resolve(chosen.analyzers);
   return chosen;
@@ -46,41 +49,41 @@ export function options(argv, env = process.env) {
 export function checkRule(pdd, expected) {
   const text = spawnSync(pdd, ['rule'], { maxBuffer: 16 * 1024 * 1024, timeout: 30000 });
   if (text.error) return { status: text.error.code === 'ENOENT' ? 'unavailable' : 'failed', command: pdd, reason: text.error.code ?? text.error.message, exit: 2 };
-  if (text.status !== 0) return { status: 'failed', command: pdd, reason: `pdd rule exited with ${text.status}`, exit: 2 };
+  if (text.status !== 0) return { status: 'failed', command: pdd, reason: say('rule-exit', { status: text.status }), exit: 2 };
   const bytes = text.stdout;
   let readable = bytes.length > 0 && bytes[bytes.length - 1] === 0x0a;
   try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { readable = false; }
-  if (!readable) return { status: 'invalid', command: pdd, reason: 'pdd rule did not print UTF-8 text ending with a line feed', exit: 3 };
+  if (!readable) return { status: 'invalid', command: pdd, reason: say('rule-text'), exit: 3 };
   const digest = sha256(bytes);
   const declared = spawnSync(pdd, ['rule', '--sha256'], { encoding: 'utf8', timeout: 30000 });
-  if (declared.error || declared.status !== 0) return { status: 'failed', command: pdd, sha256: digest, reason: 'pdd rule --sha256 did not complete', exit: 2 };
+  if (declared.error || declared.status !== 0) return { status: 'failed', command: pdd, sha256: digest, reason: say('rule-digest-missing'), exit: 2 };
   const announced = declared.stdout.replace(/\n$/, '');
-  if (announced !== digest) return { status: 'mismatch', command: pdd, sha256: digest, declared: HEX.test(announced) ? announced : null, reason: 'pdd rule --sha256 does not match the bytes printed by pdd rule', exit: 3 };
-  if (expected && expected !== digest) return { status: 'mismatch', command: pdd, sha256: digest, expected, reason: 'the loaded rule differs from the expected fingerprint', exit: 3 };
+  if (announced !== digest) return { status: 'mismatch', command: pdd, sha256: digest, declared: HEX.test(announced) ? announced : null, reason: say('rule-digest-mismatch'), exit: 3 };
+  if (expected && expected !== digest) return { status: 'mismatch', command: pdd, sha256: digest, expected, reason: say('rule-expected'), exit: 3 };
   return { status: expected ? 'verified' : 'consistent', command: pdd, sha256: digest, expected, exit: 0 };
 }
 
 export function runAnalyzers(directory, files) {
   let manifest;
   try { manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')); } catch {
-    return { status: 'unavailable', path: directory, reason: 'pdd-analyzers package not found', exit: 2 };
+    return { status: 'unavailable', path: directory, reason: say('analyzers-missing'), exit: 2 };
   }
   if (manifest.name !== 'pdd-analyzers' || typeof manifest.version !== 'string') {
-    return { status: 'failed', path: directory, reason: 'the directory does not hold the pdd-analyzers package', exit: 2 };
+    return { status: 'failed', path: directory, reason: say('analyzers-foreign'), exit: 2 };
   }
   const identity = { name: manifest.name, version: manifest.version, path: directory };
   const run = spawnSync(process.execPath, [join(directory, 'analyze.mjs'), ...files], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 300000 });
   let report;
   try { report = JSON.parse(run.stdout); } catch {
-    return { ...identity, status: 'failed', reason: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || 'no JSON report', exit: 2 };
+    return { ...identity, status: 'failed', reason: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || say('no-report'), exit: 2 };
   }
   const valid = report.schema === ANALYZER_SCHEMA && report.analyzer?.version === manifest.version && Array.isArray(report.files) &&
     report.files.length === files.length && report.files.every((file, index) => file && file.path === files[index] &&
       file.status in codes && Array.isArray(file.findings) && Array.isArray(file.inventory) &&
       (!read.has(file.status) || HEX.test(file.sha256 ?? '')) &&
       (file.status !== 'clean' || !file.findings.length) && (file.status !== 'violations' || file.findings.length));
-  if (!valid) return { ...identity, status: 'failed', reason: `the analyzer report does not follow ${ANALYZER_SCHEMA}`, exit: 2 };
-  if (run.status !== worst(report.files.map(file => codes[file.status]))) return { ...identity, status: 'failed', reason: `the analyzer exited with ${run.status ?? run.signal}, which contradicts its report`, exit: 2 };
+  if (!valid) return { ...identity, status: 'failed', reason: say('report-schema', { schema: ANALYZER_SCHEMA }), exit: 2 };
+  if (run.status !== worst(report.files.map(file => codes[file.status]))) return { ...identity, status: 'failed', reason: say('report-exit', { status: run.status ?? run.signal }), exit: 2 };
   return { ...identity, status: 'ran', files: report.files, exit: 0 };
 }
 

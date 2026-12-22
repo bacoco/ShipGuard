@@ -1,6 +1,6 @@
-import { locator, finding, literal, hasSpace } from './position.mjs';
+import { locator, finding, literal, hasSpace, say, parameters } from './position.mjs';
 
-const directives = new Set(['use strict', 'use asm', 'use client', 'use server', 'use cache', 'use memo', 'use no memo']);
+const directives = new Set(parameters.javascript.directives);
 const scriptKinds = { '.js': 'JS', '.mjs': 'JS', '.cjs': 'JS', '.jsx': 'JSX', '.ts': 'TS', '.mts': 'TS', '.cts': 'TS', '.tsx': 'TSX' };
 export const extensions = Object.keys(scriptKinds);
 
@@ -14,12 +14,12 @@ async function load() {
 
 export async function analyze(text, extension) {
   const ts = await load();
-  if (!ts) return { status: 'unavailable', reason: 'the typescript dependency of pdd-analyzers is not installed' };
+  if (!ts) return { status: 'unavailable', reason: say('typescript-missing') };
   const file = ts.createSourceFile(`input${extension}`, text, ts.ScriptTarget.Latest, true, ts.ScriptKind[scriptKinds[extension]]);
   const at = locator(text);
   if (file.parseDiagnostics.length) {
     const first = file.parseDiagnostics[0];
-    return { status: 'invalid', reason: `syntax at ${at(first.start).line}: ${ts.flattenDiagnosticMessageText(first.messageText, ' ')}` };
+    return { status: 'invalid', reason: say('js-syntax', { line: at(first.start).line, error: ts.flattenDiagnosticMessageText(first.messageText, ' ') }) };
   }
   const findings = [], inventory = [];
   const shebang = ts.getShebang(text);

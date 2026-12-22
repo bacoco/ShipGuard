@@ -1,3 +1,5 @@
+import { say } from './position.mjs';
+
 const inert = new Set(['', 'text', 'txt', 'plain', 'plaintext', 'console', 'output', 'log']);
 const embedded = {
   python: ['python', '.py'], py: ['python', '.py'],
@@ -31,7 +33,7 @@ function region(language, extension, text, line, fileLines) {
 
 export async function analyze(text) {
   const parser = await load();
-  if (!parser) return { status: 'unavailable', reason: 'the markdown-it dependency of pdd-analyzers is not installed' };
+  if (!parser) return { status: 'unavailable', reason: say('markdown-missing') };
   const lines = text.split('\n');
   const regions = [], blocks = [], unclear = [];
   let body = text;
@@ -46,23 +48,23 @@ export async function analyze(text) {
     for (const token of tokens) {
       const at = token.map ? token.map[0] + 1 : line;
       if (token.type === 'html_block' || token.type === 'html_inline') {
-        unclear.push(['raw HTML', at]);
+        unclear.push([say('md-html'), at]);
       } else if (token.type === 'fence') {
         const info = token.info.trim().split(/\s+/)[0].toLowerCase();
         if (embedded[info]) regions.push(region(...embedded[info], token.content, at + 1, lines));
         else if (inert.has(info)) blocks.push(region(null, null, token.content, at + 1, lines));
-        else unclear.push([`embedded ${info} block is not covered`, at]);
+        else unclear.push([say('md-fence', { info }), at]);
       } else if (token.type === 'code_block') {
         blocks.push(region(null, null, token.content, at, lines));
       } else if (token.type === 'link_open' || token.type === 'image') {
         const target = token.attrGet(token.type === 'image' ? 'src' : 'href') ?? '';
         const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(target)?.[1].toLowerCase();
-        if (scheme && !schemes.has(scheme)) unclear.push([`link with the ${scheme}: scheme`, at]);
+        if (scheme && !schemes.has(scheme)) unclear.push([say('md-link', { scheme }), at]);
       }
       if (token.children) visit(token.children, at);
     }
   };
   visit(parser.parse(body, {}), 1);
-  if (unclear.length) return { status: 'indeterminate', reason: `markdown: ${unclear[0][0]} at line ${unclear[0][1]}`, findings: [], inventory: [], regions, blocks };
+  if (unclear.length) return { status: 'indeterminate', reason: say('md-reason', { reason: unclear[0][0], line: unclear[0][1] }), findings: [], inventory: [], regions, blocks };
   return { status: 'clean', findings: [], inventory: [], regions, blocks };
 }

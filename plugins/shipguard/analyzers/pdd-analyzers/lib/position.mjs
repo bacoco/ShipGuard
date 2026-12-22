@@ -1,3 +1,9 @@
+import { readFileSync } from 'node:fs';
+
+const texts = JSON.parse(readFileSync(new URL('../messages.json', import.meta.url), 'utf8'));
+export const say = (key, values = {}) => texts[key].replace(/\{(\w+)\}/g, (_, name) => String(values[name]));
+export const parameters = JSON.parse(readFileSync(new URL('../parameters.json', import.meta.url), 'utf8'));
+
 export function locator(text) {
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);

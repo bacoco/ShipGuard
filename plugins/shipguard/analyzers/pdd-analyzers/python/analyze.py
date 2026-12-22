@@ -2,6 +2,7 @@ import ast
 import io
 import json
 import os
+import re
 import sys
 import tokenize
 
@@ -26,8 +27,15 @@ def located(lines, rule, node):
     return entry
 
 
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "parameters.json"), encoding="utf-8") as handle:
+PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+with open(os.path.join(PACKAGE, "parameters.json"), encoding="utf-8") as handle:
     DOC_NAMES = tuple(json.load(handle)["python"]["documentation_names"])
+with open(os.path.join(PACKAGE, "messages.json"), encoding="utf-8") as handle:
+    TEXTS = json.load(handle)
+
+
+def say(key, **values):
+    return re.sub(r"\{(\w+)\}", lambda match: str(values[match.group(1)]), TEXTS[key])
 
 
 def python(text):
@@ -36,7 +44,7 @@ def python(text):
         tree = ast.parse(text)
         tokens = list(tokenize.generate_tokens(io.StringIO(text, newline=None).readline))
     except (SyntaxError, tokenize.TokenError, ValueError) as error:
-        return {"status": "invalid", "reason": "python syntax: " + str(error.args[0] if error.args else error)}
+        return {"status": "invalid", "reason": say("python-syntax", error=error.args[0] if error.args else error)}
     findings = []
     inventory = []
     for token in tokens:
@@ -82,12 +90,12 @@ def yaml_check(text):
     try:
         import yaml
     except ImportError:
-        return {"status": "unavailable", "reason": "PyYAML is not installed for python3"}
+        return {"status": "unavailable", "reason": say("pyyaml-missing")}
     try:
         tokens = list(yaml.scan(text, Loader=yaml.SafeLoader))
         documents = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
     except yaml.YAMLError as error:
-        return {"status": "invalid", "reason": "yaml syntax: " + str(error).splitlines()[0]}
+        return {"status": "invalid", "reason": say("yaml-syntax", error=str(error).splitlines()[0])}
     findings = []
     inventory = []
     starts = [0]
@@ -146,14 +154,14 @@ def yaml_check(text):
                 inventory.append(dict(kind="literal", length=token.end_mark.index - start, **at(start)))
     gap(cursor, len(text))
     if unclear:
-        return {"status": "indeterminate", "reason": "text outside YAML tokens at line %d" % unclear[0]["line"],
+        return {"status": "indeterminate", "reason": say("yaml-outside", line=unclear[0]["line"]),
                 "findings": findings, "inventory": inventory}
     if any(not isinstance(document, (yaml.MappingNode, yaml.SequenceNode)) for document in documents):
-        return {"status": "indeterminate", "reason": "a YAML document is not a mapping or a sequence of parameters",
+        return {"status": "indeterminate", "reason": say("yaml-root"),
                 "findings": findings, "inventory": inventory}
     if embedded:
         return {"status": "indeterminate", "findings": findings, "inventory": inventory,
-                "reason": "multi-line text value at line %d: whether it is executed depends on its consumer" % embedded[0]["line"]}
+                "reason": say("multi-line", line=embedded[0]["line"])}
     return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory}
 
 
@@ -191,7 +199,7 @@ def main():
             else:
                 results.append(yaml_check(request["text"]))
         except RecursionError:
-            results.append({"status": "indeterminate", "reason": "nesting too deep for the parser"})
+            results.append({"status": "indeterminate", "reason": say("too-nested")})
     json.dump(results, sys.stdout)
 
 

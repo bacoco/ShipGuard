@@ -1,4 +1,4 @@
-import { locator, finding, literal, hasSpace } from './position.mjs';
+import { locator, finding, literal, hasSpace, say } from './position.mjs';
 
 const identifier = /[A-Za-z0-9_]/;
 const bodies = { SQL: ['sql', '.sql'], PLPGSQL: ['sql', '.sql'], PLPYTHON3U: ['python', '.py'], PLPYTHONU: ['python', '.py'], PLV8: ['javascript', '.js'] };
@@ -9,7 +9,7 @@ export function analyze(text) {
   const n = text.length;
   let statement = 0, last = null;
   const opened = [];
-  const fail = (reason, index) => ({ status: 'invalid', reason: `sql lexer: ${reason} at line ${at(index).line}` });
+  const fail = (reason, index) => ({ status: 'invalid', reason: say('sql-reason', { reason, line: at(index).line }) });
   let i = 0;
   while (i < n) {
     const c = text[i];
@@ -22,11 +22,11 @@ export function analyze(text) {
     if (c === '/' && text[i + 1] === '*') {
       let j = i + 2, depth = 1;
       while (j < n && depth) {
-        if (text[j] === '/' && text[j + 1] === '*') { depth++; j += 2; unclear.push(['nested block comment depends on the SQL dialect', i]); }
+        if (text[j] === '/' && text[j + 1] === '*') { depth++; j += 2; unclear.push([say('sql-nested'), i]); }
         else if (text[j] === '*' && text[j + 1] === '/') { depth--; j += 2; }
         else j++;
       }
-      if (depth) return fail('unterminated block comment', i);
+      if (depth) return fail(say('unterminated-block-comment'), i);
       findings.push(finding(at, 'comment', i, j));
       i = j;
       continue;
@@ -41,8 +41,8 @@ export function analyze(text) {
         if (text[j] === "'") break;
         j++;
       }
-      if (j >= n) return fail('unterminated string', i);
-      if (backslash) unclear.push(['backslash in a standard string depends on the SQL dialect', i]);
+      if (j >= n) return fail(say('unterminated-string'), i);
+      if (backslash) unclear.push([say('sql-backslash'), i]);
       if (last === 'AS' || last === 'DO') pending.push({ start: i, statement, kind: last, quoted: true });
       if (hasSpace(text.slice(i + 1, j))) inventory.push(literal(at, i, j + 1));
       last = null;
@@ -52,7 +52,7 @@ export function analyze(text) {
     if (c === '"' || c === '`') {
       let j = i + 1;
       while (j < n && !(text[j] === c && text[j + 1] !== c)) j += text[j] === c ? 2 : 1;
-      if (j >= n) return fail('unterminated quoted identifier', i);
+      if (j >= n) return fail(say('sql-unterminated-quoted'), i);
       i = j + 1;
       continue;
     }
@@ -60,7 +60,7 @@ export function analyze(text) {
       const tag = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(text.slice(i, i + 66));
       if (tag) {
         const end = text.indexOf(tag[0], i + tag[0].length);
-        if (end < 0) return fail('unterminated dollar-quoted string', i);
+        if (end < 0) return fail(say('sql-unterminated-dollar'), i);
         if (last === 'AS' || last === 'DO') pending.push({ start: i + tag[0].length, end, statement, kind: last });
         else if (hasSpace(text.slice(i + tag[0].length, end))) inventory.push(literal(at, i, end + tag[0].length));
         last = null;
@@ -76,24 +76,24 @@ export function analyze(text) {
       i = j;
       continue;
     }
-    if (c === '#') unclear.push(['# is a comment in some SQL dialects and an operator in others', i]);
+    if (c === '#') unclear.push([say('sql-hash'), i]);
     if (c === '(') opened.push(i);
-    if (c === ')' && opened.pop() === undefined) return fail('unbalanced parentheses', i);
+    if (c === ')' && opened.pop() === undefined) return fail(say('unbalanced-parentheses'), i);
     if (c === ';') statement++;
     if (!/\s/.test(c)) last = null;
     i++;
   }
-  if (opened.length) return fail('unbalanced parentheses', opened[0]);
+  if (opened.length) return fail(say('unbalanced-parentheses'), opened[0]);
   for (const body of pending) {
     const routine = body.kind === 'DO' || words.some(item => item.statement === body.statement && (item.word === 'FUNCTION' || item.word === 'PROCEDURE'));
     if (body.quoted) {
-      if (routine) unclear.push(['function body written as a quoted string is not analyzed', body.start]);
+      if (routine) unclear.push([say('sql-quoted-body'), body.start]);
       continue;
     }
     const index = words.findIndex(item => item.statement === body.statement && item.word === 'LANGUAGE');
     const declared = index >= 0 && words[index + 1]?.statement === body.statement ? words[index + 1].word : body.kind === 'DO' ? 'PLPGSQL' : null;
-    if (!declared) unclear.push(['function body without a declared language', body.start]);
-    else if (!bodies[declared]) unclear.push([`function body in ${declared.toLowerCase()} is not covered`, body.start]);
+    if (!declared) unclear.push([say('sql-no-language'), body.start]);
+    else if (!bodies[declared]) unclear.push([say('sql-language', { language: declared.toLowerCase() }), body.start]);
     else {
       const head = at(body.start);
       const piece = text.slice(body.start, body.end);
@@ -101,6 +101,6 @@ export function analyze(text) {
     }
   }
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  if (unclear.length) return { status: 'indeterminate', reason: `sql: ${unclear[0][0]} at line ${at(unclear[0][1]).line}`, findings, inventory };
+  if (unclear.length) return { status: 'indeterminate', reason: say('sql-unclear', { reason: unclear[0][0], line: at(unclear[0][1]).line }), findings, inventory };
   return { status: findings.length ? 'violations' : 'clean', findings, inventory, regions };
 }

@@ -200,7 +200,7 @@ function main() {
     }
     const run = spawnSync(process.execPath, [gatePath, ...unique.slice(0, LIMITS.files)], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 280000 });
     let report;
-    try { report = JSON.parse(run.stdout); } catch { report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || 'no report' }; }
+    try { report = JSON.parse(run.stdout); } catch { report = { exit: 2, error: (run.error?.message ?? run.stderr ?? '').trim().split('\n').pop() || say('no-report') }; }
     if (notes.length && !report.exit) report.exit = 3;
     if (report.exit) respond(event, message(report, cwd, notes, labels));
   } finally {
