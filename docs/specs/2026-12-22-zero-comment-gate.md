@@ -601,6 +601,37 @@ Review B `7966513519` reproduced 3 shell cases and a PyYAML gap. Review A `79665
 - Mutation: removing any one of these fixes, the `eval` prefix, the `-c` line break, the here-string descriptor, the PyYAML origin, the hook's finding rule or the creation by `Edit`, makes its smoke test fail.
 - Version: `pdd-analyzers` 0.13.1.
 
+## D23. A compared `"__doc__"` string is a value, not a documentation access (#297)
+
+`pdd-analyzers` 0.13.1 reported `doc-reinjection` for every expression whose value folds to `__doc__`. In a comparison such a string is only a value, and nothing reads or writes documentation. Code that inspects other code was therefore blocked. Each case below runs with `python3 -I`; gate results with PDD `c0315e82` and Node 22.14.0.
+
+| Case | 0.13.1 | 0.13.2 |
+|---|---|---|
+| `if node.attr == "__doc__":` | `doc-reinjection@2` | `clean` |
+| `if getattr(t, "id", None) == "__doc__":` | `doc-reinjection@2` | `clean` |
+| `assert "__doc__" in message` | `doc-reinjection@2` | `clean` |
+| `name != "__" + "doc__" and "__doc__" not in {name}` | `doc-reinjection` | `clean` |
+| `getattr(x, "__doc__") == y` | `doc-reinjection@2:23` | `doc-reinjection@2:23` |
+| `x.__doc__ == "text"` | `doc-reinjection@2:12` | `doc-reinjection@2:12` |
+| `name = "__doc__"` then `getattr(x, name) == name` | `doc-reinjection@2:12` | `doc-reinjection@2:12` |
+| `setattr(x, "__" + "doc__", v) is None` | `doc-reinjection@2:23` | `doc-reinjection@2:23` |
+| `vars(x)["__doc__"] == "text"` | `doc-reinjection@2:20` | `doc-reinjection@2:20` |
+| `inspect.getdoc(x) == "text"` | `doc-reinjection@5:12` | `doc-reinjection@5:12` |
+| `"__doc__" == "__doc__"` as a statement | `inert-string@1:1` | `inert-string@1:1` |
+
+- Choice: in the AST, an expression that is directly an operand of an `ast.Compare` (its `left` or one of its `comparators`) is not reported for its folded value. Every other position still is: call argument, subscript, assignment, return, keyword argument, `match` case, collection element. `__doc__` and the readers as names or attributes are reported wherever they appear, comparisons included.
+- Alternatives rejected:
+  - Exempting every string under a comparison: `getattr(x, "__doc__") == y` would pass. The mutation test confirms it.
+  - Exempting by project, file or name: not generic.
+  - Tracking the data flow of the compared value: it would be larger, and a direct comparison operand cannot reach `getattr` or `setattr` in the same position.
+- Limits:
+  - A string compared indirectly, for example stored in a variable before the comparison or listed in a collection given to `in`, is still reported. That is conservative: the value may also be used for an access.
+  - A computed name, such as `getattr(x, key)` where `key` is not a literal, is not resolved. That limit is unchanged.
+- Mutation:
+  - Removing the exemption makes the three cases above fail.
+  - Widening it to every node under a comparison lets `getattr(x, "__doc__") == y` pass. The smoke test fails in both cases.
+- Version: `pdd-analyzers` 0.13.2.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are

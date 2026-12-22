@@ -115,16 +115,19 @@ def python(text):
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
                 documented.add(id(first))
     nested = set()
+    compared = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.JoinedStr):
             nested.update(id(part) for part in node.values)
+        if isinstance(node, ast.Compare):
+            compared.update(id(operand) for operand in [node.left, *node.comparators])
     for node in ast.walk(tree):
         if id(node) in nested:
             continue
         if isinstance(node, ast.Expr) and pure(node.value) and textual(node.value):
             findings.append(located(lines, "docstring" if id(node) in documented else "inert-string", node))
             nested.update(id(item) for item in ast.walk(node.value))
-        elif isinstance(node, ast.expr) and fold(node) in DOC_ATTRIBUTES:
+        elif isinstance(node, ast.expr) and id(node) not in compared and fold(node) in DOC_ATTRIBUTES:
             findings.append(located(lines, "doc-reinjection", node))
             nested.update(id(item) for item in ast.walk(node))
         elif isinstance(node, ast.Name) and node.id in DOC_NAMES:

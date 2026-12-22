@@ -266,6 +266,17 @@ try {
   violations('getdoc.py', 'import inspect\n\n\ndef f(x):\n    return inspect.getdoc(x)\n', ['doc-reinjection@5:12']);
   violations('getcomments.py', 'from inspect import getcomments\n', ['doc-reinjection@1:1']);
   violations('computed-doc.py', 'def f():\n    pass\n\n\nsetattr(f, "__do" + "c__", "Documentation for this function")\n', ['doc-reinjection@5:12']);
+  clean('doc-compared-attribute.py', 'def f(node):\n    if node.attr == "__doc__":\n        return 1\n    return 0\n');
+  clean('doc-compared-getattr.py', 'def f(t):\n    if getattr(t, "id", None) == "__doc__":\n        return 1\n    return 0\n');
+  clean('doc-compared-membership.py', 'def f(message):\n    assert "__doc__" in message\n');
+  clean('doc-compared-folded.py', 'def f(name):\n    return name != "__" + "doc__" and "__doc__" not in {name}\n');
+  violations('doc-compared-read.py', 'def f(x, y):\n    return getattr(x, "__doc__") == y\n', ['doc-reinjection@2:23']);
+  violations('doc-compared-attribute-read.py', 'def f(x):\n    return x.__doc__ == "text"\n', ['doc-reinjection@2:12']);
+  violations('doc-compared-alias.py', 'def f(x):\n    name = "__doc__"\n    return getattr(x, name) == name\n', ['doc-reinjection@2:12']);
+  violations('doc-compared-write.py', 'def f(x, v):\n    return setattr(x, "__" + "doc__", v) is None\n', ['doc-reinjection@2:23']);
+  violations('doc-compared-subscript.py', 'def f(x):\n    return vars(x)["__doc__"] == "text"\n', ['doc-reinjection@2:20']);
+  violations('doc-compared-reader.py', 'import inspect\n\n\ndef f(x):\n    return inspect.getdoc(x) == "text"\n', ['doc-reinjection@5:12']);
+  violations('doc-compared-inert.py', '"__doc__" == "__doc__"\n', ['inert-string@1:1']);
   violations('folded-doc.py', 'a = f"{\'__d\'}oc__"\nb = "_".join(["", "", "doc", "", ""])\nc = "_" * 2 + "doc__"\n', ['doc-reinjection@1:5', 'doc-reinjection@2:5', 'doc-reinjection@3:5']);
   clean('reader-key.py', 'print({"getdoc": 1}["getdoc"])\n');
   clean('quiet-values.py', '0\n...\nx = 1\n');
