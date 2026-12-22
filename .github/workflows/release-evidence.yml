@@ -1,0 +1,54 @@
+name: Stage release evidence
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'bacoco/ShipGuard' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Check release source and fetch the reviewed rule
+        run: |
+          node scripts/check-consistency.mjs
+          python3 scripts/test_release_evidence.py
+          commit=$(python3 -c 'import json; print(json.load(open("release/inputs.json"))["rule"]["commit"])')
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          git init -q "$RUNNER_TEMP/rule"
+          git -C "$RUNNER_TEMP/rule" fetch --no-tags --depth=1 https://github.com/bacoco/progressive-disclosure-documentation.git "$commit"
+          git -C "$RUNNER_TEMP/rule" checkout --detach FETCH_HEAD
+      - name: Build and exercise the exact package
+        run: python3 scripts/release_evidence.py build "$GITHUB_REF_NAME" "$GITHUB_SHA" "$RUNNER_TEMP/staged" --pdd "$RUNNER_TEMP/rule"
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-evidence
+          path: ${{ runner.temp }}/staged/
+          if-no-files-found: error
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: staged
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: staged/shipguard-manifest.json
+          create-storage-record: false

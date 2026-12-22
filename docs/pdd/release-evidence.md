@@ -1,0 +1,108 @@
+# Release evidence for ShipGuard [#290](https://github.com/bacoco/ShipGuard/issues/290)
+
+## Decision record, 2026-12-22
+
+At c198d4bf the five-file version preparation and manual release identified a
+tag. The v2.18.7 release had no assets. Plugin manifests alone cannot identify
+the tested rule or analyzers. Keep preparation and publication separate. Add
+an explicit staging operation after review. Local builds carry no assertion of
+origin. No release, installer change, or session verification is implied.
+
+* Authenticate a small manifest with GitHub build provenance from the tagged
+  workflow. A checksum downloaded next to an archive can be replaced with it.
+  The verifier needs an independently resolved tag and source commit and a
+  trusted copy of the verifier. Restrict signing to a separate hosted job so
+  packaging and compatibility tests receive no signing permissions.
+* Package the tracked plugin and its two local marketplace descriptors from a
+  clean commit. Preserve executable modes. Fingerprint installed trees by
+  sorted relative path and content for comparison after transfer. Hash the
+  entire compressed archive as well to bind paths, modes and metadata.
+* Use the rule producer's JSON contract and compare its UTF-8 bytes with the
+  Git source. Verify the separate analyzer tree and run a compatibility probe
+  on the packaged inputs. An absent component or unreviewed digest must fail
+  staging. Never use a fixture or the plugin version as a substitute.
+* Keep test inputs in disposable repositories. A successful local comparison
+  proves integrity relative to its reference only. Test missing inputs, drift,
+  substitution, failed provenance and the ordinary release preparation.
+
+## Provenance boundary
+
+The manual workflow runs on a reviewed stable tag. A hosted build reads the
+Git sources and runs the component checks. A second hosted job attests only
+the staged manifest without checking out or running the candidate. Keep
+the attestation in GitHub's attestation service independent of release assets.
+There is no release creation step or repository write permission. Replacing
+both downloads cannot mint the required workflow identity.
+
+A consumer resolves the latest stable GitHub release once and peels its tag
+to a commit in the official repository. Neither value comes from the
+download. Verify with a separately trusted copy of this script and a GitHub
+CLI supporting the [attestation policy flags](https://cli.github.com/manual/gh_attestation_verify).
+Source ref and both source and signer commits must match. Old clients,
+unreachable provenance, missing components and mismatches are errors.
+
+## Component inputs
+
+The reviewed rule pin comes from the public
+[rule producer](https://github.com/bacoco/progressive-disclosure-documentation/pull/9).
+The JSON contract and the Git blob matched at ae844dde986c7ca5df21d722a94a1d65f12a7bcf
+(3,320 bytes). Pin the rule source and digest in Git so a later upstream
+change cannot silently change a staged release. This is a build input, not a
+choice of release for installers.
+
+Use the separately versioned analyzer package under the plugin. Resolve its
+production dependencies from its own npm lock in a disposable directory with
+lifecycle scripts disabled. Include those bytes in both fingerprints so the
+tested analyzer also works offline. An existing node_modules directory is
+never an input. Run the package probe outside the checkout.
+
+## Stage and verify
+
+Keep the existing five-file preparation, consistency check, reviews and
+merge procedure. After the reviewed stable tag exists, dispatch **Stage
+release evidence** on that tag. The workflow never creates tags or releases.
+For a rehearsal, use clean checkouts of the candidate and the pinned rule
+producer, Python 3.11+, Node 22 and npm. Set `TAG` to the stable version
+from both plugin manifests prefixed by `v`, `COMMIT` to the full candidate
+SHA and `PDD` to the rule checkout. Choose a new output directory outside
+both repositories.
+
+```sh
+node scripts/check-consistency.mjs
+python3 scripts/test_release_evidence.py
+python3 scripts/release_evidence.py build "$TAG" "$COMMIT" "$STAGE" --pdd "$PDD"
+```
+
+For official publication use only the two unchanged files from the same
+successful workflow run's `release-evidence` artifact. Verify them before
+attaching both to the normal manual release alongside the reviewed notes.
+Consumers repeat the same check in private staging after downloading both
+assets from that exact stable release, before extraction or execution.
+
+```sh
+python3 scripts/release_evidence.py verify "$TAG" "$COMMIT" "$STAGE"
+```
+
+Success prints the verified JSON. A local rehearsal without an attestation
+must fail this step. Do not retry with weaker identity checks, select a
+different version, or run the verifier from an unverified download.
+
+### Installer contract
+
+* `shipguard-manifest.json` has integer `schema` 1, `repository`, `tag`,
+  `commit`, `bundle` and `components`. The bundle has `name`
+  (`shipguard-bundle.tar.gz`), byte `size` and lowercase hex `sha256`.
+* Each component has `path`, `version` and `sha256`. The plugin root is
+  `plugins/shipguard`, the analyzer package is
+  `plugins/shipguard/analyzers/pdd-analyzers` and the rule is `rule/rule.md`.
+  The rule also identifies its upstream `commit`. Hash the raw rule bytes.
+  For each tree, sort files by UTF-8 bytes of the relative path, then hash
+  the concatenated lines `<lowercase SHA-256>  ./<relative path>\n`.
+  The outer archive includes both local marketplaces. The plugin fingerprint
+  includes the analyzer subtree. Preserve the verified staged bytes through
+  transfer and compare them again at destination.
+* On any failure stop publication or activation. Keep the prior verified set
+  and live sessions intact. If already switched, restore the previous plugin,
+  analyzers and rule together, verify their recorded identities, retest the
+  consuming session, and report the rollback and actual active version.
+  Package verification alone says nothing about hook activation.
