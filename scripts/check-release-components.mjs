@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
-const gate = 'plugins/shipguard/cli/zero-comment-gate.mjs'
+mkdirSync('probe')
+copyFileSync(new URL('./release-rule.cjs', import.meta.url), 'probe/rule')
+const gate = '../plugins/shipguard/cli/zero-comment-gate.mjs'
 const digest = process.argv[2]
 const file = 'sample.mjs'
 const { version } = JSON.parse(readFileSync('analyzers/package.json', 'utf8'))
 
 function check(source, expected, hash = digest) {
-  writeFileSync(file, source)
+  writeFileSync('probe/' + file, source)
   const result = spawnSync(process.execPath, [
-    gate, '--pdd', 'pdd', '--analyzers', 'analyzers', '--rule-sha256', hash, '--', file
-  ], { encoding: 'utf8' })
+    gate, '--pdd', process.execPath, '--analyzers', '../analyzers', '--rule-sha256', hash, '--', file
+  ], { cwd: 'probe', encoding: 'utf8' })
   assert.equal(result.status, expected, result.stderr || result.stdout)
   const report = JSON.parse(result.stdout)
   assert.equal(report.schema, 'shipguard/zero-comment-gate/1')

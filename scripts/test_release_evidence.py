@@ -32,12 +32,15 @@ def test(work):
         release.git(root, "init", "-q")
     rule = "Synthetic rule.\n"
     identity = {"version": "1.2.3", "sha256": release.sha(rule.encode())}
+    write(work / "foreign/pdd/__init__.py", "raise SystemExit(73)\n")
+    os.environ.setdefault("PYTHONPATH", str(work / "foreign"))
+    write(pdd / "src/pdd/__init__.py", "")
     write(pdd / "src/pdd/resources/rule.md", rule)
     contract = {**identity, "schema": "pdd.rule.v1", "bytes": len(rule), "text": rule}
     write(pdd / "src/pdd/cli.py", f"print({json.dumps(contract)!r})\n")
     identity["commit"] = commit(pdd)
-    write(source / "release/inputs.json", {"rule": identity})
-    for path in [*release.MARKETS, "scripts/release_evidence.py", "scripts/check-release-components.mjs"]:
+    for path in [*release.MARKETS, "scripts/release_evidence.py", "scripts/check-release-components.mjs",
+                 "scripts/release-rule.cjs", "release/messages.json"]:
         (source / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, source / path)
     for path in release.git(ROOT, "ls-files", "-z", release.PLUGIN).decode().split("\0"):
@@ -51,13 +54,21 @@ def test(work):
     write(analyzer / "package.json", package)
     write(analyzer / "package-lock.json", {**package, "lockfileVersion": 3, "packages": {"": package}})
     write(analyzer / "index.mjs", "export const available = true\n")
+    tree = {"analyzers/" + path.name: (0o644, path.read_bytes()) for path in analyzer.iterdir()}
+    binding = {key: identity[key] for key in ("version", "sha256")}
+    declared = {"version": package["version"], "rule": binding,
+                "source_sha256": release.fingerprint(tree, "analyzers")}
+    inputs = source / "release/inputs.json"
+    write(inputs, {"rule": identity, "analyzers": declared})
     gate = plugin / "cli/zero-comment-gate.mjs"
     write(gate, """import { available } from '../../../analyzers/index.mjs'
 import { readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 const args = process.argv.slice(2)
-const hash = createHash('sha256').update(readFileSync('rule/rule.md')).digest('hex')
-if (!available || args[args.indexOf('--analyzers') + 1] !== 'analyzers') process.exit(2)
+const command = args[args.indexOf('--pdd') + 1]
+const hash = execFileSync(command, ['rule', '--sha256'], {encoding: 'utf8'}).trim()
+if (!execFileSync(command, ['rule']).equals(readFileSync('../rule/rule.md'))) process.exit(2)
+if (!available || args[args.indexOf('--analyzers') + 1] !== '../analyzers') process.exit(2)
 const mismatch = !args.includes(hash)
 const violation = readFileSync(args.at(-1), 'utf8').includes('//')
 const code = mismatch ? 3 : violation ? 1 : 0
@@ -91,8 +102,9 @@ process.exitCode = code
     assert release.unpack(blob)[str(gate.relative_to(source))][1] == gate.read_bytes()
     build(work / "repeat", "")
     assert (work / "repeat" / release.BUNDLE).read_bytes() == blob
-    print("PASS clean Git package, rule contract, component probe and repeat build")
+    print(release.MESSAGES["package_pass"])
 
+    assert release.check_bundle(manifest, blob, tag, head) == manifest
     with patch("subprocess.run") as gh:
         assert release.verify(out, tag, head) == manifest
         gh.assert_called_once()
@@ -116,14 +128,21 @@ process.exitCode = code
         bundle.write_bytes(blob)
         gh.side_effect = subprocess.CalledProcessError(1, "gh")
         expect(subprocess.CalledProcessError, lambda: release.verify(out, tag, head))
-    print("PASS verification policy with simulated gh, rejected provenance and tampering")
+    print(release.MESSAGES["verification_pass"])
 
     failed = work / "failed"
     build(failed, "stale source commit", "0" * 40)
     build(failed, "plugin tag mismatch", version="v0.0.0")
-    write(source / "release/inputs.json", {"rule": {**identity, "sha256": "0" * 64}})
+    write(inputs, {"rule": {**identity, "sha256": "0" * 64}, "analyzers": declared})
     build(failed, "stale rule digest", commit(source))
-    write(source / "release/inputs.json", {"rule": identity})
+    write(inputs, {"rule": identity, "analyzers": {"version": package["version"]}})
+    build(failed, "missing analyzer rule binding", commit(source))
+    write(inputs, {"rule": identity, "analyzers": {**declared, "rule": {}}})
+    build(failed, "incompatible analyzer rule", commit(source))
+    write(inputs, {"rule": identity, "analyzers": declared})
+    write(analyzer / "index.mjs", "export const available = false\n")
+    build(failed, "stale analyzer sources", commit(source))
+    write(analyzer / "index.mjs", "export const available = true\n")
     write(gate, "process.exit(0)\n")
     build(failed, "dirty source checkout", release.git(source, "rev-parse", "HEAD").decode().strip())
     build(failed, "check-release-components.mjs", commit(source))
@@ -136,9 +155,9 @@ process.exitCode = code
     write(pdd / "src/pdd/resources/rule.md", "out of date")
     build(failed, "dirty source checkout", release.git(source, "rev-parse", "HEAD").decode().strip())
     identity["commit"] = commit(pdd)
-    write(source / "release/inputs.json", {"rule": identity})
+    write(inputs, {"rule": identity, "analyzers": declared})
     build(failed, "rule contract differs from source", commit(source))
-    print("PASS rejected dirty, stale, missing and ineffective inputs before staging")
+    print(release.MESSAGES["refusals_pass"])
 
 
 def expect(error, action):

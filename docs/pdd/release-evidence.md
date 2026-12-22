@@ -45,7 +45,7 @@ unreachable provenance, missing components and mismatches are errors.
 
 The candidate rule pin comes from the public
 [rule producer](https://github.com/bacoco/progressive-disclosure-documentation/pull/9).
-The JSON contract and the Git blob matched at ae844dde986c7ca5df21d722a94a1d65f12a7bcf
+The JSON contract and the Git blob matched at 60c98271f4d14ac2830cb1d75bdf7ff429a24333
 (3,320 bytes). Pin the rule source and digest in Git so a later upstream
 change cannot silently change a staged release. This pin applies only at build time.
 Recheck it against the accepted upstream commit before releasing.
@@ -62,7 +62,7 @@ Keep the existing five-file preparation, consistency check, reviews and
 merge procedure. After the reviewed stable tag exists, dispatch **Stage
 release evidence** on that tag. The workflow never creates tags or releases.
 For a rehearsal, use clean checkouts of the candidate and the pinned rule
-producer, its installed `pdd` on PATH, Python 3.11+, Node 22 and npm. Set `TAG` to the stable version
+producer, Python 3.11+, Node 22 and npm. Set `TAG` to the stable version
 from both plugin manifests prefixed by `v`, `COMMIT` to the full candidate
 SHA and `PDD` to the rule checkout. Choose a new output directory outside
 both repositories.
@@ -110,8 +110,10 @@ different version, or run the verifier from an unverified download.
 ## Interface reconciliation
 
 The initial fixture assumed a file option for the rule. The controller
-instead invokes an executable for both rule bytes and digest. Exercise the
-installed command against the verified producer output. Require a verified
+instead invokes an executable for both rule bytes and digest. Use Node as
+the command in an isolated probe directory. Its `rule` entry reads the
+packaged file and implements `rule` and `rule --sha256`. Compare both with
+the expected digest from the pinned producer. Require a verified
 rule, the packaged analyzer version, a clean result, a real comment finding
 and a digest mismatch. A successful process exit alone would accept a no-op.
 The analyzer directory is selectable. Move the tracked package to its own
@@ -119,7 +121,7 @@ archive root to keep the plugin independent. Add only the verified rule
 version and digest to the packaged analyzer metadata. Reject a conflicting
 declaration. This binds the tested pair without copying rule prose into code.
 
-## Local evidence and limits
+## Historical rehearsal at b26fd47
 
 A disposable Git snapshot combining the candidate with the controller and
 analyzers under development for #288 exercised the real installed rule CLI.
@@ -130,3 +132,43 @@ extra byte. The release branch alone refused a missing analyzer package.
 Recheck on the actual integrated source before publication. No hosted
 attestation was issued. The local GitHub CLI 2.62.0 refused the signer
 digest option, leaving authenticated verification unproven.
+
+## Review corrections, 2026-12-22
+
+At b26fd47 a competing Python package took precedence over the fixture and
+exited 73. Adding a fixture initializer alone would leave the production
+command dependent on ambient imports. Isolate the JSON command from Python
+environment and site packages. Exercise the gate against the rule **inside**
+the staged archive through its command protocol. No installed PDD, local
+helper checkout or global JavaScript module may supply a missing component.
+
+Preparing analyzer metadata during packaging described a pairing after the
+fact. Declare the expected rule and the analyzer version and source tree
+fingerprint together in release/inputs.json before building. The source
+fingerprint covers the original tracked files including the lock. The
+delivered fingerprint also covers resolved dependencies and the explicit
+rule binding. Require both the declaration and observed behavior. Keep the
+standalone branch unable to stage without #293. Do not copy its files into
+this branch.
+
+Keep operator messages in a separate build-time resource. Keep the normal
+five-file preparation and make the manual release command conditional on
+successful provenance verification of both required assets. A valid local
+comparison alone cannot authorize publication.
+
+
+The candidate pair uses the rule at
+`60c98271f4d14ac2830cb1d75bdf7ff429a24333` and the analyzer directory from
+[PR #293](https://github.com/bacoco/ShipGuard/pull/293) at
+`8defcff882baedf3a45eaaa99ed633c2e3a4ad2a`. Compute `source_sha256` with
+the same sorted path algorithm over the tracked analyzer source, before
+the rule binding and dependency installation. Reassess the pair whenever
+that directory changes. No local branch name or external worktree enters
+the manifest.
+
+The isolated producer command uses Python with `-B -E -S` from its source
+directory. The fixture has its own package initializer and a competing
+module which exits 73. The package probe runs the actual controller with
+the extracted analyzer directory, the packaged rule and no global Node
+search paths. The verifier still requires hosted provenance. The local
+`check_bundle` comparison exercises integrity only.

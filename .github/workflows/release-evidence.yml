@@ -26,10 +26,6 @@ jobs:
           git init -q "$RUNNER_TEMP/rule"
           git -C "$RUNNER_TEMP/rule" fetch --no-tags --depth=1 https://github.com/bacoco/progressive-disclosure-documentation.git "$commit"
           git -C "$RUNNER_TEMP/rule" checkout --detach FETCH_HEAD
-          git -C "$RUNNER_TEMP/rule" clone --quiet . "$RUNNER_TEMP/producer"
-          python3 -m venv "$RUNNER_TEMP/cli"
-          "$RUNNER_TEMP/cli/bin/python" -m pip install --no-deps "$RUNNER_TEMP/producer"
-          echo "$RUNNER_TEMP/cli/bin" >> "$GITHUB_PATH"
       - name: Build and exercise the exact package
         run: python3 scripts/release_evidence.py build "$GITHUB_REF_NAME" "$GITHUB_SHA" "$RUNNER_TEMP/staged" --pdd "$RUNNER_TEMP/rule"
       - id: upload
