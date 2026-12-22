@@ -64,6 +64,31 @@ const AGENT_INSTRUCTION_FILES = new Set(['skill.md', 'agents.md', 'agents.overri
 const MARKDOWN_FENCE = /^ {0,3}(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+)*(?:`{3,}|~{3,})/m;
 const MARKDOWN_INDENTED_CODE = /^ {0,3}(?:>[ \t]?[ \t]{0,3})*(?:(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S|(?: {4}|\t)[ \t]*(?!(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))\S)/m;
 const DECISION_LOG_SCHEMA = /^pdd\.decision\.v\d+$/;
+const DECISION_DOCUMENT_KEYS = new Set(['rationale', 'justification', 'justifications', 'author_rationale', 'rejected_reasons', 'alternatives_narrative', 'author_intent', 'decision_ref', 'decision_refs', 'decision_records', 'issue_ref', 'issue_body', 'issue_comments', 'pr_ref', 'pr_body', 'pr_comments']);
+
+function parseJson(text) {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false, value: null };
+  }
+}
+
+function hasDecisionKey(value) {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some(hasDecisionKey);
+  return Object.entries(value).some(([key, child]) => DECISION_DOCUMENT_KEYS.has(key.toLowerCase()) || hasDecisionKey(child));
+}
+
+function isDecisionDocument(path, text) {
+  if (isAllowedWithheldPath(path) || isDecisionLog(text)) return true;
+  const parsed = parseJson(text);
+  return parsed.ok && hasDecisionKey(parsed.value);
+}
+
+function journalOptions(value) {
+  return value?.content?.options ?? value?.options;
+}
 
 function isDecisionLog(text) {
   try {
@@ -1496,7 +1521,7 @@ export function buildAgentInputBundle(snapshot, options = {}) {
     bundle = makeBlindProjection(snapshot);
     const exposedLogs = ['old_code_entries', 'new_code_entries', 'parameters', 'resources']
       .flatMap((key) => (Array.isArray(bundle[key]) ? bundle[key] : [])
-        .filter((entry) => typeof entry?.content === 'string' && isDecisionLog(entry.content))
+        .filter((entry) => typeof entry?.content === 'string' && isDecisionDocument(normalizeString(entry.path), entry.content))
         .map((entry) => ({ code: 'decision_log_in_blind_input', field: `${key}:${normalizeString(entry.path)}` })));
     if (exposedLogs.length > 0) {
       return { ok: false, bundle: null, errors: exposedLogs };
@@ -2173,7 +2198,9 @@ export function evaluateReviewState(state, options = {}) {
                 ? 'withheld_file_contains_code'
                 : mismatch?.kind === 'decision_log_exposed'
                   ? 'decision_log_in_blind_input'
-                  : 'new_code_entry_tree_mismatch';
+                  : mismatch?.kind === 'decision_log_unbound'
+                    ? 'withheld_decision_log_unbound'
+                    : 'new_code_entry_tree_mismatch';
       errors.push({
         code,
         field: normalizeString(mismatch?.path) || 'code_entries',
@@ -2195,7 +2222,8 @@ export function evaluateReviewState(state, options = {}) {
         && (normalizeString(d.summary).length > 0
           || normalizeString(d.rationale).length > 0
           || normalizeString(d.decision).length > 0
-          || normalizeString(d.title).length > 0);
+          || normalizeString(d.title).length > 0
+          || (typeof d.schema === 'string' && DECISION_LOG_SCHEMA.test(d.schema) && normalizeString(d.content?.title).length > 0));
       if (!hasBody) {
         errors.push({ code: 'invalid_decision_entry', field: `snapshot.decisions[${idx}]` });
       }
@@ -2690,6 +2718,19 @@ export function snapshotFromWorktree(options) {
     const actualSha = sha256Hex(rawBytes);
     if (actualSha !== entry.sha256) {
       codeEntryMismatches.push({ kind: 'withheld_file_mismatch', path: entry.path });
+      continue;
+    }
+    if (extname(entry.path).toLowerCase() === '.json') {
+      const journal = JSON.parse(withheldText);
+      const bound = (Array.isArray(options.decisions) ? options.decisions : []).some((decision) => decision && typeof decision === 'object'
+        && normalizeString(decision.id) === normalizeString(journal.id)
+        && decision.version === journal.version
+        && (decision.sha256 === actualSha || canonicalJson(decision) === canonicalJson(journal))
+        && journalOptions(journal) !== undefined
+        && canonicalJson(journalOptions(decision) ?? null) === canonicalJson(journalOptions(journal)));
+      if (!bound) {
+        codeEntryMismatches.push({ kind: 'decision_log_unbound', path: entry.path });
+      }
     }
   }
 
@@ -2713,7 +2754,7 @@ export function snapshotFromWorktree(options) {
   }
 
   for (const entry of [...oldCodeEntries, ...newCodeEntries, ...parameters, ...resources]) {
-    if (typeof entry?.content === 'string' && isDecisionLog(entry.content)) {
+    if (typeof entry?.content === 'string' && isDecisionDocument(normalizeString(entry.path), entry.content)) {
       codeEntryMismatches.push({ kind: 'decision_log_exposed', path: normalizeString(entry.path) || 'invalid' });
     }
   }

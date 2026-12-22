@@ -1314,10 +1314,36 @@ try {
   const journalBundle = buildAgentInputBundle(journalExposed, { target: 'agent-b-blind', sentinels: [] });
   assert.equal(journalBundle.ok, false);
   assert.ok(journalBundle.errors.some((e) => e.code === 'decision_log_in_blind_input'));
-  const journalWithheld = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(journalText), reason: 'decision_log' }] });
+  const journalEntry = [{ path: journalPath, sha256: sha256Hex(journalText), reason: 'decision_log' }];
+  const journalValue = JSON.parse(journalText);
+  for (const decisions of [metaBase.decisions, [...metaBase.decisions, { id: 'fixture-choice', version: 1, title: 'Greeting' }], [...metaBase.decisions, { ...journalValue, content: { ...journalValue.content, options: [{ ...journalValue.content.options[0], reason: 'Other reason.' }, journalValue.content.options[1]] } }], [...metaBase.decisions, { ...journalValue, id: 'other-choice' }], [...metaBase.decisions, { id: 'fixture-choice', version: 1, sha256: sha256Hex(journalText), title: 'Fixture choice', options: [{ title: 'Keep', chosen: true, reason: 'Other reason.' }] }]]) {
+    const unbound = snapshotFromWorktree({ ...metaBase, decisions, repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry });
+    assert.ok(unbound.code_entry_mismatches.some((m) => m.kind === 'decision_log_unbound' && m.path === journalPath));
+    assert.ok(evaluateReviewState(makeValidState(unbound)).errors.some((e) => e.code === 'withheld_decision_log_unbound' && e.field === journalPath));
+  }
+  const summaryBound = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, { id: 'fixture-choice', version: 1, sha256: sha256Hex(journalText), title: 'Fixture choice', options: journalValue.content.options }], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry });
+  assert.equal(summaryBound.code_entry_mismatches.filter((m) => m.path === journalPath).length, 0);
+  const journalWithheld = snapshotFromWorktree({ ...metaBase, decisions: [...metaBase.decisions, journalValue], repoPath: repoDir, baseRef: initialHead, withheld_from_blind: journalEntry });
   assert.equal(journalWithheld.code_entry_mismatches.filter((m) => m.path === journalPath).length, 0);
+  assert.ok(!evaluateReviewState(makeValidState(journalWithheld)).errors.some((e) => e.code === 'invalid_decision_entry'));
+  assert.ok(journalWithheld.decisions.some((d) => d.content?.options?.[0]?.reason === SENTINEL));
   assert.ok(!evaluateReviewState(makeValidState(journalWithheld)).errors.some((e) => e.field === journalPath && e.code === 'withheld_path_not_allowlisted'));
   assert.equal(buildAgentInputBundle(journalWithheld, { target: 'agent-b-blind', sentinels: [SENTINEL] }).ok, true);
+  for (const [docPath, docText] of [['docs/decisions/demo.md', '# Choice\n\nWe keep a small because callers expect it.\n'], ['src/notes.json', '{"rationale": "Keep a small.", "pr_ref": "org/example#1"}\n']]) {
+    mkdirSync(resolve(repoDir, docPath, '..'), { recursive: true });
+    writeFileSync(resolve(repoDir, docPath), docText);
+    const shown = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, resources: [{ path: docPath, content: docText }] });
+    assert.ok(shown.code_entry_mismatches.some((m) => m.kind === 'decision_log_exposed' && m.path === docPath), docPath);
+    assert.equal(buildAgentInputBundle(shown, { target: 'agent-b-blind', sentinels: [] }).ok, false, docPath);
+    unlinkSync(resolve(repoDir, docPath));
+  }
+  for (const [dataPath, dataText] of [['src/limits.json', '{"max": 9, "label": "why not", "why": "shown to users", "decisions": ["keep"]}\n'], ['res/messages.md', '# Messages\n\nOrder accepted.\n']]) {
+    mkdirSync(resolve(repoDir, dataPath, '..'), { recursive: true });
+    writeFileSync(resolve(repoDir, dataPath), dataText);
+    const data = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, resources: [{ path: dataPath, content: dataText }] });
+    assert.ok(!data.code_entry_mismatches.some((m) => m.kind === 'decision_log_exposed'), dataPath);
+    unlinkSync(resolve(repoDir, dataPath));
+  }
   const otherJson = '{"max": 9}\n';
   writeFileSync(resolve(repoDir, journalPath), otherJson);
   const otherWithheld = snapshotFromWorktree({ ...metaBase, repoPath: repoDir, baseRef: initialHead, withheld_from_blind: [{ path: journalPath, sha256: sha256Hex(otherJson), reason: 'decision_log' }] });
