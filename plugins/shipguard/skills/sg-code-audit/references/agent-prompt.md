@@ -59,6 +59,10 @@ n° 1, and must never suppress security or bug findings.
 
 {Activated language checklists from references/checklists.md — only the detected languages}
 
+## Code, Parameters, and Resources Separation (all languages)
+
+{Code, Parameters, and Resources Separation section from references/checklists.md — always include for every zone and every round, regardless of detected languages or test files}
+
 {IF the zone contains test files}
 ## Changed Tests
 
@@ -129,8 +133,9 @@ as fact: set confidence low and leave `negative_evidence.complete = false`; aggr
 out of headline results. If a relevant rejection-path test exists, do not report the path as
 untested. If only a happy-path test exists, name only the specific missing branch.
 
-For shell scripts, read the complete file, determine whether it is executed or sourced, and inspect
-the shebang before applying dialect rules. Recognize combined safety forms such as
+For shell scripts, read the complete file, determine whether it is executed or sourced, and identify
+the shell dialect from the extension, caller, or external launcher (inspecting any legacy shebang
+only if present; do not require comments, headers, or shebangs in source code). Recognize combined safety forms such as
 `set -euo pipefail`. A bare simple command under active errexit normally propagates failure, but
 errexit has exceptions in conditions, lists, and pipelines. Output capture followed by deliberate
 status/content branching may intentionally handle nonzero status; trace it before recommending a
