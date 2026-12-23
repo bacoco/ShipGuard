@@ -34,7 +34,7 @@ function aligned(item) {
 
 const hole = { chunks: [null], doubt: false };
 
-export function follow({ vars, defs, classes, loose, returns, calls }) {
+export function follow({ vars, defs, classes, bases, loose, returns, calls }) {
   const active = new Set();
   let steps = 0, total = 0, cut = false;
   const spent = (size = 1) => {
@@ -58,9 +58,16 @@ export function follow({ vars, defs, classes, loose, returns, calls }) {
   classes.forEach((members, id) => {
     for (const name of Object.keys(members)) byMember.set(name, [...(byMember.get(name) ?? []), id]);
   });
+  let parents = null;
+  const descends = (heir, id, seen = new Set()) => {
+    parents ??= bases.map(list => list.flatMap(item => settle(item, 0)).flatMap(({ node }) => (node?.owner === undefined ? [] : [node.owner])));
+    if (seen.has(heir)) return false;
+    seen.add(heir);
+    return parents[heir].some(parent => parent === id || descends(parent, id, seen));
+  };
   const member = (name, id, depth, doubt) => guarded(`${id}.${name}`, depth, () => {
     const list = own(classes[id], name);
-    return doubted(values(list, depth), doubt || list.length > 1 || outside.has(name));
+    return doubted(values(list, depth), doubt || list.length > 1 || outside.has(name) || classes.some((members, heir) => heir !== id && Object.hasOwn(members, name) && descends(heir, id)));
   });
   const targets = (node, depth) => {
     if (node.var !== undefined) {

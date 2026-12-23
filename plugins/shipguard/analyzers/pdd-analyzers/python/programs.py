@@ -9,14 +9,15 @@ ESCAPE = re.compile(r"\\(\n|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|N\{[
 FLAG = re.compile(r"-[A-Za-z]*[cepE].*|--(eval|print|command|execute)(=.*)?|-", re.DOTALL)
 SIGNS = re.compile(r"--|/\*|\*/|//|#|\n")
 WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
-PAGES = {"page", "frame", "tab", "browser", "locator", "driver", "element", "handle", "worker"}
-BASES = {"db", "database", "conn", "connection", "con", "cur", "cursor", "connect", "sql", "sqlite", "engine", "session", "transaction", "tx", "pool", "stmt"}
+PAGES = {"page", "frame", "tab", "browser", "locator", "driver"}
+BASES = {"db", "database", "conn", "connection", "con", "cur", "cursor", "connect", "sql", "sqlite", "engine", "transaction", "tx", "pool", "stmt"}
 DATABASE = {"execute", "executemany", "executescript"}
 PAGE = {"evaluate": 0, "evaluate_handle": 0, "evaluate_all": 0, "add_init_script": 0, "wait_for_function": 0,
         "execute_script": 0, "execute_async_script": 0, "eval_on_selector": 1, "eval_on_selector_all": 1}
 SHARED_PAGE = {"evaluate", "execute_script"}
 PASSING = {"cleandoc", "which", "str", "Path", "text"}
 SAME = {"format", "format_map", "encode", "expandtabs"}
+CHANGING = {"pop", "popitem", "remove", "insert", "clear", "update", "setdefault", "sort", "reverse"}
 LAUNCHERS = {"run", "Popen", "call", "check_call", "check_output"}
 REPLACING = {"execl": 1, "execlp": 1, "execv": 1, "execvp": 1, "spawnl": 2, "spawnlp": 2, "spawnv": 2, "spawnvp": 2}
 LOST = {"lost": True}
@@ -44,7 +45,7 @@ def stored(nodes):
             continue
         elif isinstance(node, ast.ExceptHandler) or type(node).__name__ in ("MatchAs", "MatchStar", "MatchMapping"):
             names.add(getattr(node, "name", None) or getattr(node, "rest", None))
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("append", "extend"):
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in CHANGING | {"append", "extend"}:
             names.add(getattr(node.func.value, "id", None))
         queue.extend(ast.iter_child_nodes(node))
     return names - outer - {None}
@@ -69,9 +70,19 @@ class Reader:
         self.starts = [0]
         for line in lines:
             self.starts.append(self.starts[-1] + len(line))
-        self.names = {node.name for node in ast.walk(tree) if isinstance(node, FUNCTIONS[:2])}
+        self.lambdas = {}
+        self.names, self.owners, self.imported = set(), {"subprocess"}, set()
+        for node in ast.walk(tree):
+            if isinstance(node, FUNCTIONS[:2]):
+                self.names.add(node.name)
+            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Lambda):
+                self.names.update(target.id for target in node.targets if isinstance(target, ast.Name))
+            elif isinstance(node, ast.Import):
+                self.owners.update(alias.asname for alias in node.names if alias.name == "subprocess" and alias.asname)
+            elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+                self.imported.update(alias.asname or alias.name for alias in node.names if alias.name in LAUNCHERS)
         self.scopes, self.vars, self.defs = [], [], []
-        self.classes, self.loose, self.returns, self.calls, self.sinks = [], set(), [], [], []
+        self.classes, self.bases, self.loose, self.returns, self.calls, self.sinks = [], [], set(), [], [], []
         self.scope, self.function, self.state, self.loops, self.blind = None, None, {}, [], 0
         self.enter(stored(tree.body), host=0)
         self.each(tree.body)
@@ -186,6 +197,8 @@ class Reader:
             return self.value(node.left)
         if isinstance(node, ast.Name):
             return self.reference(node.id)
+        if isinstance(node, ast.Lambda):
+            return {"function": self.lambdas[id(node)]} if id(node) in self.lambdas else None
         if isinstance(node, ast.IfExp):
             return {"any": [self.value(node.body), self.value(node.orelse)]}
         if isinstance(node, ast.BoolOp):
@@ -322,6 +335,7 @@ class Reader:
     def visit_ClassDef(self, node):
         self.each(node.decorator_list + node.bases)
         self.classes.append({})
+        self.bases.append([self.value(item) for item in node.bases])
         own = len(self.classes) - 1
         outer = self.enter(stored(node.body), host=self.scopes[self.scope]["host"], owner=own)
         self.each(node.body)
@@ -391,9 +405,13 @@ class Reader:
             ends.append(self.state)
         end = merged(*ends)
         self.state = merged(end, within)
-        if node.finalbody:
-            self.each(node.finalbody)
-        self.state = None if end is None else self.state if node.finalbody else end
+        self.each(node.finalbody)
+        after = self.state
+        self.state = end if after is not None else None
+        for name in stored(node.finalbody) if self.state is not None else ():
+            key, own = self.find(name)
+            if own and key in after:
+                self.state[key] = after[key]
 
     visit_Try = visit_TryStar = guard
 
@@ -421,11 +439,13 @@ class Reader:
         self.state = None
 
     def visit_Break(self, node):
-        self.loops[-1][0].append(self.state)
+        if self.loops:
+            self.loops[-1][0].append(self.state)
         self.state = None
 
     def visit_Continue(self, node):
-        self.loops[-1][1].append(self.state)
+        if self.loops:
+            self.loops[-1][1].append(self.state)
         self.state = None
 
     def visit_Assign(self, node):
@@ -497,6 +517,7 @@ class Reader:
         self.each(body)
         if isinstance(node, ast.Lambda):
             self.returns[key].append(self.value(node.body))
+            self.lambdas[id(node)] = key
         self.scope = outer
         self.function, self.state, self.loops = saved
 
@@ -507,7 +528,7 @@ class Reader:
             self.sinks.append(dict(entry, at=list(self.place(self.offset(node.lineno, node.col_offset)))))
 
     def sequence(self, node, items):
-        if any(isinstance(item, ast.Starred) or (isinstance(item, ast.Constant) and isinstance(item.value, str) and FLAG.fullmatch(item.value)) for item in items):
+        if any(isinstance(item, ast.Constant) and isinstance(item.value, str) and FLAG.fullmatch(item.value) for item in items):
             self.sink(node, argv=[self.value(item) for item in items], input=None, unproven=True)
 
     def visit_Call(self, node):
@@ -522,6 +543,10 @@ class Reader:
         if method and isinstance(node.func.value, ast.Name) and first is not None and name in ("append", "extend"):
             item = self.value(first)
             self.bind(node.func.value, {"list": [{"spread": self.value(node.func.value)}, {"spread": item} if name == "extend" else item]})
+        if method and isinstance(node.func.value, ast.Name) and name in CHANGING:
+            self.bind(node.func.value, {"maybe": self.value(node.func.value)})
+        if name in ("exit", "_exit", "quit") and (not method or getattr(node.func.value, "id", None) in ("sys", "os")) and name not in self.names:
+            self.state = None
         if first is None:
             first = next((named[key] for key in ("sql", "statement", "expression", "script", "args", "source") if key in named), None)
         if first is None:
@@ -531,7 +556,7 @@ class Reader:
         held = held.func if isinstance(held, ast.Call) else held
         owner = getattr(held, "attr", None) or getattr(held, "id", None) or ""
         words = {word.lower() for word in WORDS.findall(owner)}
-        launched = (name in LAUNCHERS and owner in ("subprocess", "sp")) if method else (name in LAUNCHERS and name not in self.names)
+        launched = (name in LAUNCHERS and owner in self.owners) if method else name in self.imported
         if method and name in DATABASE:
             self.sink(node, language="sql", of=self.value(first), strict=name == "execute" and not words & BASES)
         elif method and name in PAGE and (PAGE[name] < len(node.args) or not node.args):
@@ -539,7 +564,7 @@ class Reader:
         elif not method and name in ("exec", "eval") and name not in self.names:
             self.sink(node, language="python", of=self.value(first), value=name == "eval")
         elif (method and name in ("system", "popen") and owner == "os") or name in ("getoutput", "create_subprocess_shell") or (isinstance(shell, ast.Constant) and shell.value is True):
-            self.sink(node, language="shell", of=self.value(first))
+            self.sink(node, language="shell", of=self.value(first), unproven=shell is not None and not launched)
         elif launched and not isinstance(first, ast.Starred):
             given = named.get("input")
             self.sink(node, argv=[{"spread": self.value(first)}], input=self.value(given) if given is not None else None)
@@ -556,8 +581,8 @@ def read(tree, text):
     lines = io.StringIO(text, newline=None).readlines() or [""]
     try:
         reader = Reader(tree, lines)
-    except RecursionError:
+    except Exception:
         return LOST
     if not reader.sinks:
         return None
-    return {"vars": reader.vars, "defs": reader.defs, "classes": reader.classes, "loose": sorted(reader.loose), "returns": reader.returns, "calls": reader.calls, "sinks": reader.sinks}
+    return {"vars": reader.vars, "defs": reader.defs, "classes": reader.classes, "bases": reader.bases, "loose": sorted(reader.loose), "returns": reader.returns, "calls": reader.calls, "sinks": reader.sinks}

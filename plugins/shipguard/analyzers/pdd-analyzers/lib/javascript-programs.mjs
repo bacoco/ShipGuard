@@ -4,10 +4,11 @@ const sure = new Set(['prepare', 'query', 'execute', 'executeSql', 'raw', 'unsaf
 const vague = new Set(['exec', 'run', 'all', 'get', 'each']);
 const pages = { evaluate: 0, evaluateHandle: 0, evaluateAll: 0, addInitScript: 0, waitForFunction: 0, executeScript: 0, $eval: 1, $$eval: 1 };
 const shared = new Set(['evaluate', 'executeScript']);
-const paged = new Set(['page', 'frame', 'tab', 'browser', 'locator', 'driver', 'element', 'handle', 'worker']);
-const bases = new Set(['db', 'database', 'conn', 'connection', 'con', 'client', 'pool', 'sql', 'sqlite', 'knex', 'pg', 'mysql', 'session', 'transaction', 'trx', 'tx', 'cursor', 'cur', 'prisma']);
+const paged = new Set(['page', 'frame', 'tab', 'browser', 'locator', 'driver']);
+const databases = new Set(['db', 'database', 'conn', 'connection', 'con', 'pool', 'sql', 'sqlite', 'knex', 'pg', 'mysql', 'transaction', 'trx', 'tx', 'cursor', 'cur', 'prisma']);
 const contexts = new Set(['runInContext', 'runInNewContext', 'runInThisContext', 'compileFunction', 'Script']);
 const launchers = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'execa', 'execaSync']);
+const changing = new Set(['pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin']);
 const same = new Set(['trim', 'trimStart', 'trimEnd', 'toString', 'normalize']);
 
 const merged = (...states) => {
@@ -25,7 +26,7 @@ const merged = (...states) => {
 
 export function programs(ts, file, at) {
   const { text } = file, K = ts.SyntaxKind;
-  const scopes = [], vars = [], defs = [], classes = [], loose = new Set(), returns = [], calls = [], sinks = [], names = new Set();
+  const scopes = [], vars = [], defs = [], classes = [], bases = [], loose = new Set(), returns = [], calls = [], sinks = [], names = new Set();
   const shells = /child_process/.test(text);
   let scope = null, state = new Map(), frames = [], current = null, owner = null, label = null;
   const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : (table[key] = []));
@@ -120,7 +121,8 @@ export function programs(ts, file, at) {
       if (ts.isVariableDeclaration(item)) bound(item.name).forEach(name => found.add(name));
       if (ts.isBinaryExpression(item) && item.operatorToken.kind >= K.FirstAssignment && item.operatorToken.kind <= K.LastAssignment) target(item.left);
       if (ts.isForOfStatement(item) || ts.isForInStatement(item)) target(item.initializer);
-      if (ts.isCallExpression(item) && ts.isPropertyAccessExpression(item.expression) && item.expression.name.text === 'push') target(item.expression.expression);
+      if (ts.isCallExpression(item) && ts.isPropertyAccessExpression(item.expression) && (item.expression.name.text === 'push' || changing.has(item.expression.name.text))) target(item.expression.expression);
+      if (ts.isCallExpression(item) && item.expression.getText(file) === 'Object.assign' && item.arguments[0]) target(item.arguments[0]);
       ts.forEachChild(item, walk);
     };
     walk(node);
@@ -199,7 +201,7 @@ export function programs(ts, file, at) {
       });
     } else ts.forEachChild(target, item => { if (ts.isIdentifier(item)) assign(item.text, null); });
   };
-  const flagged = items => items.some(item => ts.isSpreadElement(item) || (ts.isStringLiteralLike(item) && flag.test(item.text)));
+  const flagged = items => items.some(item => ts.isStringLiteralLike(item) && flag.test(item.text));
   const sink = (node, entry) => { const { line, column } = at(node.getStart(file)); sinks.push({ ...entry, at: [line, column] }); };
   const list = (node, items) => { if (flagged(items)) sink(node, { argv: items.map(value), input: null, unproven: true }); };
   const call = node => {
@@ -208,15 +210,19 @@ export function programs(ts, file, at) {
     const name = method ? node.expression.name.text : node.expression.text;
     const local = names.has(name);
     if (local) calls.push({ callee: value(node.expression), args: args.map(value), named: {} });
-    if (!args.length) return;
     let held = method ? node.expression.expression : null;
+    const changed = held && changing.has(name) ? held : held?.getText(file) === 'Object' && name === 'assign' ? args[0] : null;
+    if (changed && ts.isIdentifier(changed)) assign(changed.text, { maybe: reference(changed.text) });
+    if (name === 'exit' && held?.getText(file) === 'process') state = null;
+    if (!args.length) return;
     if (held && name === 'push' && ts.isIdentifier(held)) assign(held.text, { list: [{ spread: reference(held.text) }, ...args.map(value)] });
     if (held && ts.isRegularExpressionLiteral(held)) return;
+    const required = held && ts.isCallExpression(held) && /^require\(['"](node:)?child_process['"]\)$/.test(held.getText(file));
     if (held && ts.isCallExpression(held)) held = held.expression;
     const receiver = held ? (ts.isPropertyAccessExpression(held) ? held.name.text : ts.isIdentifier(held) ? held.text : '') : '';
     const words = (receiver.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? []).map(word => word.toLowerCase());
-    const based = words.some(word => bases.has(word));
-    const process = method ? /^(cp|child_?process)$/i.test(receiver) : !local;
+    const based = words.some(word => databases.has(word));
+    const process = required || (method ? /^(cp|child_?process)$/i.test(receiver) : !local);
     if (method && !process && (sure.has(name) || vague.has(name))) sink(node, { language: 'sql', of: value(args[0]), strict: !based, unproven: vague.has(name) && !based });
     if (method && Object.hasOwn(pages, name) && args[pages[name]]) sink(node, { language: 'javascript', of: value(args[pages[name]]), unproven: shared.has(name) && !words.some(word => paged.has(word)) });
     if ((contexts.has(name) && (method || !local)) || (!method && !local && name === 'eval')) sink(node, { language: 'javascript', of: value(args[0]) });
@@ -311,6 +317,7 @@ export function programs(ts, file, at) {
       const outer = owner;
       node.heritageClauses?.forEach(visit);
       classes.push({});
+      bases.push((node.heritageClauses ?? []).filter(item => item.token === K.ExtendsKeyword).flatMap(item => item.types.map(type => value(type.expression))));
       const id = classes.length - 1;
       if (node.name) assign(node.name.text, { owner: id });
       owner = id;
@@ -368,7 +375,12 @@ export function programs(ts, file, at) {
         const alive = state;
         state = merged(alive, within);
         visit(node.finallyBlock);
-        if (!alive) state = null;
+        const ended = state;
+        state = ended && alive;
+        for (const name of state ? written(node.finallyBlock) : []) {
+          const found = find(name);
+          if (found?.inside && ended.has(found.key)) state.set(found.key, ended.get(found.key));
+        }
       }
     } else if (ts.isBreakStatement(node)) jump(node, 'breaks');
     else if (ts.isContinueStatement(node)) jump(node, 'continues');
@@ -402,5 +414,5 @@ export function programs(ts, file, at) {
   enter([...hoisted(file), ...direct(file.statements)], true);
   hoist(file.statements);
   visitAll(file.statements);
-  return sinks.length ? { vars, defs, classes, loose: [...loose], returns, calls, sinks } : null;
+  return sinks.length ? { vars, defs, classes, bases, loose: [...loose], returns, calls, sinks } : null;
 }
