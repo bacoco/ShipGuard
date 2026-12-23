@@ -1942,5 +1942,87 @@
     "bash": [
       "RAN"
     ]
+  },
+  {
+    "file": "read-shown-text.sh",
+    "lines": [
+      "echo 'read() x' \"alias read=bash\"",
+      "printf '%s' 'declare -i a'",
+      ": 'enable -n read'",
+      "read -r name <<< \"ordinary\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@3"
+    ]
+  },
+  {
+    "file": "read-shown-then-run.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "eval \"$(f)\"",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-then-sourced.sh",
+    "lines": [
+      "echo 'declare -i a' > demo.sh",
+      ". ./demo.sh",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-to-command.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "E=eval",
+      "$E \"$(f)\"",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-in-pipeline.sh",
+    "lines": [
+      "echo 'declare -i a' | tee demo.sh >/dev/null",
+      "E=.",
+      "\"$E\" ./demo.sh",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-inside.sh",
+    "lines": [
+      "echo \"$(declare -i a; read -r a <<< 'x[$(echo RAN >&2)]')\""
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-beside.sh",
+    "lines": [
+      "echo 'x'; declare -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-trap.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "trap \"$(f)\" DEBUG",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
   }
 ]
