@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.16.1 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.16.2 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -263,7 +263,7 @@ What the gate cannot decide is either refused or listed here.
 - Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
 - Code passed as an argument (`python3 -c`, `node -e`, `bash -c`), stored in a variable then run by `eval`, or written to a file executed later is a literal: it goes to `inventory`, it is not analyzed.
 - A here-document read by a command outside the lists above is `indeterminate`, whatever its body holds, including plain data such as a mail body.
-- A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
+- A `:` text stays in `inventory` when `$_` may still hold it where the file reads `$_`. A command that surely runs in between replaces `$_`, and the `:` text is reported; a command that may not run (after `||`, in a condition or a loop), a subshell, a pipeline or a background command does not replace it. A `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
 - A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`. A string statement inside a group nested in a macro invocation (`say! { { "…"; } }`, `wrap! { fn main() { "…"; } }`) makes the file `indeterminate`: the macro may consume the group or emit it as code.
 - A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the workflow blocks and the Compose commands described above.

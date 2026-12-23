@@ -3,10 +3,12 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..7e21b45db29818c53cdd0d8059abab4e5a2c3d5b`.
+covering `v2.19.0..66f4ce0df9235b7cde6469e7f19a34546a47910c`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.16.2 (`66f4ce0`)
+- Extend the 2.19.1 entries through 7e21b45 (`78ce8ce`)
 - Pin release inputs to pdd-analyzers 0.16.1 (`7e21b45`)
 - Extend the 2.19.1 entries through 727ba37 (`4e632a3`)
 - Pin release inputs to pdd-analyzers 0.16.0 (`727ba37`)
@@ -15,6 +17,8 @@ covering `v2.19.0..7e21b45db29818c53cdd0d8059abab4e5a2c3d5b`.
 - Extend the 2.19.1 entries through 766468d (`7510c96`)
 - Pin release inputs to pdd-analyzers 0.14.0 (`766468d`)
 - Read programs after a brace expansion and stop Node options at the separator (D24, review) (`e65ed44`)
+- Extend the 2.19.1 entries through b5a9b04 (`a7d9119`)
+- Pin release inputs to pdd-analyzers 0.16.2 (`b5a9b04`)
 - Extend the 2.19.1 entries through 2e67248 (`38a4cdc`)
 - Pin release inputs to pdd-analyzers 0.16.1 (`2e67248`)
 - Extend the 2.19.1 entries through bc00204 (`407b2d9`)
@@ -25,10 +29,14 @@ covering `v2.19.0..7e21b45db29818c53cdd0d8059abab4e5a2c3d5b`.
 - Pin release inputs to pdd-analyzers 0.14.0 (`7d3881a`)
 - Extend the 2.19.1 entries through 7c63dc8 (`4671e2f`)
 - Pin release inputs to pdd-analyzers 0.13.3 (`7c63dc8`)
+- Follow the last argument through the control flow of the shell (`02a40e4`)
 - Record the third review of D25 (`efce2cf`)
 - Ignore texts that a file only prints when it looks for declarations (`018e0a6`)
 - Restore a case overwritten by a new one of the same name (`820abc9`)
 - Read redirections of declarations with the words of the command (`cd92beb`)
+- Extend the 2.19.1 entries through 912897e (`7d68d0f`)
+- Pin release inputs to pdd-analyzers 0.16.2 (`912897e`)
+- Record the second review of this decision (`8bbc6d1`)
 - Extend the 2.19.1 entries through 815b039 (`808b12f`)
 - Pin release inputs to pdd-analyzers 0.16.1 (`815b039`)
 - Extend the 2.19.1 entries through fe4cb6d (`57d089a`)
@@ -42,14 +50,20 @@ covering `v2.19.0..7e21b45db29818c53cdd0d8059abab4e5a2c3d5b`.
 - Extend the 2.19.1 entries through dd9729b (`89ab2a3`)
 - Pin release inputs to pdd-analyzers 0.13.3 (`dd9729b`)
 - Record the second review of this decision (`a389b21`)
+- Keep a text that a skipped command leaves as last argument (`7db7a59`)
 - Read a doubled quote in a text of a workflow expression (`292aa82`)
 - Accept an empty Compose command written as a block (`9719a1a`)
 - Refuse options placed after a redirection of declare (`fc26846`)
+- Follow split values, program variables and the last argument exactly (`e601cf5`)
 - State when the private input file can remain (`86d5959`)
 - Read numbers with a point and leave ordinary lists alone (`f86092b`)
 - Show why an equivalence case failed (`183c242`)
+- Refuse a split or program-naming value before a command (`8e0b7d4`)
 - Remove the private input file before Python starts (`5819315`)
 - Read long YAML texts in linear time and refuse more hidden notes (`a6f013e`)
+- Extend the 2.19.1 entries through d0d875b (`38067fd`)
+- Pin release inputs to pdd-analyzers 0.16.2 (`d0d875b`)
+- Accept a computed value in an assignment before a command (D29) (`e43f1fa`)
 - Extend the 2.19.1 entries through 1f94207 (`ada33a2`)
 - Pin release inputs to pdd-analyzers 0.16.1 (`1f94207`)
 - Give the Python analyzer its input as a file (D28) (`5c0dc48`)
