@@ -1146,6 +1146,78 @@
       ],
       "unread": 0,
       "unproven": 0
+    },
+    {
+      "name": "SVG with a closing tag inside CDATA",
+      "file": "a.svg",
+      "lines": [
+        "<svg><script><![CDATA[const tag=\"</script>\"; const data=\"<!-- kept -->\"; // one",
+        "]]></script><!-- two -->",
+        "<script>f(1); <!-- a </script> three --> // four",
+        "</script>",
+        "<style><![CDATA[a::after { content: \"</style>\" } /* five */]]></style>",
+        "<style>a { } <![CDATA[ b { } </style> /* six */</svg>",
+        ""
+      ],
+      "status": "uncovered",
+      "findings": [
+        [
+          "comment",
+          1,
+          74
+        ],
+        [
+          "comment",
+          2,
+          13
+        ],
+        [
+          "comment",
+          3,
+          15
+        ],
+        [
+          "comment",
+          3,
+          42
+        ],
+        [
+          "comment",
+          5,
+          50
+        ],
+        [
+          "comment",
+          6,
+          39
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SVG with two sections in one script",
+      "file": "a.svg",
+      "lines": [
+        "<svg><script>f(1);<![CDATA[a(\"</script>\");]]> <![CDATA[b(\"</script>\"); // one",
+        "]]></script><!-- two --></svg>",
+        ""
+      ],
+      "status": "uncovered",
+      "findings": [
+        [
+          "comment",
+          1,
+          72
+        ],
+        [
+          "comment",
+          2,
+          13
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
     }
   ]
 }

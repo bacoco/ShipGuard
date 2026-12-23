@@ -201,20 +201,20 @@ function markup(source, add, run, xml) {
       else if (handlers.test(key) && !name.includes('-')) run('javascript', [{ start, end }], text);
     }
     if (!raw.has(name) || (xml && (closed || !['script', 'style'].includes(name)))) continue;
-    const closing = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
+    const closing = new RegExp(`</${name}(?=[\\s/>])`, xml ? 'iy' : 'gi');
     closing.lastIndex = i;
-    const end = closing.exec(text)?.index ?? text.length;
-    if (xml) {
-      for (let at = text.indexOf('<!', i); at >= 0 && at < end; at = text.indexOf('<!', at + 2)) {
-        if (text.startsWith('<!--', at)) hide(at, comment(at, end));
-        else if (text.startsWith('<![CDATA[', at)) {
-          const last = text.indexOf(']]>', at);
-          hide(at, at + 9);
-          if (last < 0 || last >= end) break;
-          hide(last, last + 3);
-          at = last;
-        }
-      }
+    let end = xml ? text.length : closing.exec(text)?.index ?? text.length;
+    for (let at = xml ? text.indexOf('<', i) : -1; at >= 0; at = text.indexOf('<', at)) {
+      closing.lastIndex = at;
+      if (closing.test(text)) { end = at; break; }
+      const start = at;
+      at = text.length;
+      if (text.startsWith('<!--', start)) hide(start, at = comment(start, text.length));
+      else if (text.startsWith('<![CDATA[', start)) {
+        const last = text.indexOf(']]>', start);
+        hide(start, start + 9);
+        if (last >= 0) hide(last, at = last + 3);
+      } else at = start + 1;
     }
     const type = attributes.type ? text.slice(attributes.type.start, attributes.type.end).trim().toLowerCase() : '';
     if (name === 'style') css(text, i, end, add);
