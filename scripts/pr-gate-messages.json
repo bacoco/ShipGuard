@@ -9,6 +9,7 @@
   "empty": "No remaining changed files.",
   "skipped": "partial (link, submodule, unsupported name or size limit)",
   "partial": "Partial coverage. Some files or embedded programs could not be fully examined.",
+  "common": "Partial coverage. No unique merge base. PR head comparison unavailable.",
   "missing": "Partial coverage. No matching two-parent merge was available for this event.",
   "failed": "Check unavailable. No completed run. No verdict.",
   "truncated": "Report truncated. Additional results are not displayed.",

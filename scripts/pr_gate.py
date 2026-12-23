@@ -91,6 +91,7 @@ def inspect(repo, start, end, label, work, pins, emit):
         emit(TEXT["empty"])
     details = []
     budget = 256 * 1024 * 1024
+    unavailable = False
     partial = findings = inventory = 0
     with tempfile.TemporaryDirectory(dir=work) as folder:
         paths = {}
@@ -115,6 +116,7 @@ def inspect(repo, start, end, label, work, pins, emit):
                 state = file["status"]
                 unknown = sum(item["kind"] in ("unread-program", "unproven-program") for item in file["inventory"])
                 partial += state not in ("clean", "violations") or unknown > 0
+                unavailable |= state == "unavailable"
                 findings += len(file["findings"])
                 inventory += len(file["inventory"])
                 details.append(f"    {name}  {state}  inventory={len(file['inventory'])}  uncertain={unknown}")
@@ -127,7 +129,9 @@ def inspect(repo, start, end, label, work, pins, emit):
     emit(body[:350000].decode("utf-8", "ignore"))
     if len(body) > 350000:
         emit(TEXT["truncated"])
-    return bool(partial) or len(body) > 350000
+    if unavailable:
+        return "unavailable"
+    return "incomplete" if partial or len(body) > 350000 else "complete"
 
 
 def review(repo, event, work, pins, emit):
@@ -144,27 +148,40 @@ def review(repo, event, work, pins, emit):
     require(check(work, pins, [sample])[0]["status"] == "clean", TEXT["analyzer"])
     fetch = ["fetch", "-q", "--no-tags", "--no-recurse-submodules", REMOTE]
     merged = pr.get("merged") is True
-    incomplete = False
+    results = []
     if not merged:
         git(repo, *fetch, base, head)
-        common = commit(git(repo, "merge-base", "--all", base, head).decode().strip())
-        incomplete = inspect(repo, common, head, "head", work, pins, emit)
-    target = commit(pr["merge_commit_sha"]) if merged else f"refs/pull/{number}/merge"
+        common = subprocess.run(["git", "-C", repo, "merge-base", "--all", base, head], stdout=subprocess.PIPE)
+        bases = common.stdout.decode().split()
+        if common.returncode == 0 and len(bases) == 1:
+            results.append(inspect(repo, commit(bases[0]), head, "head", work, pins, emit))
+        else:
+            emit(TEXT["common"])
+            results.append("incomplete")
     try:
-        git(repo, *fetch, target)
-        merge = commit(git(repo, "rev-parse", "FETCH_HEAD").decode().strip())
+        if merged:
+            merge = commit(pr["merge_commit_sha"])
+            git(repo, *fetch, merge)
+        else:
+            branch = "refs/heads/" + pr["base"]["ref"]
+            git(repo, "check-ref-format", branch)
+            git(repo, *fetch, f"refs/pull/{number}/merge:refs/check/merge", f"{branch}:refs/check/base")
+            merge = commit(git(repo, "rev-parse", "refs/check/merge").decode().strip())
+            current = commit(git(repo, "rev-parse", "refs/check/base").decode().strip())
         parents = git(repo, "rev-list", "--parents", "-1", merge).decode().split()[1:]
     except subprocess.CalledProcessError:
         if merged:
             raise
         parents = []
     if (len(parents) == 2 and parents[1] == head
-            and (merged or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", base, parents[0]]).returncode == 0)):
-        incomplete |= inspect(repo, parents[0], merge, "actual" if merged else "merge", work, pins, emit)
+            and (merged or (parents[0] == current and subprocess.run(
+                ["git", "-C", repo, "merge-base", "--is-ancestor", base, current]).returncode == 0))):
+        results.append(inspect(repo, parents[0], merge, "actual" if merged else "merge", work, pins, emit))
     else:
         emit(TEXT["missing"])
-        incomplete = True
-    emit(TEXT["incomplete" if incomplete else "complete"])
+        results.append("incomplete")
+    require("unavailable" not in results, TEXT["analyzer"])
+    emit(TEXT["incomplete" if "incomplete" in results else "complete"])
 
 
 def report(message):
