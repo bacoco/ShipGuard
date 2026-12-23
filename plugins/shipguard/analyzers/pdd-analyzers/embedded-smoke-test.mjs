@@ -41,16 +41,22 @@ try {
     'keys.js': [`const a = { ${repeat(20000, index => `k${index}: "v ${index}", `)} };\n`, 0, 0],
     'crossed.py': [`${repeat(300, index => `a${index} = "x" if c else "y"\n`)}${repeat(100, index => `db.execute(${Array.from({ length: 200 }, (_, k) => `a${(index * 7 + k) % 300}`).join(' + ')})\n`)}db.execute("SELECT 1 -- why")\n`, 0, 101],
     'heavy.py': [`${repeat(400, index => `a${index} = "x" if c else "y"\n`)}db.execute(${Array.from({ length: 400 }, (_, index) => `a${index}`).join(' + ')})\ndb.execute("SELECT 1 -- why")\n`, 1, 1],
+    'terms.mjs': [`const x = ${Array(2000).fill('"a"').join(' + ')};\ndb.query("SELECT 1 -- why");\n`, 1, 0],
+    'calls.mjs': [`a${'.b()'.repeat(1000)};\n`, 0, 1],
+    'nested.mjs': [`${'if (a) {\n'.repeat(700)}f();\n${'}\n'.repeat(700)}`, 0, null],
+    'guessed.py': [`subprocess.run([X, "-c", """${repeat(60000, () => 'word # x\n')}"""])\n`, 0, 0],
     'dots.py': [`x = a${'.b()'.repeat(900)}\nos.system('ls')\n`, 0, 1],
     'choices.py': [`db.execute(${repeat(700, index => `"SELECT ${index} -- why" if a == ${index} else `)}"SELECT 1")\n`, 0, 1],
     'choices.mjs': [`db.query(${repeat(700, index => `a === ${index} ? 'SELECT ${index} -- why' : `)}'SELECT 1');\n`, 700, 1],
   };
+  const nested = 'db.execute(f"""SELECT 1,\n{\'2 -- why\'}""")\n';
+  for (const { line, column } of analyze([write('nested', 'a.py', nested)])[0].findings) assert.ok(nested.split('\n')[line - 1].slice(column - 1).startsWith('--'), 'a place inside a multi-line f-string is exact or absent');
   const start = Date.now();
   const measured = analyze(Object.entries(long).map(([name, [text]], index) => write(`long${index}`, name, text)));
   Object.entries(long).forEach(([name, [, findings, unread]], index) => {
     const file = measured[index];
     assert.equal(file.status, file.findings.length ? 'violations' : 'clean', `${name}: ${file.reason}`);
-    assert.deepEqual([file.findings.length, count(file, 'unread-program')], [findings, unread], name);
+    assert.deepEqual([file.findings.length, count(file, 'unread-program')], [findings, unread ?? count(file, 'unread-program')], name);
   });
   assert.ok(Date.now() - start < 60000, 'following the strings must stay bounded');
   console.log(`pdd-analyzers embedded smoke: passed (${cases.length} cases, ${Object.keys(long).length} long files)`);

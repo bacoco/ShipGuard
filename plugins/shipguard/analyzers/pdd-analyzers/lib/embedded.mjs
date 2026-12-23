@@ -3,10 +3,11 @@ import { base, extensionOf, language, locateProgram } from './shell.mjs';
 
 const extensions = { ...extensionOf, sql: '.sql' };
 export const clients = new Set(['psql', 'sqlite3', 'mysql', 'mariadb', 'duckdb']);
-const launchers = new Set(['env', 'exec', 'command', 'nohup', 'sudo', 'doas', 'nice', 'ionice', 'time', 'timeout', 'stdbuf', 'setsid', 'xargs']);
+const launchers = new Set(['env', 'exec', 'command', 'nohup', 'sudo', 'doas', 'nice', 'ionice', 'time', 'timeout', 'stdbuf', 'setsid']);
 export const signs = { sql: /--|\/\*/, javascript: /\/\/|\/\*|^#!/, python: /#|["']/, shell: /#|<<|\/\/|\/\*|--/ };
 const fillers = { sql: ['$x'], shell: ['$x'], python: ['x', '', ';'], javascript: [' $x ', '', ';'] };
-const guessable = /\n[\s\S]*[=(]|[=(][\s\S]*\n/;
+const guessable = { test: text => text.includes('\n') && /[=(]/.test(text) };
+const typed = /^(\s|\(|--[^\n]*\n|\/\*[\s\S]*?\*\/)*[A-Z]{3,}\b/;
 const words = /[A-Za-z_][\w$]*|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\s+|[\s\S]/g;
 const reserved = new Set(`ABORT ACTION ADD AFTER ALL ALTER ALWAYS ANALYZE AND ANY ARRAY AS ASC AUTOINCREMENT BEFORE BEGIN BETWEEN BY CASCADE CASE CAST CHECK COLLATE COLUMN COMMIT CONCURRENTLY CONFLICT CONSTRAINT CREATE CROSS CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER
 CURSOR DATABASE DEFAULT DEFERRABLE DEFERRED DELETE DESC DISTINCT DO DROP EACH ELSE END ESCAPE EXCEPT EXCLUDE EXCLUSIVE EXISTS EXPLAIN FETCH FILTER FIRST FOLLOWING FOR FOREIGN FROM FULL FUNCTION GENERATED GROUP HAVING IF IGNORE IMMEDIATE IMMUTABLE IN INDEX
@@ -71,22 +72,32 @@ function region(kind, chunks, from, filler) {
   return { language: kind, extension: extensions[kind], text: text.slice(from), line: own[0].chunk.runs[0][1], at };
 }
 
+export function commandAt(names, literals) {
+  let start = 0;
+  while (names[start]?.some(word => launchers.has(word))) {
+    for (start++; /^(-|\w+=|[\d.]+[smhd]?$)/.test(literals[start] ?? ''); start++) {
+      if (/^-(u|g|n|s|k|C|U)$/.test(literals[start]) && !/^-/.test(literals[start + 1] ?? '-') && !language(base(literals[start + 1]))) start++;
+    }
+  }
+  return start;
+}
+
 const plain = ({ chunks }) => (chunks.every(Boolean) ? chunks.map(chunk => chunk.text).join('') : null);
 
-const unread = (line, column) => [{ language: 'none', text: '', line, at: () => ({ line, column }) }];
+export const unread = (line, column) => [{ language: 'none', text: '', line, at: () => ({ line, column }) }];
 
 export function read(tables) {
   if (tables.lost) return [unread(1, 1)];
   const { texts, lists, restart, isCut } = follow(tables);
-  const programs = [], known = new Set();
+  const programs = [], known = new Map();
   const add = (kind, { chunks, doubt }, from = 0, mark = {}) => {
     const text = chunks.map(chunk => chunk?.text ?? 'x').join('');
     if (!signs[kind].test(text) || (kind === 'sql' && !isSql(text)) || (mark.guessed && !guessable.test(text))) return;
     if (kind === 'javascript' && !/\S/.test(text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''))) return;
     const marks = { ...mark, ...(doubt && { unproven: true }) };
-    const key = JSON.stringify([kind, from, marks, chunks.map(chunk => chunk && [chunk.runs[0], chunk.text.length])]);
-    if (known.has(key)) return;
-    known.add(key);
+    const key = JSON.stringify([kind, from, mark, chunks.map(chunk => chunk && [chunk.runs[0], chunk.text.length])]);
+    if (known.has(key) && (doubt || !known.get(key))) return;
+    known.set(key, Boolean(doubt));
     const whole = chunks.every(Boolean);
     const pieces = kind === 'javascript' && !whole ? chunks.filter(chunk => chunk && signs[kind].test(chunk.text) && guessable.test(chunk.text)) : [];
     programs.push([
@@ -95,9 +106,12 @@ export function read(tables) {
     ]);
   };
   const each = (kind, node, mark, doubt = false) => { for (const item of texts(node)) add(kind, doubt ? { ...item, doubt } : item, 0, mark); };
-  const examine = ({ language: kind, of: node, argv, input, unproven, value }) => {
-    if (kind) { each(kind, node, { ...(unproven && { unproven }), ...(value && { value }) }); return; }
-    let unsure = false;
+  const examine = ({ language: kind, of: node, argv, input, unproven, value, strict }) => {
+    if (kind) {
+      for (const item of texts(node)) add(kind, { ...item, doubt: item.doubt || unproven || (strict && !typed.test(item.chunks.map(chunk => chunk?.text ?? 'x').join(''))) }, 0, value ? { value } : {});
+      return;
+    }
+    let unsure = Boolean(unproven);
     const parts = argv.flatMap(item => {
       if (item?.spread === undefined) return [item];
       const [list] = lists(item.spread, 0);
@@ -106,15 +120,20 @@ export function read(tables) {
     });
     const values = parts.map(item => texts(item));
     const names = values.map(list => [...new Set(list.map(plain).filter(word => word !== null && !/\s/.test(word)).map(base))]);
+    parts.forEach((item, index) => {
+      const [, hint] = /^(node|python|bash|sh)3?(?:js)?(?:_?(?:bin|path|exe|executable))?$/i.exec(item?.name ?? item?.attr ?? '') ?? [];
+      if (hint && !names[index].length && !unproven) names[index].push(hint.toLowerCase());
+    });
     const literals = values.map(list => (list.length === 1 ? plain(list[0]) : null));
     const k = names.findIndex(list => list.some(word => language(word) || clients.has(word)));
     if (k < 0) {
       const flag = literals.findIndex(word => /^(-[ce]|--eval)$/.test(word));
-      if (flag > 0 && names[flag - 1].length === 0) for (const item of values[flag + 1] ?? []) add(literals[flag] === '-c' ? 'python' : 'javascript', item, 0, { guessed: true });
+      if (flag > 0 && names[flag - 1].length === 0) for (const item of values[flag + 1] ?? []) add(literals[flag] === '-c' ? 'python' : 'javascript', { ...item, doubt: true }, 0, { guessed: true });
       return;
     }
-    const before = names.slice(0, k);
-    unsure ||= !(before.every(list => list.length === 0) || literals[k - 1] === '--' || before[0].some(word => launchers.has(word)));
+    const start = commandAt(names, literals);
+    const relayed = literals[k - 1] === '--' && literals.slice(0, k).some(word => word === 'exec' || word === 'run');
+    unsure ||= start !== k && !relayed;
     for (const word of names[k].filter(item => language(item) || clients.has(item))) {
       if (clients.has(word)) {
         for (const item of [...parts.slice(k + 1), input]) if (item) each('sql', item, {}, unsure);
@@ -126,7 +145,7 @@ export function read(tables) {
       if (role === 'code' && input) each(language(word), input, {}, unsure);
     }
   };
-  for (const sink of tables.sinks) {
+  for (const sink of [...tables.sinks].sort((a, b) => Boolean(a.unproven) - Boolean(b.unproven))) {
     restart();
     let lost = false;
     try { examine(sink); } catch (error) {
