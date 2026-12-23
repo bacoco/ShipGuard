@@ -291,12 +291,15 @@ const text = item => item.marked && (noted.test(item.own) || item.cells.some(cel
 const inline = words => words.some((item, index) => (inlineText.test(item.value) && text(item)) || (inlineOption.test(item.value) && words[index + 1] && text(words[index + 1])));
 
 function hides(words, k, found) {
-  const item = words[k], name = base(item.value), rest = words.slice(k + 1);
+  const item = words[k], name = base(item.value), kind = language(name);
+  const parts = item.value.startsWith('{') ? item.value.split(/[,{}]/) : [];
+  const expanded = parts.some(part => interprets(part) || inlineOption.test(part));
+  if (item.literal && !expanded && !others.has(name) && !switching.has(name) && !kind) return false;
+  const rest = words.slice(k + 1);
   if (!item.literal) return k && !((launching.has(base(words[0].value)) || /^-(exec|ok)(dir)?$/.test(words[k - 1].value)) && rest[0]?.value.startsWith('-')) ? /^-[A-Za-z0-9]*[ce]$/.test(rest[0]?.value) && Boolean(rest[1]) && text(rest[1]) : inline(rest);
-  if (item.value.startsWith('{') && item.value.slice(1).split(',').some(part => interprets(part) || inlineOption.test(part))) return text(item);
+  if (expanded) return text(item) || (parts.some(part => others.has(base(part)) || inlineOption.test(part)) ? rest.some(text) : inline(rest));
   if (others.has(name)) return rest.some(text);
   if (switching.has(name)) return inline(rest);
-  const kind = language(name);
   if (!kind) return false;
   const { role, index } = locateProgram(kind, name, rest.map(part => ({ value: part.value, literal: part.operand })));
   if (role === 'program') return Boolean(rest[index]) && rest[index] !== found?.item && text(rest[index]);

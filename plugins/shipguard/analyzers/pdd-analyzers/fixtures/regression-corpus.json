@@ -2024,5 +2024,45 @@
     ],
     "status": "indeterminate",
     "findings": []
+  },
+  {
+    "file": "node-arguments.sh",
+    "lines": [
+      "node -e 'process.stdin.pipe(process.stdout)' -- --eval <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "node-arguments-print.sh",
+    "lines": [
+      "node --eval 'process.stdin.pipe(process.stdout)' -- -p name <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "node-repeated.sh",
+    "lines": [
+      "node -e 'process.stdin.pipe(process.stdout)' --eval 'eval(name)' <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "node-repeated-arguments.sh",
+    "lines": [
+      "node -e 'process.stdin.pipe(process.stdout)' -e 'eval(name)' -- --eval <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": []
   }
 ]
