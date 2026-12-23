@@ -1,13 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard scout offline/dry-run smoke test.
- *
- * Validates the offline repo fixture against the documented shape
- * (repos[].{full_name,url,readme,files[].{path,content}}) and verifies it
- * produces a local scout report reflecting the fixture inputs — without
- * GitHub, network, issues, or techniques-library writes.
- */
-
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';

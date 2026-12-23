@@ -1,11 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard monitor endpoint smoke test.
- *
- * Starts the review server in an isolated fixture and exercises the audit
- * monitor API: start, agent updates, status, completion, and persistence.
- */
-
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { request as httpRequest } from 'http';
 import { tmpdir } from 'os';
@@ -97,7 +89,6 @@ async function request(port, method, path, body = null) {
       res.on('end', () => {
         let json = null;
         try { json = text ? JSON.parse(text) : null; } catch {
-          // non-JSON response
         }
         resolve({ status: res.statusCode, body: text, json });
       });
@@ -127,7 +118,6 @@ async function waitForServer(port) {
       const res = await request(port, 'GET', '/health');
       if (res.status === 200) return;
     } catch {
-      // keep polling
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -259,8 +249,6 @@ async function main() {
     assert(reviewHtml.includes("monitor.status === 'paused_quota'"), 'dashboard does not recognize quota pause');
     assert(reviewHtml.includes('AUDIT PAUSED'), 'dashboard does not render a paused audit state');
 
-    // A new run reuses zone IDs; late events from the previous run must not
-    // overwrite its agents, complete it, or resume it from a quota pause.
     const currentIdentity = {
       run_id: 'audit-monitor-next',
       base_sha: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
@@ -301,7 +289,6 @@ async function main() {
     res = await request(port, 'GET', '/api/monitor/status');
     assert(res.json.status === 'running', 'matching update did not resume the next run');
 
-    // Preserve legacy clients that omit run identity and completion status.
     res = await request(port, 'POST', '/api/monitor/agent-update', {
       agent_id: 'z1', status: 'completed', bugs_found: 2,
     });

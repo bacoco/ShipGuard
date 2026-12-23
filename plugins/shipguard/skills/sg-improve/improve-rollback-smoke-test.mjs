@@ -1,14 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard improve rollback smoke test.
- *
- * Validates the rollback contract in isolated fixtures:
- * - existing case: files that pre-existed are restored from the newest
- *   snapshot, and the consumed snapshot is removed;
- * - first-run case: meta.yaml records the files as absent at snapshot time,
- *   so rollback DELETES the files the run created.
- */
-
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -78,8 +67,6 @@ function createFirstRunCaseFixture() {
   const snapshotDir = join(sgDir, 'history', '20260630-130000');
   mkdirSync(snapshotDir, { recursive: true });
 
-  // First run: both target files were ABSENT at snapshot time, so the
-  // snapshot holds no copies — only meta.yaml recording the pre-state.
   write(join(snapshotDir, 'meta.yaml'), [
     'timestamp: "2026-06-30T13:00:00Z"',
     'trigger: "sg-improve"',
@@ -92,7 +79,6 @@ function createFirstRunCaseFixture() {
     '',
   ].join('\n'));
 
-  // The run then created both files.
   write(join(sgDir, 'learnings.yaml'), 'success_patterns:\n  - pattern: "created by run"\n');
   write(join(sgDir, 'mistakes.md'), '# Mistakes not to repeat\n\n- Created by run.\n');
 
@@ -126,7 +112,6 @@ function rollbackLatest(sgDir) {
     if (preState === 'existed') {
       write(target, readFileSync(join(snapshotDir, file), 'utf8'));
     } else {
-      // Pre-state was absent: the run created the file; rollback deletes it.
       rmSync(target, { force: true });
     }
   }

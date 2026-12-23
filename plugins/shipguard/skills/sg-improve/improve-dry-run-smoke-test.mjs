@@ -1,11 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard improve dry-run smoke test.
- *
- * Validates that structured audit/visual fixtures can produce a preview report
- * without writing .shipguard state, snapshots, source files, or GitHub issues.
- */
-
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -37,10 +29,6 @@ function createFixture() {
   return root;
 }
 
-/**
- * Assert that both fixtures carry the fields the producers (sg-code-audit,
- * sg-visual-run) are contracted to emit. Producer-schema drift must fail here.
- */
 function validateFixtureSchemas(root) {
   const resultsDir = join(root, 'visual-tests', '_results');
   const audit = JSON.parse(readFileSync(join(resultsDir, 'audit-results.json'), 'utf8'));

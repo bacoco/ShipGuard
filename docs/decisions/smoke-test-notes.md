@@ -1,4 +1,4 @@
-# Notes moved out of seven smoke tests
+# Notes moved out of the smoke tests
 
 The source files listed here hold no comments. These explanations were written in them until `c754b638` and were moved here word for word when the files were next changed; the executable code of that move is identical. Each entry names the function or constant that the text explained. Section rules and the interpreter line are not kept: run the files with `node`.
 
@@ -433,3 +433,146 @@ The source files listed here hold no comments. These explanations were written i
 - This history witness declares settling waits after the two document-changing clicks, plus a destination assertion. Keep the converted history actions untouched; the separate CE-01 witness above still replays raw recorder YAML.
 - CE-03: a captured page button already traverses history. Exercise Back, Forward, and then a manual Back after an unrelated click in the same tab.
 - The browser may restore One without an HTTP request. The destination assertion above proves the page; the log must not show the extra home GET.
+
+## `plugins/shipguard/skills/sg-scout/offline-dry-run-smoke-test.mjs`
+
+### File
+
+- ShipGuard scout offline/dry-run smoke test. Validates the offline repo fixture against the documented shape (repos\[].{full_name,url,readme,files\[].{path,content}}) and verifies it produces a local scout report reflecting the fixture inputs — without GitHub, network, issues, or techniques-library writes.
+
+## `plugins/shipguard/skills/sg-visual-review/monitor-smoke-test.mjs`
+
+### File
+
+- ShipGuard monitor endpoint smoke test. Starts the review server in an isolated fixture and exercises the audit monitor API: start, agent updates, status, completion, and persistence.
+
+### `request`
+
+- non-JSON response
+
+### `waitForServer`
+
+- keep polling
+
+### `main`
+
+- A new run reuses zone IDs; late events from the previous run must not overwrite its agents, complete it, or resume it from a quota pause.
+- Preserve legacy clients that omit run identity and completion status.
+
+## `plugins/shipguard/skills/sg-visual-review/review-smoke-test.mjs`
+
+### File
+
+- ShipGuard review dashboard smoke test. Runs against the build-review.mjs and _review-template.html files installed next to this script. It creates an isolated visual-tests fixture in /tmp, builds review.html, starts the local review server, and verifies the minimum dashboard data surface.
+
+### `waitForServer`
+
+- keep polling
+
+### `checkStaticConfinement`
+
+- Every target, including those outside _results, is harmless temporary data.
+
+### `checkScopedIpv6Authorities`
+
+- Inject the scoped local socket address without depending on a link-local interface being available on the machine running this integration test.
+
+### `createFixture`
+
+- `quarantined` is a bucket this build has never heard of, and it must survive alongside the five it knows.
+- No pages/broken.yaml on disk: a producer result whose manifest is gone is still a result, and carries every additive field of report-formats.md.
+
+### `checkYamlRegressions`
+
+- #144: exercise YAML through the real generator and its embedded dashboard data.
+- HTML stringifies step values; inspect the production parser as well to distinguish quoted booleans/numbers from the unchanged unquoted types.
+- A refusal must neither create a misleading report nor rewrite existing evidence.
+- All YAML readers carry the same filename diagnostic, even outside walkDir.
+
+### `checkLastRunBanner`
+
+- An orphan's screenshot and every producer field must survive rebuilding.
+
+### `checkAuditRegressions`
+
+- Native elements provide Tab/Enter/Space behavior in the browser. Here, check the rendered controls, state synchronization and focus after rebuilds.
+
+### `checkPidRegressions`
+
+- Execute the production stop/replacement blocks with in-memory files and signal spies only. Never send even signal 0 to a real process (#143).
+
+### `checkCrawlHistory`
+
+- #190: the review must not attribute A's retained crawl to B's --no-crawl run.
+- A standalone review rebuild must also preserve the producer documents.
+
+### `main`
+
+- The dashboard is a rendering layer: it adds, it does not destroy Everything below describes what the producer wrote and what must still be there once the page a human reads has been built on top of it.
+- summary and scope describe the same run: recomputing one and preserving the other made them contradict each other.
+- An unknown status word is a contract fault, not selector drift
+- The producer's measured reason must reach the page, not only the file.
+- Unified findings (evidence-first)
+- The dashboard must expose in-flight orchestration honestly: planned or running lanes are not green execution receipts.
+- Execute the installed renderer, not a reimplementation or an embedded-text check. Minimal DOM seam proves row construction; browser visibility is checked separately.
+- Exercise the actual audit row renderer and the unified Findings consumer.
+- Config v2 parse safety: app+profiles blocks must not break the builder
+- A scoped run: summary.total and scope.selected_total count the same thing, so the build must not move one of them. It used to recompute the summary over every manifest on disk and leave the scope alone.
+- Observed selector drift belongs in Findings; inventory-only STALE does not. Declaration failures and tool failures must not claim browser evidence.
+- An unparseable producer document is the only evidence of its own fault. Report it, do not overwrite it.
+- Bootstrap (anti-over-correction): with no producer document at all, the build is the producer of last resort and must still write one.
+- A second build now sees the synthesized contract as input; it must still distinguish inventory placeholders from results of an actual execution.
+
+## `plugins/shipguard/skills/sg-improve/improve-dry-run-smoke-test.mjs`
+
+### File
+
+- ShipGuard improve dry-run smoke test. Validates that structured audit/visual fixtures can produce a preview report without writing .shipguard state, snapshots, source files, or GitHub issues.
+
+### `validateFixtureSchemas`
+
+- Assert that both fixtures carry the fields the producers (sg-code-audit, sg-visual-run) are contracted to emit. Producer-schema drift must fail here.
+
+## `plugins/shipguard/skills/sg-improve/improve-rollback-smoke-test.mjs`
+
+### File
+
+- ShipGuard improve rollback smoke test. Validates the rollback contract in isolated fixtures: - existing case: files that pre-existed are restored from the newest snapshot, and the consumed snapshot is removed; - first-run case: meta.yaml records the files as absent at snapshot time, so rollback DELETES the files the run created.
+
+### `createFirstRunCaseFixture`
+
+- First run: both target files were ABSENT at snapshot time, so the snapshot holds no copies — only meta.yaml recording the pre-state.
+- The run then created both files.
+
+### `rollbackLatest`
+
+- Pre-state was absent: the run created the file; rollback deletes it.
+
+## `plugins/shipguard/skills/sg-visual-fix/visual-fix-dry-run-smoke-test.mjs`
+
+### File
+
+- ShipGuard visual-fix dry-run smoke test. Deterministic contract test for the dry-run flow: - the fixture fix-manifest.json is a real dashboard-export sample (top-level action "validate-and-fix" + timestamp; per-test optional boolean flags redo_entirely / revert_to_before / improve_ui; annotations with normalized 0-1 coordinates, note, and severity defaulting to "critical"), - the generated dry-run plan contains one entry per test with the correct mode label (validate-and-fix / redo / improve), - no fixture source file the plan-builder could plausibly touch is modified.
+
+### `createFixture`
+
+- Fixture project source files — the sentinels the plan-builder could plausibly touch (candidate files traced from each test's route).
+- Real dashboard-export sample. action is ALWAYS "validate-and-fix" at the top level; per-test behavior comes from the three optional boolean flags. Test-level url is resolved; step urls are raw ({base_url} placeholder). screenshot paths are relative to visual-tests/_results/ and already include the screenshots/ prefix.
+- severity intentionally omitted: the consumer must default to "critical".
+
+### `assertManifestContract`
+
+- Field-presence assertions on the fixture itself, so contract drift fails the test.
+
+### `modeForTest`
+
+- Per-test mode from the optional flags (mirrors SKILL.md Step 1).
+
+### `buildPlan`
+
+- Screenshot paths are relative to visual-tests/_results/ and already include the screenshots/ prefix — resolve directly, never prepend.
+- Candidate files via the SKILL.md Step 2b method (static HTML route lookup from the resolved test-level url).
+
+### `main`
+
+- Sentinels INSIDE the fixture project that the plan-builder could plausibly touch (they are its candidate files).
