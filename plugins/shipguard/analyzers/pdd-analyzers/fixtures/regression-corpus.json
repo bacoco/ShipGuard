@@ -2295,5 +2295,152 @@
     "bash": [
       "42"
     ]
+  },
+  {
+    "file": "read-declare-redirected.sh",
+    "lines": [
+      "declare -a >/dev/null -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-redirected.sh",
+    "lines": [
+      "f() {",
+      "  local >> \"a b\" -a 2>&1 -n a",
+      "  read -r a <<< \"$1\"",
+      "}"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-ordinary.sh",
+    "lines": [
+      "f() {",
+      "  local count=$(wc -l < \"$1\") name >> \"$2\"",
+      "  local -a list 2>/dev/null",
+      "  grep -n a < \"$1\" > \"$2\"",
+      "  read -r name <<< \"$3\"",
+      "}"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-or.sh",
+    "lines": [
+      ": \"why\" || A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-or-command.sh",
+    "lines": [
+      ": \"why\" || echo no",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and.sh",
+    "lines": [
+      ": \"why\" && A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-group.sh",
+    "lines": [
+      ": \"why\" || { A=1; B=2; }",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-chain.sh",
+    "lines": [
+      ": \"why\" || A=1 || B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-mixed.sh",
+    "lines": [
+      ": \"why\" || A=1 && B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-next-line.sh",
+    "lines": [
+      ": \"why\" ||",
+      "  A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell.sh",
+    "lines": [
+      ": \"why\" || (A=1; B=2)",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-lines.sh",
+    "lines": [
+      ": \"why\" || {",
+      "  echo a",
+      "  exit 1",
+      "}",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-after-group.sh",
+    "lines": [
+      ": \"why\" || { A=1; }; B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-function.sh",
+    "lines": [
+      "f() {",
+      "  echo a",
+      "}",
+      ": \"why\"; { A=1; }",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@4"
+    ]
   }
 ]

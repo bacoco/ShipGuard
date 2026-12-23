@@ -148,7 +148,7 @@ async function run(args) {
     const { regions, blocks, programs, ...result } = results[index];
     entry.status = 'clean';
     merge(entry, result, '');
-    work.push(...descend(entry, { regions, blocks, programs }, null));
+    work = work.concat(descend(entry, { regions, blocks, programs }, null));
     if (entry.language === 'markdown') work.push(...['python-program', 'javascript-program'].map(language => ({ entry, language, text: entry.text, probe: true })));
   });
   const read = [];
@@ -164,7 +164,7 @@ async function run(args) {
         const found = outcome.findings.filter(item => item.rule === 'comment' || (executed.has(item.rule) && !unit.value));
         merge(unit.entry, { status: 'clean', ...(unit.unproven ? { inventory: found.map(item => ({ ...item, rule: undefined, kind: 'unproven-program' })) } : { findings: found }) }, '', unit.region);
         if (unit.unproven) return;
-        next.push(...descend(unit.entry, { programs: [...(programs ?? []), ...(regions ?? []).map(item => [item])] }, unit.region));
+        for (const item of descend(unit.entry, { programs: [...(programs ?? []), ...(regions ?? []).map(item => [item])] }, unit.region)) next.push(item);
       } else if (unit.probe) {
         const kind = unit.language === 'python-program' ? 'Python' : 'JavaScript';
         if (outcome.program) merge(unit.entry, { status: 'indeterminate', reason: say('program', { kind, line: outcome.line }) }, '');
@@ -176,7 +176,7 @@ async function run(args) {
         } else if (['unavailable', 'failed'].includes(outcome.status)) merge(unit.entry, outcome, '');
       } else {
         merge(unit.entry, outcome, say('embedded', { language: unit.language, line: unit.region.line }), unit.region);
-        next.push(...descend(unit.entry, { regions, blocks, programs }, unit.region));
+        for (const item of descend(unit.entry, { regions, blocks, programs }, unit.region)) next.push(item);
       }
     });
     work = next;

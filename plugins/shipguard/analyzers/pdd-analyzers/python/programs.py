@@ -18,6 +18,7 @@ SHARED_PAGE = {"evaluate", "execute_script"}
 PASSING = {"cleandoc", "which", "str", "Path", "text"}
 SAME = {"format", "format_map", "encode", "expandtabs"}
 CHANGING = {"pop", "popitem", "remove", "insert", "clear", "update", "setdefault", "sort", "reverse"}
+LEAVING = re.compile(r"raises|suppress|assert", re.IGNORECASE)
 LAUNCHERS = {"run", "Popen", "call", "check_call", "check_output"}
 REPLACING = {"execl": 1, "execlp": 1, "execv": 1, "execvp": 1, "spawnl": 2, "spawnlp": 2, "spawnv": 2, "spawnvp": 2}
 LOST = {"lost": True}
@@ -84,6 +85,7 @@ class Reader:
         self.scopes, self.vars, self.defs = [], [], []
         self.classes, self.bases, self.loose, self.returns, self.calls, self.sinks = [], [], set(), [], [], []
         self.scope, self.function, self.state, self.loops, self.blind = None, None, {}, [], 0
+        self.imports, self.patched = set(), set()
         self.enter(stored(tree.body), host=0)
         self.each(tree.body)
 
@@ -193,8 +195,13 @@ class Reader:
                 parts.append(node.right)
                 node = node.left
             return {"cat": [self.value(part) for part in [node, *reversed(parts)]]}
-        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mod, ast.Mult)):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
             return self.value(node.left)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            count, repeated = (node.left, node.right) if isinstance(node.left, ast.Constant) and isinstance(node.left.value, int) else (node.right, node.left)
+            if not isinstance(count, ast.Constant):
+                return {"maybe": self.value(repeated)}
+            return self.value(repeated) if isinstance(count.value, int) and count.value > 0 else None
         if isinstance(node, ast.Name):
             return self.reference(node.id)
         if isinstance(node, ast.Lambda):
@@ -241,6 +248,8 @@ class Reader:
                 first = node.args[0].value if node.args and isinstance(node.args[0], ast.Constant) else None
                 kept = name == "replace" and isinstance(first, str) and not SIGNS.search(first)
                 return self.value(node.func.value) if kept else {"maybe": self.value(node.func.value)}
+            if not method and self.find(name)[0] is not None:
+                return {"call": self.value(node.func)}
         return None
 
     def member(self, node):
@@ -298,6 +307,7 @@ class Reader:
                 self.classes[held["class"]].setdefault(target.attr, []).append(value)
             else:
                 self.loose.add(target.attr)
+                self.patched.add((getattr(target.value, "id", None), target.attr))
         elif isinstance(target, ast.Subscript):
             if isinstance(target.value, ast.Name):
                 self.bind(target.value, {"maybe": self.value(target.value)})
@@ -315,6 +325,8 @@ class Reader:
 
     def each(self, nodes):
         for node in nodes:
+            if self.state is None:
+                break
             self.visit(node)
 
     def visit(self, node):
@@ -471,13 +483,17 @@ class Reader:
             self.visit(item.context_expr)
             if item.optional_vars is not None:
                 self.bind(item.optional_vars, None)
+        before = None if self.state is None else dict(self.state)
         self.each(node.body)
+        if any(isinstance(item.context_expr, ast.Call) and LEAVING.search(getattr(item.context_expr.func, "attr", None) or getattr(item.context_expr.func, "id", None) or "") for item in node.items):
+            self.state = merged(self.state, before)
 
     visit_AsyncWith = visit_With
 
     def visit_Import(self, node):
         for alias in node.names:
             self.bind((alias.asname or alias.name).split(".")[0], None)
+            self.imports.add(len(self.defs) - 1)
 
     visit_ImportFrom = visit_Import
 
@@ -523,8 +539,15 @@ class Reader:
 
     visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = define
 
+    def replaced(self, key, attribute):
+        return (key is not None and any(item not in self.imports for item in self.vars[key]["defs"])) or attribute in self.patched
+
     def sink(self, node, **entry):
         if not self.blind:
+            method = isinstance(getattr(node, "func", None), ast.Attribute)
+            held = getattr(node.func.value, "id", None) if method else getattr(getattr(node, "func", None), "id", None)
+            if held and (not method or held in self.owners or held == "os"):
+                entry["runner"] = self.find(held)[0], (held, node.func.attr) if method else None
             self.sinks.append(dict(entry, at=list(self.place(self.offset(node.lineno, node.col_offset)))))
 
     def sequence(self, node, items):
@@ -536,7 +559,7 @@ class Reader:
         method = isinstance(node.func, ast.Attribute)
         name = node.func.attr if method else getattr(node.func, "id", None)
         named = {item.arg: item.value for item in node.keywords if item.arg}
-        if name in self.names:
+        if name in self.names or (not method and name and self.find(name)[0] is not None):
             self.calls.append({"callee": self.value(node.func), "args": [self.value(item) for item in node.args],
                                "named": {key: self.value(item) for key, item in named.items()}})
         first = node.args[0] if node.args else None
@@ -558,7 +581,7 @@ class Reader:
         words = {word.lower() for word in WORDS.findall(owner)}
         launched = (name in LAUNCHERS and owner in self.owners) if method else name in self.imported
         if method and name in DATABASE:
-            self.sink(node, language="sql", of=self.value(first), strict=name == "execute" and not words & BASES)
+            self.sink(node, language="sql", of=self.value(first), strict=name == "execute" and not words & BASES, certain=bool(words & BASES))
         elif method and name in PAGE and (PAGE[name] < len(node.args) or not node.args):
             self.sink(node, language="javascript", of=self.value(node.args[PAGE[name]] if node.args else first), unproven=name in SHARED_PAGE and not words & PAGES)
         elif not method and name in ("exec", "eval") and name not in self.names:
@@ -585,4 +608,7 @@ def read(tree, text):
         return LOST
     if not reader.sinks:
         return None
+    for sink in reader.sinks:
+        if "runner" in sink and reader.replaced(*sink.pop("runner")):
+            sink["unproven"] = True
     return {"vars": reader.vars, "defs": reader.defs, "classes": reader.classes, "bases": reader.bases, "loose": sorted(reader.loose), "returns": reader.returns, "calls": reader.calls, "sinks": reader.sinks}
