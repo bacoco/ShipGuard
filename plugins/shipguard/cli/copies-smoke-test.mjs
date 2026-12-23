@@ -21,19 +21,39 @@ const checkMode = (path, label) => {
   const actual = statSync(path).mode & 0o777;
   if (actual !== 0o664) permissionFailures.push(`${label}: expected 0664, got ${actual.toString(8)}`);
 };
-const backupsOf = root => readdirSync(join(root, 'visual-tests')).filter(name => name.startsWith('.copies-backup-')).sort().map(name => join(root, 'visual-tests', name));
 const run = (root, ...args) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8' });
 const fixture = name => {
   const root = join(temp, name);
   put(join(root, 'visual-tests', '_config.yaml'), 'base_url: "http://127.0.0.1:4711"\n');
   return root;
 };
+const git = (root, ...args) => {
+  const done = spawnSync('git', ['-C', root, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' });
+  assert.equal(done.status, 0, done.stderr);
+  return done.stdout.trim();
+};
+const commit = (root, remote = 'https://github.com/example/project.git') => {
+  if (!existsSync(join(root, '.git'))) {
+    git(root, 'init', '-q');
+    git(root, 'remote', 'add', 'origin', remote);
+  }
+  git(root, 'add', '-A', '-f');
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'state');
+  return git(root, 'rev-parse', 'HEAD');
+};
+const publish = (root, remote) => {
+  const sha = commit(root, remote);
+  git(root, 'update-ref', 'refs/remotes/origin/main', sha);
+  return sha;
+};
+const leftovers = root => readdirSync(join(root, 'visual-tests')).filter(name => name.startsWith('.copies-'));
 
 try {
   put(cli, readFileSync(join(plugin, 'cli', 'shipguard.mjs')));
   for (const [skill, files] of Object.entries(groups)) {
     for (const file of files) put(join(source, 'skills', skill, file), readFileSync(join(plugin, 'skills', skill, file)));
   }
+  put(join(source, 'cli', 'published-copies.json'), readFileSync(join(plugin, 'cli', 'published-copies.json')));
   put(join(source, '.claude-plugin', 'plugin.json'), '{"version":"2.16.1"}\n');
 
   const root = fixture('pinned project');
@@ -58,17 +78,17 @@ try {
     id: 'upgrade', name: 'upgrade sentinel', findings: [{ id: 'logic-1', kind: 'invariant-violation', severity: 'high', evidence: 'reasoned' }],
   }] });
   put(join(vt, '_results', 'logic-results.json'), logic);
-  const remedy = review.stderr.match(/To refresh with backup: (.+)/)?.[1];
+  const remedy = review.stderr.match(/To refresh: (.+)/)?.[1];
   assert.ok(remedy, review.stderr);
+  const published = publish(root);
   const refreshed = spawnSync('/bin/sh', ['-c', `umask 0022; ${remedy}`], { cwd: root, encoding: 'utf8' });
   assert.equal(refreshed.status, 0, refreshed.stderr);
-  const backup = refreshed.stdout.match(/^copies backup: (.+)$/m)?.[1];
-  assert.ok(backup, refreshed.stdout);
-  assert.equal(read(join(backup, 'build-review.mjs')), pinned);
-  assert.equal(read(join(backup, '_review-template.html')), 'custom template');
-  for (const file of ['build-review.mjs', '_review-template.html']) {
+  assert.deepEqual(leftovers(root), [], 'a refresh leaves no local backup');
+  for (const [file, bytes] of [['build-review.mjs', pinned], ['_review-template.html', 'custom template']]) {
     checkMode(join(vt, file), `successful refresh ${file}`);
-    checkMode(join(backup, file), `successful refresh backup ${file}`);
+    const recovery = refreshed.stdout.match(new RegExp(`refreshed ${file.replace('.', '\\.')}; previous version: (.+)`))?.[1];
+    assert.ok(recovery?.includes(published), refreshed.stdout);
+    assert.equal(spawnSync('/bin/sh', ['-c', recovery], { encoding: 'utf8' }).stdout, bytes, 'the printed command returns the replaced version');
   }
   assert.equal(read(join(vt, 'build-review.mjs')), read(join(source, 'skills', 'sg-visual-review', 'build-review.mjs')));
   assert.equal(read(join(vt, '_review-template.html')), read(join(source, 'skills', 'sg-visual-review', '_review-template.html')));
@@ -81,10 +101,9 @@ try {
   assert.ok(findings.findings.some(f => f.source === 'logic' && f.title.includes('upgrade sentinel')), 'refreshed review must include the logic finding');
   const repeated = run(root, 'init', '--refresh-copies');
   assert.equal(repeated.status, 0, repeated.stderr);
-  assert.doesNotMatch(repeated.stdout, /copies backup:/, 'an unchanged refresh creates no new backup');
+  assert.match(repeated.stdout, /already match/);
   assert.equal(run(root, 'init', '--check-copies').stderr, '', 'current copies must not warn');
-  assert.equal(read(join(backup, 'build-review.mjs')), pinned, 'later calls preserve the original backup');
-  console.log('PASS explicit refresh backs up exact copies and preserves project data');
+  console.log('PASS explicit refresh names the GitHub commit of each replaced copy and preserves project data');
 
   put(join(vt, '_review-template.html'), 'only the template changed');
   assert.match(run(root, 'init', '--check-copies').stderr, /copy differs.*_review-template\.html/);
@@ -95,6 +114,7 @@ try {
   const recordCheck = run(root, 'init', '--check-copies');
   assert.match(recordCheck.stderr, /copy differs.*lib\/recorder-toolbar\.js/);
   assert.match(recordCheck.stderr, /copy missing.*lib\/recorder-toolbar\.css/);
+  publish(root);
   assert.equal(run(root, 'init', '--refresh-copies').status, 0);
   assert.equal(run(root, 'init', '--check-copies').stderr, '');
   console.log('PASS template and recorder companions are checked together');
@@ -111,8 +131,9 @@ try {
   assert.equal(bareRun('init', '--refresh-copies', '--plugin-root').status, 3, 'valueless source is a configuration error');
   put(join(vt, '_review-template.html'), 'standalone customization');
   const standaloneCheck = bareRun('init', '--check-copies', `--plugin-root=${source}`);
-  const standaloneRemedy = standaloneCheck.stderr.match(/To refresh with backup: (.+)/)?.[1];
+  const standaloneRemedy = standaloneCheck.stderr.match(/To refresh: (.+)/)?.[1];
   assert.ok(standaloneRemedy?.includes(standalone), standaloneCheck.stderr);
+  publish(root);
   assert.equal(spawnSync('/bin/sh', ['-c', standaloneRemedy], { cwd: root, encoding: 'utf8' }).status, 0);
   console.log('PASS standalone CLI distinguishes an unknown source from current copies');
 
@@ -140,122 +161,134 @@ try {
   put(preload, `import fs from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\n`
     + `process.umask(0o022);\nconst original = fs.renameSync; let failed = false;\n`
     + `fs.renameSync = (from, to) => { if (!failed && to === ${JSON.stringify(realpathSync(join(rollbackVt, '_review-template.html')))}) { failed = true; throw new Error('injected rename failure'); } return original(from, to); };\nsyncBuiltinESMExports();\n`);
+  publish(rollbackRoot);
   const rollback = spawnSync(process.execPath, ['--import', preload, cli, 'init', '--refresh-copies'], { cwd: rollbackRoot, encoding: 'utf8' });
   assert.equal(rollback.status, 2, rollback.stderr);
   assert.match(rollback.stderr, /previous copies restored/);
   assert.equal(read(join(rollbackVt, 'build-review.mjs')), pinned);
   assert.equal(read(join(rollbackVt, '_review-template.html')), 'old rollback template');
-  assert.deepEqual(backupsOf(rollbackRoot), [], 'nothing changed, so the failed attempt leaves no backup');
-  for (const file of ['build-review.mjs', '_review-template.html']) {
-    checkMode(join(rollbackVt, file), `rollback ${file}`);
-  }
-  console.log('PASS a mid-refresh filesystem failure restores the old set and leaves no extra backup');
+  assert.deepEqual(leftovers(rollbackRoot), []);
+  for (const file of ['build-review.mjs', '_review-template.html']) checkMode(join(rollbackVt, file), `rollback ${file}`);
+  console.log('PASS a mid-refresh filesystem failure restores the old set and leaves nothing behind');
 
-  const kept = fixture('retention');
-  const keptVt = join(kept, 'visual-tests');
-  const builder = join(keptVt, 'build-review.mjs');
-  const template = join(keptVt, '_review-template.html');
-  const refresh = (...preloads) => spawnSync(process.execPath, [...preloads.flatMap(file => ['--import', file]), cli, 'init', '--refresh-copies'], { cwd: kept, encoding: 'utf8' });
-  const versions = file => backupsOf(kept).map(folder => join(folder, file)).filter(existsSync).map(read);
-  const snapshot = folder => readdirSync(folder, { recursive: true }).sort().map(name => [name, statSync(join(folder, name)).isFile() ? read(join(folder, name)) : null]);
-  put(builder, 'builder 1');
-  put(template, 'template 1');
-  assert.equal(refresh().status, 0);
-  put(builder, 'builder 2');
-  assert.equal(refresh().status, 0);
-  assert.deepEqual([versions('build-review.mjs'), versions('_review-template.html')], [['builder 2'], ['template 1']], 'a file that did not change keeps its only saved version');
-  for (const folder of backupsOf(kept)) {
-    const { files } = JSON.parse(read(join(folder, 'copies.json')));
-    assert.deepEqual(files.map(entry => entry.file).sort(), readdirSync(folder).filter(name => name !== 'copies.json').sort(), 'each manifest lists what its folder still holds');
+  const project = fixture('recovery');
+  const projectVt = join(project, 'visual-tests');
+  const builder = join(projectVt, 'build-review.mjs');
+  const template = join(projectVt, '_review-template.html');
+  const toolbar = join(projectVt, 'lib', 'recorder-toolbar.js');
+  const reference = (skill, file) => read(join(source, 'skills', skill, file));
+  const refresh = (...preloads) => spawnSync(process.execPath, [...preloads.flatMap(file => ['--import', file]), cli, 'init', '--refresh-copies'], { cwd: project, encoding: 'utf8' });
+  for (const [skill, files] of Object.entries(groups)) for (const file of files) put(join(projectVt, file), reference(skill, file));
+  put(builder, 'local builder');
+  put(toolbar, 'published toolbar');
+  commit(project);
+  const unpublished = refresh();
+  assert.equal(unpublished.status, 3, 'a commit that was not pushed is not on GitHub');
+  assert.deepEqual([read(builder), read(toolbar)], ['local builder', 'published toolbar']);
+  publish(project);
+  put(builder, 'edited after the push');
+  put(template, 'edited too');
+  const partly = refresh();
+  assert.equal(partly.status, 3);
+  assert.match(partly.stderr, /kept in place.*visual-tests\/build-review\.mjs/);
+  assert.deepEqual([read(builder), read(template)], ['edited after the push', 'edited too'], 'an unpublished edit stays in place');
+  assert.equal(read(toolbar), reference('sg-record', 'lib/recorder-toolbar.js'), 'another tool is still refreshed');
+  put(template, reference('sg-visual-review', '_review-template.html') + 'published');
+  publish(project);
+  put(builder, 'edited again');
+  assert.equal(refresh().status, 3);
+  assert.equal(read(template), reference('sg-visual-review', '_review-template.html') + 'published', 'files of one tool are not mixed');
+  assert.deepEqual(leftovers(project), []);
+  console.log('PASS an edit that is not on GitHub stays in place with its tool');
+
+  for (const [remote, status] of [['git@github.com:example/project.git', 0], ['ssh://git@github.com/example/project.git', 0], ['https://github.example.org/example/project.git', 0], ['/backup/github/project.git', 3], ['https://example.org/github/project.git', 3]]) {
+    const elsewhere = fixture(`remote ${status} ${groups['sg-record'].length} ${remote.replace(/\W/g, '-')}`);
+    put(join(elsewhere, 'visual-tests', '_review-template.html'), 'customized');
+    publish(elsewhere, remote);
+    assert.equal(run(elsewhere, 'init', '--refresh-copies').status, status, remote);
   }
-  for (const number of [3, 4, 5]) {
-    put(builder, `builder ${number}`);
-    put(template, `template ${number}`);
-    assert.equal(refresh().status, 0);
-    assert.equal(backupsOf(kept).length, 1);
-    assert.deepEqual([versions('build-review.mjs'), versions('_review-template.html')], [[`builder ${number}`], [`template ${number}`]]);
-  }
-  const [last] = backupsOf(kept);
-  const before = snapshot(last);
-  assert.equal(refresh().status, 0);
-  assert.deepEqual([backupsOf(kept), snapshot(last)], [[last], before], 'an unchanged refresh touches no backup');
-  copyFileSync(join(last, 'build-review.mjs'), builder);
-  assert.equal(read(builder), 'builder 5');
-  assert.equal(refresh().status, 0);
-  assert.deepEqual([versions('build-review.mjs'), versions('_review-template.html')], [['builder 5'], ['template 5']], 'a restored copy is saved again by the next refresh');
-  rmSync(builder);
-  assert.equal(refresh().status, 0);
-  assert.deepEqual(versions('build-review.mjs'), ['builder 5'], 'a missing file does not replace the last saved version');
-  rmSync(builder);
-  assert.equal(refresh().status, 0);
-  assert.equal(backupsOf(kept).length, 3, 'a record of a missing file replaces the previous one');
-  console.log('PASS successive refreshes keep one restorable version per file');
+  const rewritten = fixture('older published commit');
+  put(join(rewritten, 'visual-tests', '_review-template.html'), 'first');
+  const first = publish(rewritten);
+  put(join(rewritten, 'visual-tests', '_review-template.html'), 'second');
+  publish(rewritten);
+  put(join(rewritten, 'visual-tests', '_review-template.html'), 'first');
+  assert.match(run(rewritten, 'init', '--refresh-copies').stdout, new RegExp(`show ${first}:`), 'the commit that holds the bytes is named, not the one that removed them');
+  put(join(rewritten, 'visual-tests', '_review-template.html'), 'first');
+  const fromHook = spawnSync(process.execPath, [cli, 'init', '--refresh-copies'], { cwd: rewritten, encoding: 'utf8', env: { ...process.env, GIT_DIR: join(root, '.git') } });
+  assert.equal(fromHook.status, 0, 'the repository of the project is read, also from a git hook of another one');
+  console.log('PASS only a commit pushed to GitHub that holds the same bytes allows a replacement');
+
+  const versions = JSON.parse(read(join(source, 'cli', 'published-copies.json')));
+  assert.deepEqual(Object.keys(versions).sort(), Object.entries(groups).flatMap(([skill, files]) => files.map(file => `${skill}/${file}`)).sort());
+  assert.ok(Object.values(versions).flatMap(Object.entries).every(pair => pair.every(name => /^[0-9a-f]{40}$/.test(name))));
+  const released = fixture('older ShipGuard copy');
+  const older = 'copy of an older ShipGuard';
+  const blob = createHash('sha1').update(`blob ${older.length}\0${older}`).digest('hex');
+  put(join(released, 'visual-tests', '_review-template.html'), older);
+  assert.equal(run(released, 'init', '--refresh-copies').status, 3);
+  versions['sg-visual-review/_review-template.html'][blob] = 'a'.repeat(40);
+  put(join(source, 'cli', 'published-copies.json'), JSON.stringify(versions));
+  const known = run(released, 'init', '--refresh-copies');
+  assert.equal(known.status, 0, known.stderr);
+  assert.ok(known.stdout.includes(`https://raw.githubusercontent.com/bacoco/ShipGuard/${'a'.repeat(40)}/plugins/shipguard/skills/sg-visual-review/_review-template.html`));
+  console.log('PASS an unmodified copy of an older ShipGuard is refreshed without a project repository');
 
   const inject = (name, body) => {
     const file = join(temp, name);
     put(file, `import fs from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst rename = fs.renameSync, write = fs.writeFileSync, template = ${JSON.stringify(realpathSync(template))}, builder = ${JSON.stringify(realpathSync(builder))};\nlet count = 0;\n${body}\nsyncBuiltinESMExports();\n`);
     return file;
   };
-  const state = () => backupsOf(kept).map(folder => [folder, snapshot(folder)]);
-  put(builder, 'builder 6');
-  put(template, 'template 6');
-  const steady = state();
-  for (const [name, body] of [
-    ['fail-second.mjs', `fs.renameSync = (from, to) => { if (to === template) throw new Error('injected'); return rename(from, to); };`],
-    ['fail-staging.mjs', `fs.writeFileSync = (path, ...rest) => { if (String(path).includes('.new')) throw new Error('injected'); return write(path, ...rest); };`],
-  ]) {
-    const failed = refresh(inject(name, body));
-    assert.equal(failed.status, 2, failed.stderr);
-    assert.match(failed.stderr, /previous copies restored/);
-    assert.deepEqual([read(builder), read(template), state()], ['builder 6', 'template 6', steady], name);
-  }
-  console.log('PASS a failed refresh keeps the earlier backups and adds none');
-
-  const stuck = refresh(inject('fail-restore.mjs', `fs.renameSync = (from, to) => { if (to === template || (to === builder && count++)) throw new Error('injected'); return rename(from, to); };`));
-  assert.equal(stuck.status, 2);
-  const named = stuck.stderr.match(/restore from (.+?): /)?.[1];
-  assert.equal(read(join(named, 'build-review.mjs')), 'builder 6', 'the only copy of the old file stays when it cannot be put back');
-  assert.equal(state().length, steady.length + 1);
-  copyFileSync(join(named, 'build-review.mjs'), builder);
-  const altered = refresh(inject('alter.mjs', `fs.renameSync = (from, to) => { rename(from, to); if (to === template) write(to, 'changed meanwhile'); };`));
-  assert.equal(altered.status, 2);
-  assert.match(altered.stderr, /not verified: _review-template\.html/);
-  assert.equal(read(template), 'changed meanwhile');
-  assert.equal(state().length, steady.length + 2, 'nothing is removed before the result is verified');
-  console.log('PASS an unfinished or unverified refresh keeps every backup');
-
-  const manifest = (file, bytes) => JSON.stringify({ files: [{ file, mode: 0o644, previous_sha256: createHash('sha256').update(bytes).digest('hex'), source_sha256: null }] });
-  const place = (folder, files) => { for (const [name, bytes] of Object.entries(files)) put(join(folder, name), bytes); return folder; };
-  const old = { 'copies.json': manifest('build-review.mjs', 'old'), 'build-review.mjs': 'old' };
-  const elsewhere = place(join(temp, 'elsewhere'), old);
-  const foreign = [
-    place(join(keptVt, '.copies-backup-note'), { ...old, 'note.txt': 'mine' }),
-    place(join(keptVt, '.copies-backup-edited'), { ...old, 'build-review.mjs': 'edited by hand' }),
-    place(join(keptVt, '.copies-backup-running'), { ...old, '.new/build-review.mjs': 'staged' }),
-    place(join(keptVt, '.copies-backup-nothing'), { 'build-review.mjs': 'old' }),
-    place(join(keptVt, '.copies-backup-outside'), { 'copies.json': manifest('../../outside', 'old') }),
-    place(join(keptVt, '.copies-backup-linked'), { 'copies.json': old['copies.json'] }),
-    place(join(keptVt, 'copies-backup'), old),
+  put(builder, 'builder');
+  put(template, 'template');
+  const restored = publish(project);
+  const cases = [
+    ['second replacement fails', `fs.renameSync = (from, to) => { if (to === template) throw new Error('injected'); return rename(from, to); };`, ['builder', 'template'], /previous copies restored/],
+    ['preparation fails', `fs.writeFileSync = (path, ...rest) => { if (String(path).includes('.copies-refresh') && count++) throw new Error('injected'); return write(path, ...rest); };`, ['builder', 'template'], /previous copies restored/],
+    ['edited before its replacement', `fs.renameSync = (from, to) => { rename(from, to); if (to === builder && !count++) write(template, 'edited meanwhile'); };`, ['builder', 'edited meanwhile'], /was changed during the refresh; previous copies restored/],
+    ['edited after its replacement', `fs.renameSync = (from, to) => { rename(from, to); if (to === template) write(builder, 'edited meanwhile'); };`, ['edited meanwhile', 'template'], /not restored: build-review\.mjs: changed during the refresh/],
   ];
-  symlinkSync(join(elsewhere, 'build-review.mjs'), join(keptVt, '.copies-backup-linked', 'build-review.mjs'));
-  symlinkSync(elsewhere, join(keptVt, '.copies-backup-link'));
-  const finished = ['a', 'b', 'c'].map(name => place(join(keptVt, `.copies-backup-${name}`), old));
-  const untouched = [...foreign, elsewhere, named].map(folder => [folder, snapshot(folder)]);
-  put(builder, 'builder 7');
-  put(template, 'template 7');
-  const marked = inject('marked.mjs', `fs.writeFileSync = (path, ...rest) => { if (!count++ && !fs.existsSync(String(path).replace('copies.json', '.new'))) throw new Error('not marked as in progress'); return write(path, ...rest); };`);
-  const cleaned = refresh(marked);
-  assert.equal(cleaned.status, 0, cleaned.stderr);
-  assert.deepEqual(finished.filter(existsSync), [], 'finished backups of an older ShipGuard are released by the next successful refresh');
-  assert.deepEqual([...foreign, elsewhere, named].map(folder => [folder, snapshot(folder)]), untouched);
-  assert.ok(existsSync(join(keptVt, '.copies-backup-link')));
-  assert.match(cleaned.stdout, /left untouched.*copies-backup-note/);
-  const own = cleaned.stdout.match(/^copies backup: (.+)$/m)[1];
-  assert.deepEqual([read(join(own, 'build-review.mjs')), read(join(own, '_review-template.html')), readdirSync(own).sort()], ['builder 7', 'template 7', ['_review-template.html', 'build-review.mjs', 'copies.json']]);
-  console.log('PASS links, foreign files, edited backups and refreshes in progress stay untouched');
+  for (const [name, body, expected, message] of cases) {
+    put(builder, 'builder');
+    put(template, 'template');
+    const failed = refresh(inject('inject.mjs', body));
+    assert.equal(failed.status, 2, `${name}: ${failed.stderr}`);
+    assert.match(failed.stderr, message, name);
+    assert.deepEqual([[read(builder), read(template)], leftovers(project)], [expected, []], name);
+  }
+  put(builder, 'builder');
+  put(template, 'template');
+  const stuck = refresh(inject('inject.mjs', `fs.renameSync = (from, to) => { if (to === template || (to === builder && count++)) throw new Error('injected'); return rename(from, to); };`));
+  assert.equal(stuck.status, 2);
+  assert.ok(stuck.stderr.includes(`show ${restored}:./visual-tests/build-review.mjs`), 'a file that cannot be put back is named with its commit');
+  console.log('PASS a failed refresh restores the old set, keeps concurrent edits and leaves nothing behind');
 
-  assert.deepEqual(permissionFailures, [], 'refresh, backup and rollback must preserve permissions despite umask 0022');
-  console.log('PASS refresh, backups and rollback preserve mode 0664 under umask 0022');
+  put(builder, 'builder');
+  put(template, 'template');
+  const killed = refresh(inject('inject.mjs', `fs.renameSync = (from, to) => { rename(from, to); process.kill(process.pid, 'SIGKILL'); };`));
+  assert.equal(killed.signal, 'SIGKILL');
+  assert.deepEqual([read(builder), read(template), leftovers(project).length], [reference('sg-visual-review', 'build-review.mjs'), 'template', 1], 'each file is whole after an interruption');
+  const running = join(projectVt, `.copies-refresh-${process.pid}`);
+  const outsider = join(temp, 'outsider');
+  const kept = [
+    [join(projectVt, '.copies-backup-old', 'build-review.mjs'), 'backup of an older ShipGuard'],
+    [join(running, 'build-review.mjs'), 'refresh in progress'],
+    [join(projectVt, '.copies-refresh-999999999', 'note.txt'), 'foreign file'],
+    [join(outsider, 'build-review.mjs'), 'behind a link'],
+  ];
+  for (const [path, bytes] of kept) put(path, bytes);
+  symlinkSync(outsider, join(projectVt, '.copies-refresh-999999998'));
+  mkdirSync(join(projectVt, '.copies-refresh-999999997'));
+  symlinkSync(outsider, join(projectVt, '.copies-refresh-999999997', 'lib'));
+  const resumed = refresh();
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.deepEqual([read(builder), read(template)], [reference('sg-visual-review', 'build-review.mjs'), reference('sg-visual-review', '_review-template.html')]);
+  assert.deepEqual(kept.map(([path]) => read(path)), kept.map(([, bytes]) => bytes));
+  assert.deepEqual(leftovers(project).sort(), ['.copies-backup-old', `.copies-refresh-${process.pid}`, '.copies-refresh-999999997', '.copies-refresh-999999998', '.copies-refresh-999999999'].sort());
+  console.log('PASS the next refresh completes an interrupted one and touches nothing foreign');
+
+  assert.deepEqual(permissionFailures, [], 'refresh and rollback must preserve permissions despite umask 0022');
+  console.log('PASS refresh and rollback preserve mode 0664 under umask 0022');
   console.log('copies-smoke-test: ALL PASS');
 } finally {
   rmSync(temp, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 # Notes moved out of the CLI source
 
-The source files listed here hold no comments. These explanations were written in them until `c754b638` and were moved here word for word when the files were next changed; the executable code of that move is identical. Each entry names the function or constant that the text explained. Section rules and the interpreter line are not kept: run the files with `node`.
+The source files listed here hold no comments. These explanations were written in them until `c754b638` and were moved here word for word when the files were next changed, except where a note says so; the executable code of that move is identical. Each entry names the function or constant that the text explained. Section rules and the interpreter line are not kept: run the files with `node`.
 
 ## `plugins/shipguard/cli/shipguard.mjs`
 
@@ -186,8 +186,10 @@ The source files listed here hold no comments. These explanations were written i
 
 ### `refreshProjectCopies`
 
-- Read and validate the whole set before writing any destination or backup.
-- Back up every old file and stage every replacement before the first rename.
+The behavior of this function changed afterwards: see [Older tool versions come from GitHub](copies-recovery-from-github.md).
+
+- Read and validate the whole set before writing any destination.
+- Stage every replacement before the first rename.
 - Creation mode is filtered by the process umask.
 
 ### `resolveBuildReview`

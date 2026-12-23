@@ -27,6 +27,15 @@ Pipeline: static **find** (`sg-code-audit`) → applicable semantic **check** (`
 - Make every change traceable to its request, affected files, before and after revisions, route or command, fixture and environment, capture time, expected and observed outcomes, and verification. Account for any difference outside the intended scenario. If a capture is unavailable, record the reason and exact steps needed to obtain it, and mark the evidence incomplete.
 - Reuse `sg-change-report` for durable change evidence. Keep sensitive data out of captures and share the evidence within the authorized scope.
 
+## Recovery comes from GitHub
+
+- For code and every versioned deliverable, keep no persistent local backup: no copied folder, no `.bak` file, no local archive. A previous version is recovered from its full commit SHA published on GitHub and traced in its issue or pull request, with its PDD decision, tests and reason.
+- Before replacing or deleting a file, check that its present content is in a pushed commit. If it is not, leave it in place and report it. Never lose a personal change that is not versioned.
+- Preparation files may exist only during a transaction. They must be safe after an interruption and released after a verified success or a verified restore. Tests release the temporary files of their own run.
+- Never send client data, secrets, databases or local environments to GitHub. This rule does not cover them.
+- This rule does not authorize deleting older data whose content is uncertain, nor work in progress.
+- When asked to set up the README or agent guidance of a project that uses ShipGuard, include this rule.
+
 ## Golden Rule
 
 Take the most direct, safe, verifiable path:
@@ -52,53 +61,53 @@ Before creating a branch, run `git fetch origin` and base the new branch on `ori
 
 ## Structure
 
-```
-.claude-plugin/marketplace.json      # Claude Code marketplace manifest
-.agents/plugins/marketplace.json     # Codex marketplace manifest
-plugins/shipguard/                   # The plugin itself
-├── .claude-plugin/plugin.json       # Plugin manifest (name and release version)
-├── .codex-plugin/plugin.json        # Codex plugin manifest
-├── hooks/hooks.json                 # Mission-lock + opt-in dialogue checks + opt-in write gate
-├── cli/zero-comment-gate.mjs        # Zero-dependency gate; contract in docs/zero-comment-gate.md
-├── analyzers/pdd-analyzers/         # Separately versioned analyzer package (own package.json)
-├── docs/                            # sandbox.md, codex-migration.md, zero-comment-gate.md
-├── examples/                        # e.g. client-validation-report.html
-├── task-review/                     # Dependency-free task review contract, CLI, and smoke test
-└── skills/                          # 26 canonical skills + 1 deprecated alias
-    ├── grill-goal/                  # Human interview → confirmed synthesis → standalone Markdown goal
-    ├── sg-pre-review/               # Explicit interfaces-first review before coding
-    ├── sg-skill-discovery/          # Project skill discovery and review after use
-    ├── sg-communication-memory/      # Private contextual jargon and on-demand dialogue study
-    ├── sg-mission-lock/             # Mission/authority guard + hook smoke test
-    ├── sg-model-scope-test/         # Read-only model/effort scope probes + scorer
-    ├── sg-beat-reference/           # Paste-ready compare/improve loop against a named reference
-    ├── sg-gauntlet/                 # Deprecated alias for sg-beat-reference
-    ├── sg-task-code-review/         # Task-scoped implementation review (Agent A)
-    ├── sg-task-algo-review/         # Blind-first sealed algorithm and decision review (Agent B)
-    ├── sg-task-specialists/         # Four optional non-voting advisory specialists
-    ├── sg-ship/                     # Orchestrator: full pipeline on a diff
-    ├── sg-code-audit/               # Parallel audit agents + verification
-    ├── sg-logic-audit/              # Contracts, invariants, paths, counterexamples
-    ├── sg-boundary-audit/           # Trust boundaries, data egress, unshipped-line scope
-    ├── sg-test-audit/               # Read-only audit of tests that hide broken actions
-    ├── sg-fix-user-rules/           # Discovery, selection, repair and outcome verification
-    ├── sg-process-check/            # Before/after behavior simulation (reason/hybrid/execute)
-    ├── sg-visual-discover/          # Generate YAML test manifests from routes
-    ├── sg-visual-run/               # Execute manifests via agent-browser
-    ├── sg-visual-review/            # HTML dashboard (build-review.mjs, _review-template.html)
-    ├── sg-visual-review-stop/       # Stop the review server
-    ├── sg-visual-fix/               # Fix bugs annotated on screenshots
-    ├── sg-change-report/            # Durable before/after client reports
-    ├── sg-record/                   # Macro recorder (sg-record.mjs + lib/)
-    ├── sg-improve/                  # Session learnings → .shipguard/ + GitHub issues
-    └── sg-scout/                    # GitHub technique scouting
-docs/                                # architecture.md, product-roadmap.md, specs/, scout-reports/, screenshots/
-├── proposals/                       # Design proposals
-└── superpowers/                     # Implementation plans
+```text
+.claude-plugin/marketplace.json      — Claude Code marketplace manifest
+.agents/plugins/marketplace.json     — Codex marketplace manifest
+plugins/shipguard/                   — The plugin itself
+├── .claude-plugin/plugin.json       — Plugin manifest (name and release version)
+├── .codex-plugin/plugin.json        — Codex plugin manifest
+├── hooks/hooks.json                 — Mission-lock + opt-in dialogue checks + opt-in write gate
+├── cli/zero-comment-gate.mjs        — Zero-dependency gate; contract in docs/zero-comment-gate.md
+├── analyzers/pdd-analyzers/         — Separately versioned analyzer package (own package.json)
+├── docs/                            — sandbox.md, codex-migration.md, zero-comment-gate.md
+├── examples/                        — e.g. client-validation-report.html
+├── task-review/                     — Dependency-free task review contract, CLI, and smoke test
+└── skills/                          — 26 canonical skills + 1 deprecated alias
+    ├── grill-goal/                  — Human interview → confirmed synthesis → standalone Markdown goal
+    ├── sg-pre-review/               — Explicit interfaces-first review before coding
+    ├── sg-skill-discovery/          — Project skill discovery and review after use
+    ├── sg-communication-memory/      — Private contextual jargon and on-demand dialogue study
+    ├── sg-mission-lock/             — Mission/authority guard + hook smoke test
+    ├── sg-model-scope-test/         — Read-only model/effort scope probes + scorer
+    ├── sg-beat-reference/           — Paste-ready compare/improve loop against a named reference
+    ├── sg-gauntlet/                 — Deprecated alias for sg-beat-reference
+    ├── sg-task-code-review/         — Task-scoped implementation review (Agent A)
+    ├── sg-task-algo-review/         — Blind-first sealed algorithm and decision review (Agent B)
+    ├── sg-task-specialists/         — Four optional non-voting advisory specialists
+    ├── sg-ship/                     — Orchestrator: full pipeline on a diff
+    ├── sg-code-audit/               — Parallel audit agents + verification
+    ├── sg-logic-audit/              — Contracts, invariants, paths, counterexamples
+    ├── sg-boundary-audit/           — Trust boundaries, data egress, unshipped-line scope
+    ├── sg-test-audit/               — Read-only audit of tests that hide broken actions
+    ├── sg-fix-user-rules/           — Discovery, selection, repair and outcome verification
+    ├── sg-process-check/            — Before/after behavior simulation (reason/hybrid/execute)
+    ├── sg-visual-discover/          — Generate YAML test manifests from routes
+    ├── sg-visual-run/               — Execute manifests via agent-browser
+    ├── sg-visual-review/            — HTML dashboard (build-review.mjs, _review-template.html)
+    ├── sg-visual-review-stop/       — Stop the review server
+    ├── sg-visual-fix/               — Fix bugs annotated on screenshots
+    ├── sg-change-report/            — Durable before/after client reports
+    ├── sg-record/                   — Macro recorder (sg-record.mjs + lib/)
+    ├── sg-improve/                  — Session learnings → .shipguard/ + GitHub issues
+    └── sg-scout/                    — GitHub technique scouting
+docs/                                — architecture.md, product-roadmap.md, specs/, scout-reports/, screenshots/
+├── proposals/                       — Design proposals
+└── superpowers/                     — Implementation plans
     └── plans/
-examples/                            # Canonical manifests: _config.yaml, _regressions.yaml, _shared/login.yaml, auth/, chat/, documents/
-visual-tests/                        # This repo's own _config.yaml (dogfooding)
-scripts/build-demo-gif.py            # README demo GIF builder
+examples/                            — Canonical manifests: _config.yaml, _regressions.yaml, _shared/login.yaml, auth/, chat/, documents/
+visual-tests/                        — This repo's own _config.yaml (dogfooding)
+scripts/build-demo-gif.py            — README demo GIF builder
 ```
 
 ## Skill format
