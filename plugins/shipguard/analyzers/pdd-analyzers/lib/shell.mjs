@@ -136,7 +136,10 @@ function interpreter(kind, name, args, locating = false) {
       continue;
     }
     if (/^(-p|--print)$/.test(word) && words[k + 1]?.startsWith('-')) { k++; continue; }
-    if (nodeProgram.test(word) && words.slice(k + 1).some(item => item !== null && nodeProgram.test(item))) return unknown;
+    if (nodeProgram.test(word)) {
+      const end = words.indexOf('--', k + 1);
+      if (words.slice(k + 1, end < 0 ? words.length : end).some(item => item !== null && nodeProgram.test(item))) return unknown;
+    }
     if (/^(-e|-p|-pe|-ep|--eval|--print)$/.test(word)) return locating ? { role: 'program', index: k + 1, from: 0 } : program(words[k + 1]);
     if (/^--(eval|print)=/.test(word) && locating) return { role: 'program', index: k, from: word.indexOf('=') + 1 };
     if (/^--(eval|print)=/.test(word)) return program(word.slice(word.indexOf('=') + 1));
