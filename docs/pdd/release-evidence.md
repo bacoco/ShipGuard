@@ -106,7 +106,9 @@ different version, or run the verifier from an unverified download.
   digest.
 * The consumers do not read the packaged rule or analyzers by themselves.
   An installation is complete only when the consuming session also has:
-  `SHIPGUARD_ANALYZERS` set to the extracted `analyzers` directory;
+  `SHIPGUARD_ANALYZERS` set to the extracted `analyzers` directory (the
+  gate run from the extracted `plugins/shipguard` finds that directory by
+  itself; a plugin copied elsewhere, such as a host cache, needs the variable);
   `SHIPGUARD_RULE_SHA256` set to the manifest's rule digest, so that the
   gate reports `rule: verified` and never `consistent` with another rule;
   and a `pdd` command whose `pdd rule` prints the packaged `rule/rule.md`

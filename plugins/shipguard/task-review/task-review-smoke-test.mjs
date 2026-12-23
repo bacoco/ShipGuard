@@ -65,7 +65,8 @@ for (const name of ['contract.mjs', 'cli.mjs', 'task-review-smoke-test.mjs']) {
   stripJsStringsAndCheckComments(content, name);
 }
 
-const RULE_SHA = sha256Hex('canonical-rule-fixture-v1');
+const RULE_TEXT = 'canonical-rule-fixture-v1\n';
+const RULE_SHA = sha256Hex(RULE_TEXT);
 const SENTINEL = 'SENTINEL_SECRET_RATIONALE_987654';
 const BASE_SHA = '1111111111111111111111111111111111111111';
 const FOREIGN_REV = '9999999999999999999999999999999999999999';
@@ -1144,25 +1145,29 @@ try {
   };
   const frozenReport = echoGate(repoDir);
   assert.ok(frozenReport.files.every((file) => file.path.startsWith(resolve(repoDir))));
-  const rootMetaPath = resolve(fixtureRoot, 'meta-root.json');
-  writeFileSync(rootMetaPath, JSON.stringify({ ...metaNoGate, gate_result: frozenReport }));
-  const rootSnapPath = resolve(fixtureRoot, 'snapshot-root.json');
-  assert.equal(spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', rootMetaPath, '--expected-rule-sha256', RULE_SHA, '--out', rootSnapPath], { encoding: 'utf8' }).status, 0);
-  const rootSnap = JSON.parse(readFileSync(rootSnapPath, 'utf8'));
-  assert.deepEqual(rootSnap.gate_result.files.map((file) => file.path), rawCliSnap.effective_changes.filter((change) => change.status !== 'D').map((change) => change.path).sort());
-  const rootBlind = resolve(fixtureRoot, 'blind-root.json');
-  assert.equal(spawnSync(process.execPath, [cliPath, 'bundle', '--snapshot', rootSnapPath, '--role', 'agent-b-blind', '--sentinels', sentinelsPath, '--out', rootBlind], { encoding: 'utf8' }).status, 0);
-  const rootSeal = resolve(fixtureRoot, 'seal-root.json');
-  assert.equal(spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', rootSnapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--model-family', 'family-beta', '--origin', 'live', '--cycle', '0', '--sealed-at', '2026-12-22T10:00:00.000Z', '--input', sealInput, '--out', rootSeal], { encoding: 'utf8' }).status, 0);
-  const rootStatePath = resolve(fixtureRoot, 'state-root.json');
-  writeFileSync(rootStatePath, JSON.stringify({
-    ...baseCliState,
-    snapshot: rootSnap,
-    agent_a_verdict: makeVerdict(rootSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
-    agent_b_blind_bundle: JSON.parse(readFileSync(rootBlind, 'utf8')).bundle,
-    agent_b_blind_seal: JSON.parse(readFileSync(rootSeal, 'utf8')),
-    agent_b_verdict: makeVerdict(rootSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
-  }));
+  const freeze = (name, report) => {
+    const rootMetaPath = resolve(fixtureRoot, `meta-${name}.json`);
+    writeFileSync(rootMetaPath, JSON.stringify({ ...metaNoGate, gate_result: report }));
+    const rootSnapPath = resolve(fixtureRoot, `snapshot-${name}.json`);
+    assert.equal(spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', rootMetaPath, '--expected-rule-sha256', RULE_SHA, '--out', rootSnapPath], { encoding: 'utf8' }).status, 0);
+    const rootSnap = JSON.parse(readFileSync(rootSnapPath, 'utf8'));
+    assert.deepEqual(rootSnap.gate_result.files.map((file) => file.path), rawCliSnap.effective_changes.filter((change) => change.status !== 'D').map((change) => change.path).sort());
+    const rootBlind = resolve(fixtureRoot, `blind-${name}.json`);
+    assert.equal(spawnSync(process.execPath, [cliPath, 'bundle', '--snapshot', rootSnapPath, '--role', 'agent-b-blind', '--sentinels', sentinelsPath, '--out', rootBlind], { encoding: 'utf8' }).status, 0);
+    const rootSeal = resolve(fixtureRoot, `seal-${name}.json`);
+    assert.equal(spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', rootSnapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--model-family', 'family-beta', '--origin', 'live', '--cycle', '0', '--sealed-at', '2026-12-22T10:00:00.000Z', '--input', sealInput, '--out', rootSeal], { encoding: 'utf8' }).status, 0);
+    const rootStatePath = resolve(fixtureRoot, `state-${name}.json`);
+    writeFileSync(rootStatePath, JSON.stringify({
+      ...baseCliState,
+      snapshot: rootSnap,
+      agent_a_verdict: makeVerdict(rootSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
+      agent_b_blind_bundle: JSON.parse(readFileSync(rootBlind, 'utf8')).bundle,
+      agent_b_blind_seal: JSON.parse(readFileSync(rootSeal, 'utf8')),
+      agent_b_verdict: makeVerdict(rootSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
+    }));
+    return rootStatePath;
+  };
+  const rootStatePath = freeze('root', frozenReport);
   const verifyAt = (root, env = {}) => {
     const run = spawnSync(process.execPath, [cliPath, 'verify', '--state', rootStatePath, '--repo', root, '--base', initialHead, '--live-meta', metaNoGatePath, '--run-gate=true', '--gate-cli', echoGatePath, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8', env: { ...process.env, ...env } });
     return { exit: run.status, ...JSON.parse(run.stdout) };
@@ -1209,6 +1214,51 @@ try {
   } finally {
     rmSync(otherParent, { recursive: true, force: true });
   }
+  const packageRoot = resolve(fixtureRoot, 'package');
+  const packagePdd = resolve(fixtureRoot, 'pdd');
+  writeFileSync(packagePdd, `#!/bin/sh\nif [ "$2" = "--sha256" ]; then echo ${RULE_SHA}; else echo '${RULE_TEXT.trim()}'; fi\n`);
+  chmodSync(packagePdd, 0o755);
+  const analyzersAt = (directory) => {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(resolve(directory, 'package.json'), JSON.stringify({ name: 'pdd-analyzers', version: '0.4.0' }));
+    writeFileSync(resolve(directory, 'analyze.mjs'), [
+      "import { createHash } from 'node:crypto';",
+      "import { readFileSync } from 'node:fs';",
+      "const files = process.argv.slice(2).map((path) => ({ path, status: 'clean', sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), findings: [], inventory: [] }));",
+      "process.stdout.write(JSON.stringify({ schema: 'pdd-analyzers/1', analyzer: { version: '0.4.0' }, files }));",
+      '',
+    ].join('\n'));
+    return directory;
+  };
+  let cases = 0;
+  const packagedAt = (pluginDir) => {
+    cpSync(taskReviewDir, resolve(pluginDir, 'task-review'), { recursive: true });
+    mkdirSync(resolve(pluginDir, 'cli'));
+    for (const name of ['zero-comment-gate.mjs', 'zero-comment-gate-messages.json']) cpSync(resolve(taskReviewDir, '../cli', name), resolve(pluginDir, 'cli', name));
+    return (analyzers) => {
+      cases += 1;
+      const env = { ...process.env, SHIPGUARD_PDD: packagePdd };
+      delete env.SHIPGUARD_ANALYZERS;
+      if (analyzers) env.SHIPGUARD_ANALYZERS = analyzers;
+      const live = frozenReport.files.map((entry) => entry.path);
+      const report = JSON.parse(execFileSync(process.execPath, [resolve(pluginDir, 'cli/zero-comment-gate.mjs'), '--rule-sha256', RULE_SHA, ...live], { cwd: repoDir, encoding: 'utf8', env }));
+      const run = spawnSync(process.execPath, [resolve(pluginDir, 'task-review/cli.mjs'), 'verify', '--state', freeze(`package-${cases}`, report), '--repo', repoDir, '--base', initialHead, '--live-meta', metaNoGatePath, '--run-gate=true', '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8', env });
+      const verdict = JSON.parse(run.stdout);
+      assert.equal(run.status, 0, JSON.stringify(verdict.errors));
+      assert.equal(verdict.real_approval, verdict.gate_run.bundled_gate);
+      assert.equal(verdict.warnings.some((w) => w.code === 'gate_not_bundled'), !verdict.real_approval);
+      return verdict.real_approval;
+    };
+  };
+  const packagedAnalyzers = analyzersAt(resolve(packageRoot, 'analyzers'));
+  const verifyPackaged = packagedAt(resolve(packageRoot, 'plugins/shipguard'));
+  assert.equal(verifyPackaged(), true);
+  assert.equal(verifyPackaged(packagedAnalyzers), true);
+  assert.equal(verifyPackaged(analyzersAt(resolve(packageRoot, 'elsewhere/analyzers'))), false);
+  assert.equal(packagedAt(resolve(packageRoot, 'shipguard/2.0.0'))(packagedAnalyzers), false);
+  analyzersAt(resolve(packageRoot, 'plugins/shipguard/analyzers/pdd-analyzers'));
+  assert.equal(verifyPackaged(), true);
+  assert.equal(verifyPackaged(packagedAnalyzers), false);
   const preloadPath = resolve(fixtureRoot, 'preload.mjs');
   const preloadMarker = resolve(fixtureRoot, 'preload-ran');
   writeFileSync(preloadPath, `import { writeFileSync } from 'node:fs';\nif (process.argv[1]?.endsWith('gate-fixture.mjs')) writeFileSync(${JSON.stringify(preloadMarker)}, 'ran');\n`);

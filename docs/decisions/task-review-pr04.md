@@ -762,3 +762,20 @@ The requester asked to fix the common causes, so that an uncertain reading never
 - No file was changed.
 
 **Format for LaFamille #524/#525.** There is no new code. A `.yaml` or `.yml` file outside the subset is now indeterminate, even when it names no option. Before, it was indeterminate only when it named one. The author can rewrite it inside the subset; otherwise the review stops before B.
+
+### 25. The analyzers of an extracted release bundle are the shipped ones
+
+- **Observed.** On a bundle built from `main` `2e18b061` with `release_evidence.py build`, an otherwise complete review never reached `real_approval`. The bundle keeps the analyzers in `analyzers/` at its root. `verify` and the default of the gate only knew `analyzers/pdd-analyzers` inside the plugin, a directory that a bundle does not hold.
+
+| Bundle | `SHIPGUARD_ANALYZERS` | Before | Now |
+|---|---|---|---|
+| as built | unset | blocked, analyzers not found | real approval |
+| as built | its own `analyzers/` | `approved`, `gate_not_bundled` | real approval |
+| as built | a directory outside the bundle | `gate_not_bundled` | unchanged |
+| analyzers also copied into the plugin | unset | real approval | unchanged |
+| analyzers also copied into the plugin | `analyzers/` at the root | `gate_not_bundled` | unchanged |
+
+- **Choice.** One function of the gate, `shippedAnalyzers()`, names the shipped directory. The gate uses it as its default and `verify` compares the report with it, so the two cannot diverge. It returns `analyzers/` two levels above the plugin only when the plugin is at `plugins/shipguard` of that same tree and holds no analyzers of its own. Otherwise it returns the directory inside the plugin, as before.
+- **What stays refused.** Another gate program, analyzers from outside the bundle, and a plugin copied to a host cache with an `analyzers` directory two levels above it. As before, the check binds a location in the shipped tree. The bytes of the bundle are verified by the manifest and its attestation, before this check.
+- **Rejected.** Moving the analyzers inside the plugin in the bundle: the manifest names `analyzers` as a component and installers read that path. Shipping them twice: two copies can differ. Accepting whatever `SHIPGUARD_ANALYZERS` names: that is the bypass closed in decision 15. A separate module for the path: the gate imports only Node built-ins, which its test requires.
+- **Limit.** A plugin installed in a host cache does not hold installed analyzers. A review run from there with `SHIPGUARD_ANALYZERS` still gives `approved` with `real_approval: false`. Run `task-review` from the extracted bundle for a real approval.

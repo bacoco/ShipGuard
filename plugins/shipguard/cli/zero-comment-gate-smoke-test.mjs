@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -105,7 +105,8 @@ try {
     assert.equal(lie.exit, 2, name);
     assert.equal(lie.analyzers.status, 'failed', name);
   }
-  assert.equal(gate(['--analyzers', canned('honest', { status: 'clean', sha256: shaOf('x = 1  # c\n') }, 0), bad]).exit, 0, 'a consistent report is accepted');
+  const honest = canned('honest', { status: 'clean', sha256: shaOf('x = 1  # c\n') }, 0);
+  assert.equal(gate(['--analyzers', honest, bad]).exit, 0, 'a consistent report is accepted');
 
   const moving = fake('moving', [
     'import { readFileSync, appendFileSync } from "node:fs";',
@@ -116,6 +117,19 @@ try {
     'process.stdout.write(JSON.stringify({ schema: "pdd-analyzers/1", analyzer: { name: "pdd-analyzers", version: "9.9.9" }, files: [{ path, sha256, status: "clean", findings: [], inventory: [] }] }));',
     '',
   ].join('\n'));
+  const packaged = join(temp, 'package');
+  const installed = directory => {
+    const cli = join(directory, 'cli');
+    mkdirSync(cli, { recursive: true });
+    for (const name of ['zero-comment-gate.mjs', 'zero-comment-gate-messages.json']) cpSync(join(import.meta.dirname, name), join(cli, name));
+    return join(cli, 'zero-comment-gate.mjs');
+  };
+  const released = installed(join(packaged, 'plugins/shipguard'));
+  assert.equal(gate([ok], {}, released).analyzers.status, 'unavailable');
+  cpSync(honest, join(packaged, 'analyzers'), { recursive: true });
+  assert.equal(gate([bad], {}, released).analyzers.path, realpathSync(join(packaged, 'analyzers')));
+  assert.equal(gate([bad], {}, released).exit, 0);
+  assert.equal(gate([bad], {}, installed(join(packaged, 'shipguard/2.0.0'))).analyzers.status, 'unavailable');
   const stale = gate(['--analyzers', moving, file('moving.py', 'x = 1\n')]);
   assert.equal(stale.files[0].stale, true);
   assert.equal(stale.summary.stale, 1);

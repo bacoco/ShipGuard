@@ -147,7 +147,7 @@ function fail(code, errorCode) {
   process.exitCode = code;
 }
 
-function main() {
+async function main() {
   const { command, flags } = parseArgs(process.argv.slice(2));
 
   try {
@@ -346,7 +346,6 @@ function main() {
       });
       const targetFiles = collectGateTargetFiles(state.current_snapshot, resolve(flags.repo));
       const bundledGatePath = resolve(import.meta.dirname, '../cli/zero-comment-gate.mjs');
-      const bundledAnalyzersPath = resolve(import.meta.dirname, '../analyzers/pdd-analyzers');
       const gateRun = { ran_by_verify: false, files: targetFiles.length, gate_cli: null, gate_cli_sha256: null, bundled_gate: false };
       if (runGate) {
         const gateCliPath = resolve(flags['gate-cli'] ?? bundledGatePath);
@@ -380,11 +379,14 @@ function main() {
           generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
         });
       }
-      if (gateRun.ran_by_verify && existsSync(bundledGatePath) && existsSync(bundledAnalyzersPath)) {
+      if (gateRun.ran_by_verify && existsSync(bundledGatePath)) {
+        const { shippedAnalyzers } = await import('../cli/zero-comment-gate.mjs');
+        const bundledAnalyzersPath = shippedAnalyzers();
         const reportedAnalyzers = effectiveGateResult?.analyzers?.path;
         gateRun.bundled_gate = gateRun.gate_cli_sha256 === sha256Hex(readFileSync(bundledGatePath))
           && typeof reportedAnalyzers === 'string'
           && existsSync(reportedAnalyzers)
+          && existsSync(bundledAnalyzersPath)
           && realpathSync(reportedAnalyzers) === realpathSync(bundledAnalyzersPath);
       }
       state.gate_result = effectiveGateResult;

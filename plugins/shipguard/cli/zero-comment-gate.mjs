@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -17,11 +17,20 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 class Usage extends Error {}
 
+export function shippedAnalyzers() {
+  const plugin = resolve(import.meta.dirname, '..');
+  const release = resolve(plugin, '../..');
+  const source = resolve(plugin, 'analyzers/pdd-analyzers');
+  const packaged = resolve(release, 'analyzers');
+  const released = plugin === resolve(release, 'plugins/shipguard') && !existsSync(source) && existsSync(packaged);
+  return released ? packaged : source;
+}
+
 export function options(argv, env = process.env) {
   const chosen = {
     pdd: env.SHIPGUARD_PDD || 'pdd',
     expected: env.SHIPGUARD_RULE_SHA256 || null,
-    analyzers: env.SHIPGUARD_ANALYZERS || resolve(import.meta.dirname, '../analyzers/pdd-analyzers'),
+    analyzers: env.SHIPGUARD_ANALYZERS || shippedAnalyzers(),
     files: [],
   };
   const keys = { '--pdd': 'pdd', '--rule-sha256': 'expected', '--analyzers': 'analyzers' };
