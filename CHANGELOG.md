@@ -3,10 +3,15 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..0c608659a6787160f8d41043fe3c773e2bbeea10`.
+covering `v2.19.0..ca5e43d24dc9d9f836bc627c44db39c1fa1e962c`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.15.0 (`ca5e43d`)
+- Extend the 2.19.1 entries through 766468d (`7510c96`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`766468d`)
+- Read programs after a brace expansion and stop Node options at the separator (D24, review) (`e65ed44`)
+- Extend the 2.19.1 entries through 0c60865 (`a919830`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`0c60865`)
 - Extend the 2.19.1 entries through 7d3881a (`ccf37af`)
 - Pin release inputs to pdd-analyzers 0.14.0 (`7d3881a`)
