@@ -2354,6 +2354,214 @@
    ],
    "unread": 0,
    "unproven": 2
+  },
+  {
+   "name": "a jump outside a loop",
+   "file": "a.py",
+   "lines": [
+    "if a:",
+    "    break",
+    "x = 1",
+    ""
+   ],
+   "status": "clean",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "a jump outside a loop in a document",
+   "file": "a.md",
+   "lines": [
+    "# Demo",
+    "",
+    "```python",
+    "if not rows:",
+    "    continue",
+    "```",
+    "",
+    "```js",
+    "continue;",
+    "```",
+    ""
+   ],
+   "status": "clean",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "finally and exits",
+   "file": "a.py",
+   "lines": [
+    "def f(db, dry):",
+    "    try:",
+    "        q = \"SELECT a FROM t -- shown\"",
+    "        print(q)",
+    "        q = \"SELECT 1\"",
+    "    finally:",
+    "        r = \"SELECT a FROM t -- one\"",
+    "    db.execute(q)",
+    "    db.execute(r)",
+    "    if dry:",
+    "        q = \"SELECT a FROM t -- shown\"",
+    "        print(q)",
+    "        sys.exit(0)",
+    "    db.execute(q)",
+    ""
+   ],
+   "status": "violations",
+   "findings": [
+    [
+     "comment",
+     7,
+     30
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "finally and exits of JavaScript",
+   "file": "a.mjs",
+   "lines": [
+    "function f(dry) {",
+    "  let q, r;",
+    "  try { q = 'SELECT a FROM t -- shown'; log(q); q = 'SELECT 1'; } finally { r = 'SELECT a FROM t -- one'; }",
+    "  db.query(q);",
+    "  db.query(r);",
+    "  if (dry) { q = 'SELECT a FROM t -- shown'; log(q); process.exit(0); }",
+    "  db.query(q);",
+    "}",
+    ""
+   ],
+   "status": "violations",
+   "findings": [
+    [
+     "comment",
+     3,
+     98
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "an expected call is only listed",
+   "file": "a.py",
+   "lines": [
+    "from unittest.mock import call",
+    "run.assert_called_once_with(\"ls # shown\", shell=True)",
+    "assert m.mock_calls == [call([\"bash\", \"-c\", \"ls # shown\"])]",
+    "session.execute(\"Select the first item from the list -- shown\")",
+    "element.evaluate(\"a//b\")",
+    ""
+   ],
+   "status": "clean",
+   "findings": [],
+   "unread": 0,
+   "unproven": 4
+  },
+  {
+   "name": "imported launchers",
+   "file": "a.py",
+   "lines": [
+    "from subprocess import check_output as out, run",
+    "import subprocess as s",
+    "run([\"bash\", \"-c\", \"ls # one\"])",
+    "out([\"bash\", \"-c\", \"ls # two\"])",
+    "s.run(\"ls # three\", shell=True)",
+    "play = lambda q: db.execute(q)",
+    "play(\"SELECT a FROM t -- four\")",
+    ""
+   ],
+   "status": "violations",
+   "findings": [
+    [
+     "comment",
+     3,
+     24
+    ],
+    [
+     "comment",
+     4,
+     24
+    ],
+    [
+     "comment",
+     5,
+     11
+    ],
+    [
+     "comment",
+     7,
+     23
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "lists and dictionaries changed in place are only listed",
+   "file": "a.py",
+   "lines": [
+    "def f(db):",
+    "    a = [\"SELECT a FROM t -- shown\", \"SELECT 1\"]",
+    "    a.pop(0)",
+    "    db.execute(a[0])",
+    "    d = {\"q\": \"SELECT a FROM t -- shown\"}",
+    "    d.update(q=\"SELECT 1\")",
+    "    db.execute(d[\"q\"])",
+    "class A:",
+    "    SQL = \"SELECT a FROM t -- shown\"",
+    "    def run(self, db):",
+    "        db.execute(self.SQL)",
+    "class B(A):",
+    "    pass",
+    "class C(B):",
+    "    SQL = \"SELECT 1\"",
+    "class D:",
+    "    SQL = \"SELECT a FROM t -- one\"",
+    "    def run(self, db):",
+    "        db.execute(self.SQL)",
+    ""
+   ],
+   "status": "violations",
+   "findings": [
+    [
+     "comment",
+     17,
+     28
+    ]
+   ],
+   "unread": 0,
+   "unproven": 3
+  },
+  {
+   "name": "lists and objects changed in place are only listed in JavaScript",
+   "file": "a.mjs",
+   "lines": [
+    "const a = ['SELECT a FROM t -- shown', 'SELECT 1'];",
+    "a.shift();",
+    "db.query(a[0]);",
+    "const o = { q: 'SELECT a FROM t -- shown' };",
+    "Object.assign(o, { q: 'SELECT 1' });",
+    "db.query(o.q);",
+    "class A { text = 'SELECT a FROM t -- shown'; run() { db.query(this.text); } }",
+    "class B extends A { text = 'SELECT 1'; }",
+    "require('child_process').execSync('ls # one');",
+    ""
+   ],
+   "status": "violations",
+   "findings": [
+    [
+     "comment",
+     9,
+     39
+    ]
+   ],
+   "unread": 0,
+   "unproven": 3
   }
  ]
 }
