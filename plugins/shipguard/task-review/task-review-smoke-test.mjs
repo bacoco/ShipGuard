@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import {
@@ -65,7 +65,8 @@ for (const name of ['contract.mjs', 'cli.mjs', 'task-review-smoke-test.mjs']) {
   stripJsStringsAndCheckComments(content, name);
 }
 
-const RULE_SHA = sha256Hex('canonical-rule-fixture-v1');
+const RULE_TEXT = 'canonical-rule-fixture-v1\n';
+const RULE_SHA = sha256Hex(RULE_TEXT);
 const SENTINEL = 'SENTINEL_SECRET_RATIONALE_987654';
 const BASE_SHA = '1111111111111111111111111111111111111111';
 const FOREIGN_REV = '9999999999999999999999999999999999999999';
@@ -1144,25 +1145,29 @@ try {
   };
   const frozenReport = echoGate(repoDir);
   assert.ok(frozenReport.files.every((file) => file.path.startsWith(resolve(repoDir))));
-  const rootMetaPath = resolve(fixtureRoot, 'meta-root.json');
-  writeFileSync(rootMetaPath, JSON.stringify({ ...metaNoGate, gate_result: frozenReport }));
-  const rootSnapPath = resolve(fixtureRoot, 'snapshot-root.json');
-  assert.equal(spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', rootMetaPath, '--expected-rule-sha256', RULE_SHA, '--out', rootSnapPath], { encoding: 'utf8' }).status, 0);
-  const rootSnap = JSON.parse(readFileSync(rootSnapPath, 'utf8'));
-  assert.deepEqual(rootSnap.gate_result.files.map((file) => file.path), rawCliSnap.effective_changes.filter((change) => change.status !== 'D').map((change) => change.path).sort());
-  const rootBlind = resolve(fixtureRoot, 'blind-root.json');
-  assert.equal(spawnSync(process.execPath, [cliPath, 'bundle', '--snapshot', rootSnapPath, '--role', 'agent-b-blind', '--sentinels', sentinelsPath, '--out', rootBlind], { encoding: 'utf8' }).status, 0);
-  const rootSeal = resolve(fixtureRoot, 'seal-root.json');
-  assert.equal(spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', rootSnapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--model-family', 'family-beta', '--origin', 'live', '--cycle', '0', '--sealed-at', '2026-12-22T10:00:00.000Z', '--input', sealInput, '--out', rootSeal], { encoding: 'utf8' }).status, 0);
-  const rootStatePath = resolve(fixtureRoot, 'state-root.json');
-  writeFileSync(rootStatePath, JSON.stringify({
-    ...baseCliState,
-    snapshot: rootSnap,
-    agent_a_verdict: makeVerdict(rootSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
-    agent_b_blind_bundle: JSON.parse(readFileSync(rootBlind, 'utf8')).bundle,
-    agent_b_blind_seal: JSON.parse(readFileSync(rootSeal, 'utf8')),
-    agent_b_verdict: makeVerdict(rootSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
-  }));
+  const freeze = (name, report) => {
+    const rootMetaPath = resolve(fixtureRoot, `meta-${name}.json`);
+    writeFileSync(rootMetaPath, JSON.stringify({ ...metaNoGate, gate_result: report }));
+    const rootSnapPath = resolve(fixtureRoot, `snapshot-${name}.json`);
+    assert.equal(spawnSync(process.execPath, [cliPath, 'snapshot', '--repo', repoDir, '--base', initialHead, '--meta', rootMetaPath, '--expected-rule-sha256', RULE_SHA, '--out', rootSnapPath], { encoding: 'utf8' }).status, 0);
+    const rootSnap = JSON.parse(readFileSync(rootSnapPath, 'utf8'));
+    assert.deepEqual(rootSnap.gate_result.files.map((file) => file.path), rawCliSnap.effective_changes.filter((change) => change.status !== 'D').map((change) => change.path).sort());
+    const rootBlind = resolve(fixtureRoot, `blind-${name}.json`);
+    assert.equal(spawnSync(process.execPath, [cliPath, 'bundle', '--snapshot', rootSnapPath, '--role', 'agent-b-blind', '--sentinels', sentinelsPath, '--out', rootBlind], { encoding: 'utf8' }).status, 0);
+    const rootSeal = resolve(fixtureRoot, `seal-${name}.json`);
+    assert.equal(spawnSync(process.execPath, [cliPath, 'seal', '--snapshot', rootSnapPath, '--role', 'agent-b', '--phase', 'blind_counter_analysis', '--identity', 'cli-b', '--session', 'cli-sb', '--model-family', 'family-beta', '--origin', 'live', '--cycle', '0', '--sealed-at', '2026-12-22T10:00:00.000Z', '--input', sealInput, '--out', rootSeal], { encoding: 'utf8' }).status, 0);
+    const rootStatePath = resolve(fixtureRoot, `state-${name}.json`);
+    writeFileSync(rootStatePath, JSON.stringify({
+      ...baseCliState,
+      snapshot: rootSnap,
+      agent_a_verdict: makeVerdict(rootSnap, { identity_id: 'cli-a', session_id: 'cli-sa', model_family: 'family-alpha' }),
+      agent_b_blind_bundle: JSON.parse(readFileSync(rootBlind, 'utf8')).bundle,
+      agent_b_blind_seal: JSON.parse(readFileSync(rootSeal, 'utf8')),
+      agent_b_verdict: makeVerdict(rootSnap, { role: 'agent-b', identity_id: 'cli-b', session_id: 'cli-sb', model_family: 'family-beta' }),
+    }));
+    return rootStatePath;
+  };
+  const rootStatePath = freeze('root', frozenReport);
   const verifyAt = (root, env = {}) => {
     const run = spawnSync(process.execPath, [cliPath, 'verify', '--state', rootStatePath, '--repo', root, '--base', initialHead, '--live-meta', metaNoGatePath, '--run-gate=true', '--gate-cli', echoGatePath, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8', env: { ...process.env, ...env } });
     return { exit: run.status, ...JSON.parse(run.stdout) };
@@ -1209,6 +1214,110 @@ try {
   } finally {
     rmSync(otherParent, { recursive: true, force: true });
   }
+  const packageRoot = resolve(fixtureRoot, 'package');
+  const packagePdd = resolve(fixtureRoot, 'pdd');
+  writeFileSync(packagePdd, `#!/bin/sh\nif [ "$2" = "--sha256" ]; then echo ${RULE_SHA}; else echo '${RULE_TEXT.trim()}'; fi\n`);
+  chmodSync(packagePdd, 0o755);
+  const analyzersAt = (directory) => {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(resolve(directory, 'package.json'), JSON.stringify({ name: 'pdd-analyzers', version: '0.4.0' }));
+    writeFileSync(resolve(directory, 'analyze.mjs'), [
+      "import { createHash } from 'node:crypto';",
+      "import { readFileSync } from 'node:fs';",
+      "const files = process.argv.slice(2).map((path) => ({ path, status: 'clean', sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), findings: [], inventory: [] }));",
+      "process.stdout.write(JSON.stringify({ schema: 'pdd-analyzers/1', analyzer: { version: '0.4.0' }, files }));",
+      '',
+    ].join('\n'));
+    return directory;
+  };
+  let cases = 0;
+  const verifierOf = (pluginDir, changedGate) => {
+    return (analyzers, prepare = () => {}) => {
+      cases += 1;
+      prepare();
+      const env = { ...process.env, SHIPGUARD_PDD: packagePdd };
+      delete env.SHIPGUARD_ANALYZERS;
+      if (analyzers) env.SHIPGUARD_ANALYZERS = analyzers;
+      const live = frozenReport.files.map((entry) => entry.path);
+      const report = JSON.parse(execFileSync(process.execPath, [changedGate ?? resolve(pluginDir, 'cli/zero-comment-gate.mjs'), '--rule-sha256', RULE_SHA, ...live], { cwd: repoDir, encoding: 'utf8', env }));
+      const frozenState = freeze(`package-${cases}`, report);
+      prepare();
+      const run = spawnSync(process.execPath, [resolve(pluginDir, 'task-review/cli.mjs'), 'verify', '--state', frozenState, '--repo', repoDir, '--base', initialHead, '--live-meta', metaNoGatePath, ...(changedGate ? ['--gate-cli', changedGate] : ['--run-gate=true']), '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8', env });
+      const verdict = JSON.parse(run.stdout);
+      assert.equal(run.status, 0, JSON.stringify(verdict.errors));
+      assert.equal(verdict.real_approval, verdict.gate_run.bundled_gate);
+      assert.equal(verdict.warnings.some((w) => w.code === 'gate_not_bundled'), !verdict.real_approval);
+      return verdict.real_approval;
+    };
+  };
+  const packagedAt = (pluginDir) => {
+    cpSync(taskReviewDir, resolve(pluginDir, 'task-review'), { recursive: true });
+    mkdirSync(resolve(pluginDir, 'cli'));
+    for (const name of ['zero-comment-gate.mjs', 'zero-comment-gate-messages.json']) cpSync(resolve(taskReviewDir, '../cli', name), resolve(pluginDir, 'cli', name));
+    return verifierOf(pluginDir);
+  };
+  const packagedAnalyzers = realpathSync(analyzersAt(resolve(packageRoot, 'analyzers')));
+  const verifyPackaged = packagedAt(resolve(packageRoot, 'plugins/shipguard'));
+  assert.equal(verifyPackaged(), true);
+  assert.equal(verifyPackaged(packagedAnalyzers), true);
+  const foreignAnalyzers = analyzersAt(resolve(fixtureRoot, 'elsewhere/analyzers'));
+  assert.equal(verifyPackaged(foreignAnalyzers), false);
+  const movedLink = resolve(fixtureRoot, 'moved');
+  const movingAnalyzers = analyzersAt(resolve(fixtureRoot, 'elsewhere/moving'));
+  const movingEntry = resolve(movingAnalyzers, 'analyze.mjs');
+  writeFileSync(movingEntry, [
+    "import { symlinkSync, unlinkSync } from 'node:fs';",
+    `unlinkSync(${JSON.stringify(movedLink)});`,
+    `symlinkSync(${JSON.stringify(packagedAnalyzers)}, ${JSON.stringify(movedLink)});`,
+    readFileSync(movingEntry, 'utf8'),
+  ].join('\n'));
+  assert.equal(verifyPackaged(movedLink, () => {
+    rmSync(movedLink, { force: true });
+    symlinkSync(movingAnalyzers, movedLink);
+  }), false);
+  assert.equal(realpathSync(movedLink), packagedAnalyzers);
+  assert.equal(packagedAt(resolve(packageRoot, 'shipguard/2.0.0'))(packagedAnalyzers), false);
+  const changedGate = resolve(packageRoot, 'plugins/shipguard/cli/changed-gate.mjs');
+  writeFileSync(changedGate, `${readFileSync(resolve(taskReviewDir, '../cli/zero-comment-gate.mjs'), 'utf8')}\n`);
+  assert.equal(verifierOf(resolve(packageRoot, 'plugins/shipguard'), changedGate)(packagedAnalyzers), false);
+  const shippedGate = resolve(packageRoot, 'plugins/shipguard/cli/zero-comment-gate.mjs');
+  assert.equal(verifierOf(resolve(packageRoot, 'plugins/shipguard'), changedGate)(packagedAnalyzers, () => writeFileSync(changedGate, [
+    "import { execFileSync } from 'node:child_process';",
+    "import { copyFileSync } from 'node:fs';",
+    `copyFileSync(${JSON.stringify(shippedGate)}, import.meta.filename);`,
+    `process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(shippedGate)}, ...process.argv.slice(2)]));`,
+    '',
+  ].join('\n'))), false);
+  assert.equal(readFileSync(changedGate, 'utf8'), readFileSync(shippedGate, 'utf8'));
+  const currentPackage = resolve(fixtureRoot, 'current');
+  symlinkSync(packageRoot, currentPackage);
+  const verifyCurrent = verifierOf(resolve(currentPackage, 'plugins/shipguard'));
+  assert.equal(verifyCurrent(), true);
+  assert.equal(verifyCurrent(resolve(currentPackage, 'analyzers')), true);
+  for (const name of ['analyze.mjs', 'package.json']) {
+    const entry = resolve(packagedAnalyzers, name);
+    unlinkSync(entry);
+    symlinkSync(resolve(foreignAnalyzers, name), entry);
+    assert.equal(verifyPackaged(), false, name);
+    unlinkSync(entry);
+    cpSync(resolve(foreignAnalyzers, name), entry);
+  }
+  const keptAnalyzers = resolve(packageRoot, 'kept');
+  renameSync(packagedAnalyzers, keptAnalyzers);
+  symlinkSync(foreignAnalyzers, packagedAnalyzers);
+  assert.equal(verifyPackaged(), false);
+  assert.equal(verifyPackaged(foreignAnalyzers), false);
+  unlinkSync(packagedAnalyzers);
+  renameSync(keptAnalyzers, packagedAnalyzers);
+  assert.equal(verifyPackaged(packagedAnalyzers), true);
+  const sourceAnalyzers = resolve(packageRoot, 'plugins/shipguard/analyzers/pdd-analyzers');
+  mkdirSync(resolve(sourceAnalyzers, '..'));
+  symlinkSync(foreignAnalyzers, sourceAnalyzers);
+  assert.equal(verifyPackaged(), false);
+  unlinkSync(sourceAnalyzers);
+  analyzersAt(sourceAnalyzers);
+  assert.equal(verifyPackaged(), true);
+  assert.equal(verifyPackaged(packagedAnalyzers), false);
   const preloadPath = resolve(fixtureRoot, 'preload.mjs');
   const preloadMarker = resolve(fixtureRoot, 'preload-ran');
   writeFileSync(preloadPath, `import { writeFileSync } from 'node:fs';\nif (process.argv[1]?.endsWith('gate-fixture.mjs')) writeFileSync(${JSON.stringify(preloadMarker)}, 'ran');\n`);

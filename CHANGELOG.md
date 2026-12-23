@@ -3,10 +3,42 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..43ad237464b35fdb08d0ccd52e666c6c5e0800cf`.
+covering `v2.19.0..4f67b57c836da4efc478fd6d98b6f9a94895daca`.
 
 ### Changes
 
+- Take the fingerprint of the gate before running it (decision 25, review) (`4f67b57`)
+- Extend the 2.19.1 entries through c99093d (`4aee702`)
+- Resolve the analyzers directory before running it (decision 25, review) (`c99093d`)
+- Extend the 2.19.1 entries through cebd2ad (`e7fda84`)
+- Check bundles through the default gate and complete the D24 evidence (`cebd2ad`)
+- Test that a changed gate gets no real approval (`1237dc1`)
+- Require the shipped analyzers to be physically in the plugin tree (decision 25, review) (`09b3578`)
+- Show a release bundle before and after decision 25 (`ed48144`)
+- Recognize the analyzers of an extracted release bundle (task review, decision 25) (`8741c13`)
+- Extend the 2.19.1 entries through 43ad237 (`8162c0f`)
+- Record the verified target branch on trial #323 (`6b9850e`)
+- Verify the live PR target, retain criss-cross merges and fail on missing analyzers (#319) (`53a5af8`)
+- Show coverage and findings together in the trial capture (`91dcba3`)
+- Distinguish complete, incomplete and unavailable PR checks (#319) (`e8ca623`)
+- Capture local check of the GitHub merge on trial #323 (`5ce6fba`)
+- Check a newer base and retain partial results on parser failure (#319) (`9022352`)
+- Report PR head and verified merge findings with the trusted ShipGuard gate (#319) (`3684811`)
+- Announce readiness from inside the synchronous loop (`ff55334`)
+- Show the cases of the second review before and after (`7f9aaeb`)
+- Prove the published content before replacing or releasing a copy (`32590cd`)
+- Honor the keep options everywhere and prove the late write (`aefb838`)
+- Keep a link in a preparation folder and refuse a shallow history (`312c6d5`)
+- Never read a user name as a GitHub host (`31d9630`)
+- Release fixtures that fail during preparation or are written after a kill (`fcbf86b`)
+- Count only GitHub hosts and never follow a linked preparation folder (`6ddf6a8`)
+- Recover older tool versions from GitHub instead of local backups (`dcb2439`)
+- Release the fixtures of six more smoke tests after a failure (`e5c577a`)
+- Move the comments of six more smoke tests to docs/decisions (`2d42647`)
+- Release the temporary folders of seven smoke tests (`e189054`)
+- Move the comments of seven smoke tests to docs/decisions (`66b8cbd`)
+- Keep one restorable version per refreshed project tool (`b7999db`)
+- Move the comments of the CLI and its copies test to docs/decisions (`347158c`)
 - Pin release inputs to pdd-analyzers 0.19.0 (`43ad237`)
 - Extend the 2.19.1 entries through 30b8fc1 (`cf51954`)
 - Pin release inputs to pdd-analyzers 0.18.0 (`30b8fc1`)

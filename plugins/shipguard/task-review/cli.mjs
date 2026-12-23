@@ -147,7 +147,7 @@ function fail(code, errorCode) {
   process.exitCode = code;
 }
 
-function main() {
+async function main() {
   const { command, flags } = parseArgs(process.argv.slice(2));
 
   try {
@@ -346,14 +346,13 @@ function main() {
       });
       const targetFiles = collectGateTargetFiles(state.current_snapshot, resolve(flags.repo));
       const bundledGatePath = resolve(import.meta.dirname, '../cli/zero-comment-gate.mjs');
-      const bundledAnalyzersPath = resolve(import.meta.dirname, '../analyzers/pdd-analyzers');
       const gateRun = { ran_by_verify: false, files: targetFiles.length, gate_cli: null, gate_cli_sha256: null, bundled_gate: false };
       if (runGate) {
         const gateCliPath = resolve(flags['gate-cli'] ?? bundledGatePath);
+        gateRun.gate_cli_sha256 = existsSync(gateCliPath) ? sha256Hex(readFileSync(gateCliPath)) : null;
         const liveReport = targetFiles.length === 0 ? null : runGateCli(gateCliPath, resolve(flags.repo), targetFiles, expectedRuleSha256 ?? state.snapshot?.tool_binding?.rule_sha256);
         gateRun.ran_by_verify = targetFiles.length > 0;
         gateRun.gate_cli = gateCliPath;
-        gateRun.gate_cli_sha256 = existsSync(gateCliPath) ? sha256Hex(readFileSync(gateCliPath)) : null;
         effectiveGateResult = liveReport;
         state.current_snapshot = snapshotFromWorktree({
           repoPath: flags.repo,
@@ -380,12 +379,13 @@ function main() {
           generated: hasProp(liveMeta, 'generated') ? liveMeta.generated : (state.snapshot?.repo_state?.generated ?? []),
         });
       }
-      if (gateRun.ran_by_verify && existsSync(bundledGatePath) && existsSync(bundledAnalyzersPath)) {
+      if (gateRun.ran_by_verify && existsSync(bundledGatePath)) {
+        const { shippedAnalyzers } = await import('../cli/zero-comment-gate.mjs');
+        const bundledAnalyzersPath = shippedAnalyzers();
         const reportedAnalyzers = effectiveGateResult?.analyzers?.path;
         gateRun.bundled_gate = gateRun.gate_cli_sha256 === sha256Hex(readFileSync(bundledGatePath))
-          && typeof reportedAnalyzers === 'string'
-          && existsSync(reportedAnalyzers)
-          && realpathSync(reportedAnalyzers) === realpathSync(bundledAnalyzersPath);
+          && ['.', 'package.json', 'analyze.mjs'].map((name) => resolve(bundledAnalyzersPath, name)).every((path) => existsSync(path) && realpathSync(path) === path)
+          && reportedAnalyzers === bundledAnalyzersPath;
       }
       state.gate_result = effectiveGateResult;
       const evaluation = evaluateReviewState(state, {

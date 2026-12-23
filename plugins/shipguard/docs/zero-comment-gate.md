@@ -49,7 +49,7 @@ node plugins/shipguard/cli/zero-comment-gate.mjs [--pdd <command>] [--rule-sha25
 |---|---|---|
 | `--pdd` | `SHIPGUARD_PDD` | `pdd` on `PATH` |
 | `--rule-sha256` | `SHIPGUARD_RULE_SHA256` | none: the rule is only checked for self-consistency |
-| `--analyzers` | `SHIPGUARD_ANALYZERS` | `../analyzers/pdd-analyzers` next to the gate |
+| `--analyzers` | `SHIPGUARD_ANALYZERS` | the analyzers shipped with the gate: `../analyzers/pdd-analyzers` in a source tree, `analyzers/` at the root of an extracted release bundle |
 
 Rule check, on every run: the bytes printed by `pdd rule` must be UTF-8 text ending with a line feed,
 their SHA-256 must equal the lowercase hex printed by `pdd rule --sha256`, and, when an expected

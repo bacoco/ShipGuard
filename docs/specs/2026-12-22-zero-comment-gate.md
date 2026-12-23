@@ -756,16 +756,17 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
   - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
 - Evidence:
-  - `fixtures/compose-corpus.json` holds 144 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
+  - `fixtures/compose-corpus.json` holds 151 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
   - 2668 generated shell programs combine 23 ways to start a program with 33 shell constructs, with and without a comment. `bash` 5.2 ran each of them. Of the 1257 that ran a commented program, none is `clean`. Of the 1257 that ran the same program without a comment, 1190 are `clean` and none has a finding.
   - 7552 generated files combine 16 ways to run a program, 5 entry points and 8 notes. In the lists of arguments and folded commands, no shell, Python or other program holding a note written with `#` is `clean`. The remaining `clean` files hold text that is not a comment in the language that runs it, or fall under the limit on quoted texts inside a shell program.
   - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
 - Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
 - Second review, by an independent Codex on `802b7e4`: `command: |` without a text was `indeterminate`. Compose gives no argument there, so the file is `clean`. Three cases are added.
 - Review of `ccf37af8`, three corrections:
-  - A brace expansion can hold the interpreter only: Bash 3.2 and 5.2 run `{python3,} -c 'print(1) # why'` and `{env,python3} -c '…'`. The file was `clean` with the note unseen; `main` said `indeterminate`. The words after such an expansion are now read as arguments of a possible interpreter, and the file is `indeterminate` when one of them may be a program with a note. A program without a note, a file name followed by data, and an expansion without an interpreter stay `clean`.
+  - A brace expansion can hold the interpreter only: Bash 3.2 and 5.2 run `{python3,} -c 'print(1) # why'` and `{env,python3} -c '…'`. The file was `clean` with the note unseen; `main` said `indeterminate`. The words after such an expansion are now read as arguments of a possible interpreter, and the file is `indeterminate` when one of them may be a program with a note. A program without a note stays `clean` when no word may be read as a program that needs its spaces: `{python3,} -c 'print(1)'` is `clean`, `{python3,} -c 'print(1 + 2)'` stays `indeterminate` without a finding, as on `main` before. A file name followed by data and an expansion without an interpreter stay `clean`.
   - Node stops reading its options at `--`. `node -e '<program>' -- --eval` has one program; the search for a second one now stops there, so a here-document that this program only copies is data again. A program repeated before `--` stays `indeterminate`.
   - The words that follow are copied only for a word that may run a program. One command of 40,000 words took 1.7 s, and takes 0.6 s.
+  - Captures: [before](../screenshots/review4-303-before.png), [after](../screenshots/review4-303-after.png).
 - Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
 ## D25. A here-string given to `read` is an assignment
