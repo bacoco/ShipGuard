@@ -1,0 +1,19 @@
+name: PR comment report
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, closed]
+permissions: {}
+jobs:
+  report:
+    if: github.repository == 'bacoco/ShipGuard' && (github.event.action != 'closed' || github.event.pull_request.merged)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TRUSTED: ${{ github.workflow_sha }}
+    steps:
+      - run: git init -q
+      - run: git fetch --no-tags --no-recurse-submodules --depth=1 https://github.com/bacoco/ShipGuard.git "$TRUSTED"
+      - run: git checkout --detach "$TRUSTED"
+      - run: python3 -B -E -s scripts/pr_gate.py
+      - if: failure()
+        run: echo 'Check unavailable. No completed run. Check the trusted revision, PDD rule, analyzer and Git inputs in the job log.' >> "$GITHUB_STEP_SUMMARY"
