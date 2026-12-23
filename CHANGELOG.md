@@ -3,10 +3,37 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..d0d875bced3a38cd692c0b1ba477a21ecd8b4e59`.
+covering `v2.19.0..912897ee9f08841713ad181ae8907d2622b61aa7`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.16.2 (`912897e`)
+- Record the second review of this decision (`8bbc6d1`)
+- Extend the 2.19.1 entries through 815b039 (`808b12f`)
+- Pin release inputs to pdd-analyzers 0.16.1 (`815b039`)
+- Extend the 2.19.1 entries through fe4cb6d (`57d089a`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`fe4cb6d`)
+- Extend the 2.19.1 entries through dccc933 (`31fd5da`)
+- Pin release inputs to pdd-analyzers 0.15.0 (`dccc933`)
+- Record the second review of this decision (`957cfea`)
+- Extend the 2.19.1 entries through adf8e2c (`da99397`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`adf8e2c`)
+- Record the second review of this decision (`190e66e`)
+- Extend the 2.19.1 entries through dd9729b (`89ab2a3`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`dd9729b`)
+- Record the second review of this decision (`a389b21`)
+- Keep a text that a skipped command leaves as last argument (`7db7a59`)
+- Read a doubled quote in a text of a workflow expression (`292aa82`)
+- Accept an empty Compose command written as a block (`9719a1a`)
+- Refuse options placed after a redirection of declare (`fc26846`)
+- Follow split values, program variables and the last argument exactly (`e601cf5`)
+- State when the private input file can remain (`86d5959`)
+- Read numbers with a point and leave ordinary lists alone (`f86092b`)
+- Show why an equivalence case failed (`183c242`)
+- Refuse a split or program-naming value before a command (`8e0b7d4`)
+- Remove the private input file before Python starts (`5819315`)
+- Read long YAML texts in linear time and refuse more hidden notes (`a6f013e`)
+- Extend the 2.19.1 entries through d0d875b (`38067fd`)
 - Pin release inputs to pdd-analyzers 0.16.2 (`d0d875b`)
 - Accept a computed value in an assignment before a command (D29) (`e43f1fa`)
 - Extend the 2.19.1 entries through 1f94207 (`ada33a2`)
