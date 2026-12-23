@@ -53,10 +53,10 @@ export function needed(text, findings, language) {
     return found;
   };
   const docstring = ({ line, column }) => /^\w*("""|'''|"|')[\s\S]*?\1/.exec(rows.slice(line - 1, line + 200).join('\n').slice(column - 1))?.[0] ?? '';
-  const alone = ({ rule, line, column }) => rule === 'comment' && !/\S/.test(rows[line - 1].slice(0, column - 1));
+  const alone = ({ rule, line, column }) => rule === 'comment' && !/\S/.test((rows[line - 1] ?? '.').slice(0, column - 1));
   const documented = findings.some(item => item.rule === 'doc-reinjection');
   const uses = findings.map(item => {
-    if (item.rule === 'shebang' || (item.rule === 'docstring' && documented)) return 'execution';
+    if (item.rule === 'shebang' || (item.rule === 'docstring' && item.column === 1 && documented)) return 'execution';
     if (item.rule !== 'comment' && item.rule !== 'docstring') return null;
     const found = item.rule === 'comment' ? own(item) : docstring(item);
     return reads(found, language, item.line < 3 && alone(item) && (item.line === 1 || /^\s*(#|$)/.test(rows[0]))) ? 'execution' : notice.test(found) ? 'license' : null;
