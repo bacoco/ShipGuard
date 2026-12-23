@@ -3,10 +3,31 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..1f94207319c8fdff7e774eac79794bc155c7b2a1`.
+covering `v2.19.0..815b039651543cb40a56bc687d02bba55c985e1f`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.16.1 (`815b039`)
+- Extend the 2.19.1 entries through fe4cb6d (`57d089a`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`fe4cb6d`)
+- Extend the 2.19.1 entries through dccc933 (`31fd5da`)
+- Pin release inputs to pdd-analyzers 0.15.0 (`dccc933`)
+- Record the second review of this decision (`957cfea`)
+- Extend the 2.19.1 entries through adf8e2c (`da99397`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`adf8e2c`)
+- Record the second review of this decision (`190e66e`)
+- Extend the 2.19.1 entries through dd9729b (`89ab2a3`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`dd9729b`)
+- Record the second review of this decision (`a389b21`)
+- Read a doubled quote in a text of a workflow expression (`292aa82`)
+- Accept an empty Compose command written as a block (`9719a1a`)
+- Refuse options placed after a redirection of declare (`fc26846`)
+- State when the private input file can remain (`86d5959`)
+- Read numbers with a point and leave ordinary lists alone (`f86092b`)
+- Show why an equivalence case failed (`183c242`)
+- Remove the private input file before Python starts (`5819315`)
+- Read long YAML texts in linear time and refuse more hidden notes (`a6f013e`)
+- Extend the 2.19.1 entries through 1f94207 (`ada33a2`)
 - Pin release inputs to pdd-analyzers 0.16.1 (`1f94207`)
 - Give the Python analyzer its input as a file (D28) (`5c0dc48`)
 - Extend the 2.19.1 entries through 7fe4f4c (`900b8ad`)
