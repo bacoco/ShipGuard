@@ -22,8 +22,9 @@ const readChanges = [
   /(?<![\w./-])alias\s+[^=\s]*[$`{]/,
   /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`{]|-\w*([in]|[$`{]))/,
   /(?<![\w./-])(declare|typeset)(?![\w./-]|[ \t]+[-+\w])/,
-  /(?<![\w./-])(declare|typeset|local)[ \t](?:[^\n;()|&`<>]|&>)*[<>]+[&|]?[ \t]*[^\s<>](?:[^\n;|&]|[<>]&|&>)*[ \t]([$`{]|-\w*([in]|[$`{]))/,
+  /\{local,/,
 ];
+const redirection = /(?:(?<=\s)\d+|&)?[<>]+[&|]?[ \t]*[^\s;&|<>()]*/g;
 const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)((read|command|builtin)=|[^=\s$`{]*[$`{][^=\s]*=)/m];
 const escape = /\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/g;
 const unescape = (all, x, u, long, octal) => {
@@ -194,15 +195,41 @@ function assigns({ name, args, builtin }) {
   if (name !== 'read' || !builtin || !args.every(item => item.literal)) return false;
   const words = args.map(item => item.value);
   const targets = [];
-  while (/^-./.test(words[0] ?? '')) {
-    if (words[0] === '--') { words.shift(); break; }
-    const [, valued, attached] = /^-[ers]*(?:([adinNptu])([^]*))?$/.exec(words.shift()) ?? [null, 'unknown'];
+  let k = 0;
+  while (/^-./.test(words[k] ?? '')) {
+    if (words[k] === '--') { k++; break; }
+    const [, valued, attached] = /^-[ers]*(?:([adinNptu])([^]*))?$/.exec(words[k++]) ?? [null, 'unknown'];
     if (valued === 'unknown') return false;
     if (!valued) continue;
-    const value = attached || words.shift();
+    const value = attached || words[k++];
     if (valued === 'a') targets.push(value ?? '');
   }
-  return [...targets, ...words].every(target => /^[A-Za-z_][A-Za-z0-9_]*$/.test(target) && !integerNames.has(target));
+  return targets.concat(words.slice(k)).every(target => /^[A-Za-z_][A-Za-z0-9_]*$/.test(target) && !integerNames.has(target));
+}
+
+const runners = new Set(['eval', 'source', '.', 'trap', 'alias']);
+
+function shown(text, pipelines) {
+  const stages = pipelines.flatMap(pipeline => pipeline.stages);
+  if (stages.some(({ words }) => { const { name, unresolved } = resolve(words); return unresolved || runners.has(name); })) return text;
+  let rest = '', from = 0;
+  const quoted = pipelines.filter(({ stages: [{ words, redirect }], inner, stages: { length } }) => !inner && length === 1 && !redirect && ignoring.has(resolve(words).name))
+    .flatMap(({ stages: [{ words }] }) => words.filter(item => item.literal)).sort((a, b) => a.from - b.from);
+  for (const { from: start, to } of quoted) {
+    rest += `${text.slice(from, start)}x`;
+    from = to;
+  }
+  return rest + text.slice(from);
+}
+
+function changes({ words, redirect }) {
+  if (!redirect) return false;
+  return words.some(({ value, literal }, index) => {
+    if (!literal || !/^(declare|typeset|local)$/.test(value)) return false;
+    let k = index + 1;
+    while (words[k]?.literal && /^[-+]/.test(words[k].value) && !/[in]/.test(words[k].value)) k++;
+    return k < words.length && !/^\w+=/.test(words[k].value) && (!words[k].literal || /^[-+]/.test(words[k].value));
+  });
 }
 
 function follow(pipeline, index, via = null, entry = index) {
@@ -225,15 +252,11 @@ export function analyze(text) {
   const findings = [], inventory = [], pending = [], regions = [];
   const n = text.length;
   const redefined = /(^|[\s;&|(])(function[ \t]+:|:[ \t]*\(\s*\)|alias[ \t]+:=)/m.test(text);
-  let kept;
   const readKept = () => {
-    if (kept === undefined) {
-      const bare = text.replaceAll('\\\n', '').replace(escape, unescape).replace(/\$?["']|\\/g, '');
-      kept = !readChanges.some(change => change.test(bare)) && !readAlias.every(part => part.test(bare));
-    }
-    return kept;
+    const bare = shown(text, pipelines).replaceAll('\\\n', '').replace(escape, unescape).replace(/\$?["']|\\/g, '');
+    return [bare, bare.replace(redirection, ' ')].every(form => !readChanges.some(change => change.test(form))) && !readAlias.every(part => part.test(bare));
   };
-  const notes = [], reads = new Set(), frames = [];
+  const notes = [], reads = new Set(), frames = [], pipelines = [], assigned = [];
   let sequence = 0, completed = [0], passed = 0, nesting = 0;
   const readLast = () => { for (const step of nesting ? [null] : completed) reads.add(step); };
   const unclear = (reason, index) => { throw new Unclear(say('at-line', { reason, line: at(index).line })); };
@@ -261,7 +284,8 @@ export function analyze(text) {
       if (use.role === 'end') use = outlet(frame, parent, use);
       if (use.role === 'code') unclear(say('herestring-reader', { command: use.language }), opened);
       if (use.role === 'other') unclear(say('heredoc-other', { interpreters: use.interpreter }), opened);
-      if (use.role === 'unknown' && !(use.assigns && readKept())) unclear(say(use.unresolved ? 'heredoc-unknown' : 'heredoc-reader', { command: use.reason }), opened);
+      if (use.assigns) assigned.push({ opened, reason: use.reason });
+      if (use.role === 'unknown' && !use.assigns) unclear(say(use.unresolved ? 'heredoc-unknown' : 'heredoc-reader', { command: use.reason }), opened);
       return;
     }
     if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
@@ -385,7 +409,10 @@ export function analyze(text) {
   function scope(i, terminator, frame) {
     let wordStart = true, depth = 0, word = '', value = '', literalWord = true, splits = false, fresh = true, target = false, piped = false;
     const newStage = () => ({ words: [], stdout: true, redirect: false, inputs: 0 });
-    const newPipeline = () => ({ stages: [newStage()] });
+    const newPipeline = () => {
+      pipelines.push({ stages: [newStage()], inner: nesting > 0 });
+      return pipelines.at(-1);
+    };
     let pipeline = newPipeline();
     let colon = null, begin = -1, skippable = false, leaving = false;
     const groups = [];
@@ -415,7 +442,7 @@ export function analyze(text) {
         if (colon) colon.literal = false;
       } else {
         const assignment = /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word) && (literalWord || !loaders.test(word));
-        current().words.push({ value, literal: literalWord, assignment, splits });
+        current().words.push({ value, literal: literalWord, assignment, splits, from: begin, to: i });
         if (fresh && !assignment && !(literalWord && (keywords.has(value) || wrappers.has(value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)))) {
           fresh = false;
           if (!nesting) sequence++;
@@ -569,6 +596,7 @@ export function analyze(text) {
 
   try {
     command(0, null);
+    if (assigned.length && (!readKept() || pipelines.some(({ stages }) => stages.some(changes)))) unclear(say('heredoc-reader', { command: assigned[0].reason }), assigned[0].opened);
     for (const note of notes) {
       if (reads.has(note.step)) continue;
       if (reads.has(null)) unclear(say('colon-last-argument'), note.start);
