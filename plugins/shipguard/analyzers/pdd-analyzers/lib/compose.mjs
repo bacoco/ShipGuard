@@ -1,6 +1,6 @@
 import { keywords, language, extensionOf, others, base, resolve, locateProgram } from './shell.mjs';
 import * as json from './json.mjs';
-import { isSql } from './embedded.mjs';
+import { clients, commandAt, isSql, signs, unread as missed } from './embedded.mjs';
 import { say } from './position.mjs';
 
 class Stop extends Error {
@@ -117,7 +117,7 @@ function split(list, marked, line) {
   return words;
 }
 
-function shellCommands(list, line) {
+function shellCommands(list, line, lenient = false) {
   const commands = [], heredocs = [], unread = new Error();
   let i = 0;
   const at = (offset = 0) => (list[i + offset]?.inserted === false ? list[i + offset].character : undefined);
@@ -220,7 +220,7 @@ function shellCommands(list, line) {
         while (list[i] && at() !== '\n') i++;
         text = list.slice(from, i++).map(cell => cell.character).join('');
         if (strip) text = text.replace(/^\t+/, '');
-        if (expand && /\$\(|`/.test(text)) stop();
+        if (expand && !lenient && /\$\(|`/.test(text)) stop();
       }
     }
   };
@@ -315,6 +315,7 @@ function inspect(all, out) {
     if (found.item.cells.some(cell => cell.opaque)) unclear('compose-nested', { line: found.item.line });
     program(found.kind, found.item.cells.slice(found.from), out);
   }
+  if (out.lenient) return found;
   const hidden = words.findIndex((item, k) => item !== found?.item && hides(words, k, found));
   if (hidden >= 0) unclear('compose-nested', { line: words[hidden].line });
   return found;
@@ -362,6 +363,7 @@ export function read(commands) {
 }
 
 export function programs(text) {
+  if (!signs.shell.test(text)) return [];
   let line = 1, column = 0;
   const all = [...text].map(character => {
     column++;
@@ -369,11 +371,20 @@ export function programs(text) {
     if (character === '\n') { line++; column = 0; }
     return cell;
   });
-  const out = { regions: [] };
-  for (const words of shellCommands(all, 1) ?? []) {
-    try { inspect(words, out); } catch (error) { if (!(error instanceof Stop)) throw error; }
-    const client = words.findIndex(item => ['psql', 'sqlite3', 'mysql', 'mariadb', 'duckdb'].includes(base(item.value)));
-    for (const item of client < 0 ? [] : words.slice(client + 1)) if (/--|\/\*/.test(item.own) && isSql(item.value)) region('sql', item.cells, out);
+  const out = { regions: [], lenient: true };
+  const commands = shellCommands(all, 1, true);
+  if (!commands && /\b(python[\d.]*|node|bash|sh)\s[^\n]*-[A-Za-z]*[ce]\b/.test(text)) return [missed(1, 1)];
+  for (const words of commands ?? []) {
+    const first = words.findIndex(item => !(item.literal && keywords.has(item.value)) && !/^[A-Za-z_]\w*\+?=/.test(item.value));
+    if (first < 0) continue;
+    const own = words.slice(first);
+    const command = own.slice(commandAt(own.map(item => [base(item.value)]), own.map(item => item.value)));
+    try { inspect(own, out) ?? inspect(command, out); } catch (error) {
+      if (!(error instanceof Stop)) throw error;
+      if (words.some(item => signs.shell.test(item.own))) out.regions.push(missed(...own[0].cells[0].at)[0]);
+    }
+    if (!command.length || !clients.has(base(command[0].value))) continue;
+    for (const item of command.slice(1)) if (/--|\/\*/.test(item.own) && isSql(item.value)) region('sql', item.cells, out);
   }
   return out.regions.map(item => [item]);
 }

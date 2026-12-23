@@ -170,16 +170,16 @@ export function message(report, cwd, notes = [], labels = new Map()) {
   if (report.error) lines.push(say('gate', { error: report.error }));
   if (report.rule && report.rule.exit) lines.push(say('rule', report.rule));
   if (report.analyzers && report.analyzers.exit) lines.push(say('analyzers', report.analyzers));
-  let shown = 0, hidden = 0;
+  let shown = 0, hidden = 0, kept = 0;
   for (const file of report.files ?? []) {
     if (!file.exit) continue;
     const path = labels.get(file.path) ?? (relative(cwd, file.path) || file.path);
     lines.push(say('file', { path, status: file.status }) + (file.stale ? say('stale') : '') + (file.reason ? say('reason', file) : ''));
     for (const item of file.findings) {
-      if (shown < 60) { shown++; lines.push(say(item.needed ? `finding-${item.needed}` : 'finding', item)); } else hidden++;
+      if (shown < 60) { shown++; lines.push(say(item.needed ? `finding-${item.needed}` : 'finding', item)); } else { hidden++; if (item.needed) kept++; }
     }
   }
-  if (hidden) lines.push(say('hidden', { count: hidden }));
+  if (hidden) lines.push(say(kept ? 'hidden-needed' : 'hidden', { count: hidden, kept }));
   return lines.join('\n');
 }
 

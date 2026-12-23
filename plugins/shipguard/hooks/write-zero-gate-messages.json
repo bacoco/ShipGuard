@@ -10,6 +10,7 @@
   "finding-execution": "  {line}:{column} {rule}, read by a tool: do not just remove it; first move its effect to a launcher or a configuration file and check the same run",
   "finding-license": "  {line}:{column} {rule}, license or author notice: do not remove it; first keep the notice where the license requires it, or leave the file as it is and tell the owner",
   "hidden": "  {count} more findings in the JSON report of zero-comment-gate.mjs",
+  "hidden-needed": "  {count} more findings in the JSON report of zero-comment-gate.mjs; {kept} of them are read by a tool or are a license or author notice (field needed): do not just remove those",
   "committed": "{path} as committed in {commit}",
   "snapshot": "No pre-command snapshot for this shell command: its writes are not observed. Coverage is unknown, not verified.",
   "truncated": "More than {limit} entries under {root}: writes beyond them are not observed. Coverage is unknown, not verified.",

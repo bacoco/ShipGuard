@@ -24,6 +24,7 @@ const languages = {
   ...Object.fromEntries(javascript.extensions.map(extension => [extension, 'javascript'])),
 };
 const named = /^(docker|container)file(\.[^/]+)?$|\.dockerfile$/i;
+const dockerfile = /^(?:[ \t\r]*(?:#[^\n]*)?\n)*[ \t]*(?:FROM|ARG)\s/i;
 const categories = { python: 'code', javascript: 'code', shell: 'code', rust: 'code', sql: 'code', yaml: 'parameters', json: 'parameters', markdown: 'documentation' };
 const interpreters = { python: 'python', python3: 'python', node: 'javascript', sh: 'shell', bash: 'shell', dash: 'shell' };
 const precedence = { failed: 5, unavailable: 5, missing: 4, invalid: 4, indeterminate: 4, uncovered: 4, violations: 2, clean: 1 };
@@ -54,7 +55,7 @@ function inspect(path) {
     return { ...entry, language: null, category: null, status: 'uncovered', reason: say('not-utf8') };
   }
   const extension = extname(path).toLowerCase();
-  const language = languages[extension] ?? (named.test(basename(path)) ? 'dockerfile' : extension === '' ? interpreter(text) : null);
+  const language = languages[extension] ?? (named.test(basename(path)) && (extension === '' || extension === '.dockerfile' || dockerfile.test(text)) ? 'dockerfile' : extension === '' ? interpreter(text) : null);
   if (!language) return { ...entry, language: null, category: null, status: 'uncovered', reason: say('no-analyzer', { extension: extension || say('no-extension') }) };
   if (searched.formats.includes(language)) return { ...entry, language, category: null, text };
   const category = categories[language];
@@ -84,7 +85,7 @@ async function single(unit) {
     if (unit.language === 'javascript-program') return (await javascript.program(unit.text)) ?? { status: 'unavailable', reason: say('typescript-missing') };
     if (unit.language === 'markdown') return await markdown.analyze(unit.text);
     if (unit.language === 'rust') return rust.analyze(unit.text);
-    if (unit.language === 'shell') return { ...shell.analyze(unit.text), programs: compose.programs(unit.text) };
+    if (unit.language === 'shell') return { ...shell.analyze(unit.text, Boolean(unit.program)), programs: compose.programs(unit.text) };
     if (unit.language === 'sql') return sql.analyze(unit.text);
     if (unit.language === 'json') return json.analyze(unit.text);
     if (searched.formats.includes(unit.language)) return searched.analyze(unit.language, unit.text);
@@ -104,8 +105,7 @@ async function analyzeUnits(units) {
 
 function merge(entry, part, label, region = null) {
   const shift = item => (region ? { ...item, ...region.at(item.line, item.column) } : item);
-  entry.findings.push(...(part.findings ?? []).map(shift));
-  entry.inventory.push(...(part.inventory ?? []).map(shift));
+  for (const kind of ['findings', 'inventory']) for (const item of part[kind] ?? []) entry[kind].push(shift(item));
   if (rank(part.status) > rank(entry.status)) {
     entry.status = part.status;
     entry.reason = part.reason ? `${label}${part.reason}` : undefined;
@@ -187,8 +187,12 @@ async function run(args) {
   for (const entry of entries) {
     entry.findings = [...new Map(entry.findings.map(item => [`${item.rule}:${item.line}:${item.column}`, item])).values()];
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
-    if (entry.text !== undefined) entry.findings = needed(entry.text, entry.findings);
-    entry.inventory = entry.inventory.filter(item => item.kind !== 'unproven-program' || !entry.findings.some(other => other.line === item.line && other.column === item.column));
+    if (entry.text !== undefined) entry.findings = needed(entry.text, entry.findings, entry.language);
+    const told = new Set(entry.findings.map(item => `unproven-program:${item.line}:${item.column}`));
+    entry.inventory = entry.inventory.filter(item => {
+      const key = `${item.kind}:${item.line}:${item.column}`;
+      return !/^un(proven|read)-program$/.test(item.kind) || (!told.has(key) && told.add(key));
+    });
     if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';
   }
   const files = entries.map(({ text, extension, composed, ...entry }) => entry);

@@ -1,28 +1,75 @@
-const execution = new RegExp([
-  '^#!',
-  '^#.*coding[:=]',
-  '^#\\s*(syntax|escape|check)\\s*=',
-  '^(#|//|/\\*|--|;)\\s*(type:\\s*ignore|noqa|pylint:|pragma:|fmt:|mypy:|ruff:|flake8:|isort:|pyright:|shellcheck\\s|swift-tools-version|swiftlint:|yaml-language-server:|sqlfluff:|@ts-|eslint-|global\\s|biome-ignore|prettier-ignore|(istanbul|c8|v8)\\s+ignore|webpack\\w+:|@vite-ignore|[@#]__\\w+__|[#@]\\s*sourceMappingURL)',
-  '^#\\s*type:\\s*\\S',
-  '^//(go:|\\s*\\+build\\s)',
-  '^///\\s*<(reference|amd)',
-  '^/\\*\\*?\\s*@jsx',
-  '^/\\*(\\+|!\\d{5})',
-  '^<!--(\\[if\\s|<!\\[|#\\w)',
-].join('|'), 'i');
-const license = /\blicen[cs]ed?\b|\bcopyright\b|\bspdx-|©|\(c\)\s*\d{4}|@preserve\b|^\/\*!/i;
+const some = (...names) => names.join('|');
+const start = '^(?:#+|//+|/\\*+|--+|;+|<!--)\\s*';
+const anywhere = new RegExp(`${start}(?:${some(
+  'pragma:', 'prettier-ignore', 'dprint-ignore', 'cspell:', 'codespell:', 'nosemgrep', 'checkov:skip', 'trivy:ignore', 'tfsec:ignore', 'zizmor:\\s*ignore', 'renovate:', 'biome-ignore', '[@#]__\\w+__', '[#@]\\s*sourceMappingURL',
+)})`, 'i');
+const languages = {
+  python: [
+    '#\\s*(?:noqa\\b|nosec\\b|type:\\s*ignore\\b|pylint:|pragma:)',
+    `${start}(?:fmt:|yapf:|mypy:|ruff:|flake8:|isort:|pyright:|pytype:|cython:|distutils:)`,
+    '^#\\s*type:\\s*(?:\\(.*\\)\\s*->|[\\w.]+(?:\\[.*\\])?\\s*(?:#|$))',
+  ],
+  javascript: [
+    `${start}(?:eslint(?:-|\\s)|jshint\\s|jslint\\s|tslint:|deno-(?:lint|fmt)-ignore|oxlint-|(?:istanbul|c8|v8)\\s+ignore|webpack\\w+:|@vite-ignore|@ts-)`,
+    '^/\\*\\s*(?:globals?|exported)\\s+[\\w$]+\\s*(?:[,:*]|$)',
+    '^///\\s*<(?:reference|amd)', '^/[/*][\\s\\S]*(?:^|[\\s*])@(?:flow|noflow|jsx\\w*|(?:jest|vitest)-environment(?:-options)?|ts-(?:ignore|nocheck|check|expect-error)|vite-ignore)\\b',
+  ],
+  shell: ['^#\\s*shellcheck\\s', '^#(?:SBATCH|PBS|BSUB|\\$)\\s'],
+  yaml: ['^#cloud-config\\b', '^#\\s*(?:yaml-language-server:|yamllint\\s|ansible-lint\\s)'],
+  sql: ['^/\\*(?:\\+|M?!\\d{5})', `${start}(?:\\+(?:goose|migrate|micrate)\\s|migrate:(?:up|down)\\b|name:\\s*\\S+(?:\\s+:\\w+|[!<^$*])|liquibase\\s+formatted|changeset\\s+\\S+:|sqlfluff:|noqa\\b)`],
+  rust: ['^//\\s*(?:@generated|cbindgen:|SAFETY:)'],
+  css: [`${start}(?:stylelint-|csslint\\s|autoprefixer:|rtl:|postcss-|purgecss\\s|@(?:no)?flip\\b|[#@]\\s*sourceMappingURL)`],
+  dockerfile: ['^#\\s*(?:syntax|escape|check)\\s*=', '^#\\s*hadolint\\s'],
+  swift: ['^//\\s*(?:swift-tools-version|swiftlint:|swiftformat:|swift-format-ignore|sourcery:)'],
+  toml: ['^#:schema\\s', '^#\\s*taplo:'],
+  html: ['^<!--\\s*(?:\\[if\\s|<!\\[|ko\\s|/ko\\b)', '^<!--#(?:include|echo|exec|set|if|elif|else|endif|config|flastmod|fsize|printenv)\\b', `${start}(?:htmlhint\\s|eslint-|deno-fmt-ignore)`],
+};
+languages.svg = languages.html;
+languages.dockerfile.push(...languages.shell);
+const directives = Object.fromEntries(Object.entries(languages).map(([name, list]) => [name, new RegExp(list.join('|'), 'i')]));
+const openers = [['<!--', ['html']], ['//', ['javascript', 'rust', 'css', 'swift']], ['/*', ['javascript', 'css', 'sql']], ['--', ['sql']], ['#', ['python', 'shell', 'yaml', 'toml', 'dockerfile']]];
+const coding = /^#.*?coding[:=][ \t]*[-\w.]+/;
+const notice = new RegExp(some(
+  '\\bcopyright(?:ed)?\\b', '\\bspdx-', '©', '\\(c\\)\\s*(?:\\d{4}|[\\w ,.&-]{1,60}\\d{4})', '\\ball rights reserved\\b', '@(?:license|preserve|copyright)\\b', '\\bpermission is hereby granted\\b', '\\bpublic domain\\b',
+  '\\b(?:licensed|released|distributed|available) under\\b', '\\b(?:MIT|BSD|ISC|Apache|MPL|A?L?GPL|GNU|Creative Commons)\\b[^\\n]{0,40}\\blicen[cs]e\\b', '\\blicen[cs]e:\\s*\\S', '\\bsee (?:the )?licen[cs]e\\b', '^/\\*!(?=[\\s\\S]*(?:\\bv?\\d+\\.\\d+|\\bv\\d|https?://))',
+), 'i');
 
-export function needed(text, findings) {
-  const lines = text.split('\n').map(line => [...line]);
-  return findings.map(item => {
-    if (item.rule !== 'comment' && item.rule !== 'shebang') return item;
-    let own = '', left = item.length ?? 0;
-    for (let row = item.line - 1, from = item.column - 1; left > 0 && row < lines.length && own.length < 4000; row++, from = 0) {
-      const part = lines[row].slice(from, from + left);
-      own += `${part.join('')}\n`;
-      left -= part.length + 1;
+function reads(text, language, heading) {
+  if (language === 'python' && heading && coding.test(text)) return true;
+  if (anywhere.test(text)) return true;
+  const own = openers.find(([opener]) => text.startsWith(opener))?.[1] ?? [];
+  return (own.includes(language) ? [language] : own).some(name => directives[name].test(text));
+}
+
+export function needed(text, findings, language) {
+  const rows = text.split('\n');
+  const own = ({ line, column, length = 0 }) => {
+    let found = '', left = length;
+    for (let row = line - 1, from = column - 1; left > 0 && row < rows.length && found.length < 4000; row++, from = 0) {
+      const part = [...rows[row]].slice(from, from + left).join('');
+      found += `${part}\n`;
+      left -= [...part].length + 1;
     }
-    const use = item.rule === 'shebang' || execution.test(own) ? 'execution' : license.test(own) ? 'license' : null;
-    return use ? { ...item, needed: use } : item;
+    return found;
+  };
+  const docstring = ({ line, column }) => /^\w*("""|'''|"|')[\s\S]*?\1/.exec(rows.slice(line - 1, line + 200).join('\n').slice(column - 1))?.[0] ?? '';
+  const alone = ({ rule, line, column }) => rule === 'comment' && !/\S/.test(rows[line - 1].slice(0, column - 1));
+  const documented = findings.some(item => item.rule === 'doc-reinjection');
+  const uses = findings.map(item => {
+    if (item.rule === 'shebang' || (item.rule === 'docstring' && documented)) return 'execution';
+    if (item.rule !== 'comment' && item.rule !== 'docstring') return null;
+    const found = item.rule === 'comment' ? own(item) : docstring(item);
+    return item.rule === 'comment' && reads(found, language, item.line < 3 && alone(item) && (item.line === 1 || /^\s*(#|$)/.test(rows[0]))) ? 'execution' : notice.test(found) ? 'license' : null;
   });
+  for (let from = 0, to; from < findings.length; from = to) {
+    for (to = from + 1; to < findings.length && alone(findings[to - 1]) && alone(findings[to]) && findings[to].line === findings[to - 1].line + 1 && findings[to].column === findings[from].column; to++);
+    const noticed = uses.slice(from, to).includes('license');
+    for (let k = from, inside = false; k < to; k++) {
+      const block = /^#\s*\/\/\/\s*(\w*)/.exec(own(findings[k]));
+      if (block || inside) uses[k] = 'execution';
+      if (block) inside = Boolean(block[1]);
+      else if (noticed) uses[k] ??= 'license';
+    }
+  }
+  return findings.map((item, index) => (uses[index] ? { ...item, needed: uses[index] } : item));
 }
