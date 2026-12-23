@@ -3,10 +3,18 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..18c6ea400d33c028a043d71ec369a777421fe4cd`.
+covering `v2.19.0..adf8e2c258d20fc5a95a9edcc10bf225bdad150f`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.14.0 (`adf8e2c`)
+- Record the second review of this decision (`190e66e`)
+- Extend the 2.19.1 entries through dd9729b (`89ab2a3`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`dd9729b`)
+- Record the second review of this decision (`a389b21`)
+- Accept an empty Compose command written as a block (`9719a1a`)
+- Refuse options placed after a redirection of declare (`fc26846`)
+- Extend the 2.19.1 entries through 18c6ea4 (`802b7e4`)
 - Pin release inputs to pdd-analyzers 0.14.0 (`18c6ea4`)
 - Extend the 2.19.1 entries through 7a323fd (`f57b833`)
 - Pin release inputs to pdd-analyzers 0.13.3 (`7a323fd`)
