@@ -1006,6 +1006,7 @@ An interpreter line, `# type: ignore`, `# syntax=`, an optimizer hint or a licen
 - Tests: `needed-smoke-test.mjs`, and three cases in the smoke test of the write hook.
 - Limits: the list of directives is closed; an unknown one is an ordinary finding. A name is a warning, not a verdict.
 - Second review, by an independent Codex on `efa9992`: a directive inside a program held by another file, such as `# shellcheck disable=…` in a workflow `run` block, was not named, because it was read with the language of the outer file. Each finding is now read with the language of its own program.
+- Third review, by Codex on `0dc164f`: `# coding: latin-1` in the Python step of a workflow, and a `# noqa` made of two joined texts, were not named, because they were read in the outer file. Each directive is now read in the text and at the position of its own program, before the position is moved to the outer file. An encoding line is named only where Python reads it: in a file, a step or a here-document, not in a text given to `exec`.
 - Version: `pdd-analyzers` 0.19.0, because the report gains an optional field. Statuses and exit codes are unchanged.
 
 ## Not changed here
