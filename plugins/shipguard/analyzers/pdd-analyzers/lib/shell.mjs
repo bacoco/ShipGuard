@@ -22,6 +22,7 @@ const readChanges = [
   /(?<![\w./-])alias\s+[^=\s]*[$`{]/,
   /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`{]|-\w*([in]|[$`{]))/,
   /(?<![\w./-])(declare|typeset)(?![\w./-]|[ \t]+[-+\w])/,
+  /(?<![\w./-])(declare|typeset|local)[ \t](?:[^\n;()|&`<>]|&>)*[<>]+[&|]?[ \t]*[^\s<>](?:[^\n;|&]|[<>]&|&>)*[ \t]([$`{]|-\w*([in]|[$`{]))/,
 ];
 const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)((read|command|builtin)=|[^=\s$`{]*[$`{][^=\s]*=)/m];
 const escape = /\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/g;
@@ -232,9 +233,9 @@ export function analyze(text, embedded = false) {
     }
     return kept;
   };
-  const notes = [], reads = [], frames = [];
-  let sequence = 0, completed = 0, nesting = 0;
-  const readLast = () => reads.push(nesting ? null : completed);
+  const notes = [], reads = new Set(), frames = [];
+  let sequence = 0, completed = [0], passed = 0, nesting = 0;
+  const readLast = () => { for (const step of nesting ? [null] : completed) reads.add(step); };
   const unclear = (reason, index) => { throw new Unclear(say('at-line', { reason, line: at(index).line })); };
   const broken = (reason, index) => { throw new Broken(say('at-line', { reason, line: at(index).line })); };
 
@@ -264,7 +265,7 @@ export function analyze(text, embedded = false) {
       return;
     }
     if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
-    if (expand && /\$\{?_(?![A-Za-z0-9_])/.test(content)) reads.push(null);
+    if (expand && /\$\{?_(?![A-Za-z0-9_])/.test(content)) reads.add(null);
     let use = follow(pipeline, stage);
     if (use.role === 'end') use = outlet(frame, parent, use);
     if (use.role === 'other') unclear(say('heredoc-other', { interpreters: use.interpreter }), opened);
@@ -386,7 +387,19 @@ export function analyze(text, embedded = false) {
     const newStage = () => ({ words: [], stdout: true, redirect: false, inputs: 0 });
     const newPipeline = () => ({ stages: [newStage()] });
     let pipeline = newPipeline();
-    let colon = null, begin = -1;
+    let colon = null, begin = -1, skippable = false, leaving = false;
+    const groups = [];
+    const open = kind => { groups.push({ kind, skippable }); skippable = false; };
+    const advance = () => {
+      if (nesting) return;
+      if (sequence !== passed) {
+        if (skippable || groups.some(group => group.skippable)) completed.push(sequence); else completed = [sequence];
+        skippable = false;
+      }
+      passed = sequence;
+      if (leaving) groups.pop();
+      leaving = false;
+    };
     const waiting = [];
     const nested = terminator !== null;
     const current = () => pipeline.stages[pipeline.stages.length - 1];
@@ -406,8 +419,10 @@ export function analyze(text, embedded = false) {
         if (fresh && !assignment && !(literalWord && (keywords.has(value) || wrappers.has(value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)))) {
           fresh = false;
           if (!nesting) sequence++;
+          if (literalWord && value === '}' && groups.at(-1)?.kind === '{') leaving = true;
           if (literalWord && value === ':') colon = { literal: true, text: -1, end: i, mark: inventory.length, step: sequence };
-        } else if (colon) {
+        } else if (fresh && literalWord && value === '{') open('{');
+        else if (colon) {
           if (!literalWord) colon.literal = false;
           if (colon.text < 0) colon.text = begin;
           colon.end = i;
@@ -446,8 +461,14 @@ export function analyze(text, embedded = false) {
         close();
         wordStart = true;
         if (separators.has(c)) {
-          if (fresh && !nesting && current().words.some(item => item.assignment)) sequence++;
-          if (!nesting) completed = sequence;
+          if (fresh && !nesting && !current().counted && current().words.some(item => item.assignment)) {
+            current().counted = true;
+            sequence++;
+          }
+          advance();
+          if (c === '(') open(c);
+          if (c === ')' && groups.at(-1)?.kind === '(') groups.pop();
+          if (c === '|' && text[i - 1] === '|') skippable = true;
           fresh = true;
           finish();
         }
@@ -549,8 +570,8 @@ export function analyze(text, embedded = false) {
   try {
     command(0, null);
     for (const note of notes) {
-      if (reads.includes(note.step)) continue;
-      if (reads.includes(null)) unclear(say('colon-last-argument'), note.start);
+      if (reads.has(note.step)) continue;
+      if (reads.has(null)) unclear(say('colon-last-argument'), note.start);
       for (const item of note.items) inventory.splice(inventory.indexOf(item), 1);
       findings.push(finding(at, 'inert-string', note.start, note.end));
     }
