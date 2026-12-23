@@ -903,8 +903,21 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
 - Limits: the cause inside Node or macOS was not established, and other versions were not measured. `bash -n` still receives its text through `input`, because no block was observed there.
 - Version: `pdd-analyzers` 0.16.1. No verdict changes, except `failed` that no longer appears for this reason.
 
+## D29. An assignment before a command may have a computed value
+
+### Problem
+
+`ACTION="$action" python3 - <<'PY'` was `indeterminate`: "here-document whose command is not a literal word". The shell reader skipped an assignment only when its whole word was literal, so it took `ACTION="$action"` for an unknown command, although the command is `python3`.
+
+- Choice: a word is an assignment when a name and `=` (or `+=`) are written without quotes at its start, whatever the value holds. It is then skipped before the command and after `env`. The command itself must still be a literal word.
+- Still `indeterminate`: a command in a variable (`A="$x" $P -`), a name or an `=` that comes from a variable (`${n}A=1`, `"$n"A=1`, `A$e`), a variable before the assignment (`$n A=1 python3`, where `n` can be `env`).
+- Alternative rejected: skipping every word that holds a variable, because `$n A=1 python3 -` can run something else.
+- Tests: 15 `assign-*` cases in `regression-corpus.json`, each run by bash 3.2 and 5.2 with the same output; 9 of them fail without the change. Seven deliberate faults in the change are all detected.
+- Limit: an assignment to an array element (`A[0]="$x" python3 -`) stays `indeterminate`.
+- Version: `pdd-analyzers` 0.16.2.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.16.1).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.16.2).

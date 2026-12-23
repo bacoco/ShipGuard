@@ -57,12 +57,12 @@ export function language(name) {
 
 export function resolve(words) {
   let k = 0, external = false;
-  while (k < words.length && words[k].literal && (keywords.has(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))) k++;
+  while (k < words.length && (words[k].assignment || (words[k].literal && (keywords.has(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))))) k++;
   while (k < words.length && words[k].literal && wrappers.has(words[k].value)) {
     const wrapper = words[k].value;
     external ||= wrapper !== 'command' && wrapper !== 'builtin';
     k++;
-    while (k < words.length && wrapper === 'env' && words[k].literal && (['-i', '-', '--', '--ignore-environment'].includes(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))) k++;
+    while (k < words.length && wrapper === 'env' && (words[k].assignment || (words[k].literal && (['-i', '-', '--', '--ignore-environment'].includes(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))))) k++;
     if (k < words.length && (!words[k].literal || /^[-+]/.test(words[k].value))) return { unresolved: wrapper };
   }
   if (k >= words.length) return { name: null, args: [] };
@@ -399,7 +399,7 @@ export function analyze(text) {
         target = false;
         if (colon) colon.literal = false;
       } else {
-        current().words.push({ value, literal: literalWord });
+        current().words.push({ value, literal: literalWord, assignment: /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word) });
         if (fresh && !(literalWord && (keywords.has(value) || wrappers.has(value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)))) {
           fresh = false;
           if (!nesting) sequence++;

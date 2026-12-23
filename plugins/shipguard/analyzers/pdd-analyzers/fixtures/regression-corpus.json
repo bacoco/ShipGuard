@@ -1762,5 +1762,218 @@
     "bash": [
       "RAN"
     ]
+  },
+  {
+    "file": "assign-quoted-variable.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" python3 - <<'PY'",
+      "print(42)",
+      "PY"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-quoted-variable-comment.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-several.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" B=$x C=\"$(echo c)\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-mixed-parts.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=a\"$x\"b'c' python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-append.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A+=\"$x\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-through-env.sh",
+    "lines": [
+      "x=\"a b\"",
+      "env A=\"$x\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-shell-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" bash -s <<'SH'",
+      "echo \"$A\" # why",
+      "SH"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "a b"
+    ]
+  },
+  {
+    "file": "assign-text-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-read-variable.sh",
+    "lines": [
+      "x=\"a b\"",
+      "IFS=\"$x\" read -r a c <<< '1b2'"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-command-in-variable.sh",
+    "lines": [
+      "x=1",
+      "P=python3",
+      "A=\"$x\" $P - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-name-in-variable.sh",
+    "lines": [
+      "n=",
+      "${n}A=1 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-quoted-name.sh",
+    "lines": [
+      "n=",
+      "\"$n\"A=1 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-variable-before.sh",
+    "lines": [
+      "n=env",
+      "$n A=1 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-equals-in-variable.sh",
+    "lines": [
+      "e==1",
+      "A$e python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-unknown-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" timeout 5 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
   }
 ]
