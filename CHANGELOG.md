@@ -3,10 +3,14 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..bd8d2b80fcedcfd91603adede8718cb6e63f2576`.
+covering `v2.19.0..66950c10d8f1691aa07b12d7b458a621b5247142`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.14.0 (`66950c1`)
+- Accept only Compose arguments proven to be data (D24, review) (`fc65be5`)
+- Read multi-line Compose commands as Compose does (D24) (`c23ac5f`)
+- Extend the 2.19.1 entries through bd8d2b8 (`b6d9ccb`)
 - Pin release inputs to pdd-analyzers 0.13.3 (`bd8d2b8`)
 - Raise pdd-analyzers to 0.13.3 and add the read evidence (D25) (`ff57f22`)
 - Read a here-string given to read as an assignment (`11ce026`)
