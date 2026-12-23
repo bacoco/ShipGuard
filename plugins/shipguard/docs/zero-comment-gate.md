@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.18.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.19.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -62,7 +62,7 @@ Output: one JSON object on stdout, schema `shipguard/zero-comment-gate/1`, with 
 `findings`, `inventory`) and `files`, in input order. Each file carries `path` (the argument
 resolved to an absolute path from the current directory, links not followed), `sha256` and `bytes`
 of the analyzed bytes, `language`, `category`, `status`, `findings` (`rule`, `line`, `column`,
-`length`), `inventory` (`kind`, `line`, `column`, `length`), `stale`, its own `exit` and an
+`length`, optional `needed`), `inventory` (`kind`, `line`, `column`, `length`), `stale`, its own `exit` and an
 optional `reason`. A usage error is reported as `{schema, exit: 3, error}`. Positions are 1-based;
 columns and lengths count Unicode code points. No file content is copied into the report.
 
@@ -119,6 +119,8 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 | `docstring` | Python module, class or function docstring |
 | `inert-string` | Expression statement with no effect that holds text: an expression made only of literals and of operators applied to literals, for example `'a' + 'b'`, `'a', 'b'`, `['a', 'b']`, `'a' == 'b'`, `void 'a'`, `true ? 'a' : 'b'`, `'a' if True else 'b'`, and f-strings and template literals whose interpolations are themselves literals; JS/TS prologue strings that are not a known directive. In shell, the `:` builtin whose arguments are all literal words (no `$`, backquote, backslash inside double quotes or redirection) and `:` fed a here-document whose body cannot expand, unless the file redefines `:` as a function or alias or reads `$_`, the last argument of the previous command. In Rust, a string literal that is a whole statement, between `{`, `;` or `}` and `;`, outside the input of a macro (`name! { … }`, `macro_rules! name { … }`), where it stays in `inventory`. A name, a call, an attribute access, a subscript, or JS `in` and `instanceof` anywhere in the statement makes it not inert, and its texts stay in `inventory`: an operator, a condition or an interpolation applied to a name can run user code (`__add__`, `__lshift__`, `__format__`, `valueOf`, a global getter). Dict and object literals are not reported either: their texts stay in `inventory` |
 | `doc-reinjection` | Python: `__doc__` as a name, an attribute, or any string the analyzer can compute from literals (`'__do' + 'c__'`, `'_' * 2 + 'doc__'`, constant f-strings, `str.join` of literals), except a string that is itself an operand of a comparison, used in place (no `:=`, not in a `lambda`, `return`, `yield` or assignment), in a file with no unresolved dynamic consumer of attribute names (`dir`, `vars`, `__dict__`, `globals`, the `eval`/`exec`/`compile` builtins but not `re.compile`, comparison methods, or `getattr`/`setattr`/`hasattr`/`delattr` whose name is not a safe literal or the target of a simple single-generator comprehension over safe literals, with the call as its element; a `for` loop never proves a name), when no other operand is reused or bound with other values (decision D23); `getdoc` or `getcomments` as a name, attribute or import. Rust: `doc = ...`, `doc(...)` or `#[doc]` inside an attribute, `cfg_attr` included; `#[cfg(doc)]` is clean |
+
+A finding carries `needed` when its text has an effect or a legal value: `execution` for an interpreter line or a directive (`# type: ignore`, `# syntax=`, `/*+ hint */`), `license` for a license or author notice. It is still a finding. Do not only remove it: first move its effect to a launcher or a configuration file and check the same run, or keep the notice where the license requires it. When that is impossible, leave the file as it is and report it (decision D32).
 
 `inventory` lists literals that contain whitespace, here-documents that feed no interpreter, and JS
 directives, with their positions. Known directives (`parameters.json`): `use strict`, `use asm`,
