@@ -16,12 +16,13 @@ const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 
 const integerNames = new Set(['OPTIND', 'HISTCMD', 'RANDOM', 'SRANDOM', 'SECONDS', 'LINENO', 'BASHPID']);
 const readChanges = [
   /(^|[\s;&|({])(function\s+(read|command|builtin)\b|(read|command|builtin)\s*\(\s*\))/m,
-  /(^|[\n;&|({])\s*((command|builtin)\s+)?enable\s|BASH_ALIASES/,
+  /(^|[;&|({])[ \t]*((if|then|elif|else|do|while|until|!|time|command|builtin|\w+=\S*)[ \t]+)*enable\s|BASH_ALIASES/m,
+  /(?<![\w./-])enable([ \t]+-\w*[nfd$`{]|[,}])/,
   /(?<![\w./-])alias\s+[^=\s]*[$`{]/,
   /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`{]|-\w*([in]|[$`{]))/,
   /(?<![\w./-])(declare|typeset)(?![\w./-]|[ \t]+[-+\w])/,
 ];
-const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)read=/m];
+const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)((read|command|builtin)=|[^=\s$`{]*[$`{][^=\s]*=)/m];
 const escape = /\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/g;
 const unescape = (all, x, u, long, octal) => {
   const code = octal ? parseInt(octal, 8) : parseInt(x ?? u ?? long, 16);
