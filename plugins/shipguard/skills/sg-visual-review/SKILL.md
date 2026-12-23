@@ -81,11 +81,15 @@ Commit the change-report source and the generated persona report with the UI cha
 
 ### Step 2: Open in Browser
 
-Open the URL printed by `--serve` (default `http://127.0.0.1:8888`):
+Open the URL printed by `--serve` (default `http://127.0.0.1:8888`) in the default browser:
 
 ```bash
 open http://127.0.0.1:8888
-# Or via agent-browser:
+```
+
+Or via agent-browser:
+
+```bash
 agent-browser open http://127.0.0.1:8888
 ```
 
@@ -180,7 +184,7 @@ The review page provides:
 
 Take the exported JSON and feed it back:
 
-```bash
+```text
 /sg-visual-run <paste test IDs>
 ```
 
@@ -207,10 +211,10 @@ The build script and template are installed to the project:
 
 ## Setup
 
-Before using existing copies, compare them with this installed plugin (read-only):
+Before using existing copies, compare them with this installed plugin (read-only).
+Resolve `SHIPGUARD_PLUGIN_ROOT` from this skill's own path:
 
 ```bash
-# Resolve SHIPGUARD_PLUGIN_ROOT from this skill's own path.
 node "$SHIPGUARD_PLUGIN_ROOT/cli/shipguard.mjs" init --check-copies
 ```
 
@@ -222,25 +226,24 @@ or customized copies; do not refresh automatically. If the user explicitly asks 
 node "$SHIPGUARD_PLUGIN_ROOT/cli/shipguard.mjs" init --refresh-copies
 ```
 
-Only installed tool groups are refreshed. Replaced files are backed up under the printed
-`visual-tests/.copies-backup-*` path; `copies.json` records old/new hashes (`null` means the file
-was absent). No config, scenarios, authentication state or results are changed. A copied standalone
+Only installed tool groups are refreshed, and no local backup is kept. A copy is replaced only when
+its present bytes are on GitHub: in a pushed commit of the project, or in an older ShipGuard version.
+The command prints how to get each replaced version back from its full commit SHA. A copy that is not
+on GitHub stays in place together with its tool group, and the exit code is 3: commit and push it,
+then run the command again. No config, scenarios, authentication state or results are changed. A copied standalone
 CLI needs `--plugin-root=/path/to/plugins/shipguard` to compare against an available source.
 
-If the build script is not yet in the project, copy only missing files:
+If the build script is not yet in the project, copy only missing files from the
+installed ShipGuard plugin root, which holds `skills/sg-visual-review/SKILL.md`:
 
 ```bash
-# Copy from the installed ShipGuard plugin root.
-# Resolve SHIPGUARD_PLUGIN_ROOT from this skill path:
-# $SHIPGUARD_PLUGIN_ROOT/skills/sg-visual-review/SKILL.md
 cp -n "$SHIPGUARD_PLUGIN_ROOT/skills/sg-visual-review/build-review.mjs" visual-tests/
 cp -n "$SHIPGUARD_PLUGIN_ROOT/skills/sg-visual-review/_review-template.html" visual-tests/
 cp -n "$SHIPGUARD_PLUGIN_ROOT/skills/sg-visual-review/review-smoke-test.mjs" visual-tests/
 cp -n "$SHIPGUARD_PLUGIN_ROOT/skills/sg-visual-review/monitor-smoke-test.mjs" visual-tests/
-
-# Add npm script (optional)
-# In package.json: "visual:review": "node visual-tests/build-review.mjs"
 ```
+
+An npm script is optional. In `package.json`: `"visual:review": "node visual-tests/build-review.mjs"`.
 
 ## Smoke Tests
 
