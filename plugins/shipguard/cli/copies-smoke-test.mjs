@@ -251,6 +251,25 @@ try {
   });
   assert.equal(merged, 0, 'a version written while merging is on GitHub too');
   assert.match(mergedOutput, /show [0-9a-f]{40}:/);
+  const replacement = (folder, published, local) => git(folder, 'replace', published, local);
+  const graft = (folder, published, local) => put(join(folder, '.git', 'info', 'grafts'), `${published} ${local}\n`);
+  for (const attach of [replacement, graft]) {
+    const [status, , copy] = customized(`substituted by ${attach.name}`, (folder, path) => {
+      put(path, 'published');
+      const published = publish(folder);
+      put(path, 'only here');
+      attach(folder, published, git(folder, 'commit-tree', '-m', 'local', `${commit(folder)}^{tree}`));
+    });
+    assert.deepEqual([status, read(copy)], [3, 'only here'], `a local ${attach.name} does not publish anything`);
+  }
+  const [marked, markedOutput] = customized('replacement of the recovered commit', (folder, copy) => {
+    const published = publish(folder);
+    put(copy, 'other');
+    replacement(folder, published, git(folder, 'commit-tree', '-m', 'local', `${commit(folder)}^{tree}`));
+    put(copy, 'customized\nline\n');
+  });
+  assert.equal(marked, 0);
+  assert.equal(spawnSync('/bin/sh', ['-c', markedOutput.match(/previous version: (.+)/)[1]], { encoding: 'utf8' }).stdout, 'customized\nline\n', 'the printed command reads the published commit');
   const [converted, convertedOutput] = customized('line ends', (folder, copy) => { publish(folder); put(copy, 'customized\r\nline\r\n'); });
   assert.equal(converted, 0, 'line ends converted by git are the published version');
   const convertedBack = convertedOutput.match(/previous version with LF line ends: (.+)/)?.[1];
@@ -310,13 +329,15 @@ try {
   assert.deepEqual([read(builder), read(template), leftovers(project).length], [reference('sg-visual-review', 'build-review.mjs'), 'template', 1], 'each file is whole after an interruption');
   const running = join(projectVt, `.copies-refresh-${process.pid}-aaaaaa`);
   const expired = join(projectVt, `.copies-refresh-${process.pid}-bbbbbb`);
-  put(join(expired, 'build-review.mjs'), 'number reused by another program');
+  put(join(expired, 'build-review.mjs'), reference('sg-visual-review', 'build-review.mjs').slice(0, 100));
+  put(join(expired, '_review-template.html'), 'template');
   utimesSync(expired, new Date(0), new Date(0));
   const outsider = join(temp, 'outsider');
   const kept = [
     [join(projectVt, '.copies-backup-old', 'build-review.mjs'), 'backup of an older ShipGuard'],
     [join(running, 'build-review.mjs'), 'refresh in progress'],
     [join(projectVt, '.copies-refresh-999999999-aaaaaa', 'note.txt'), 'foreign file'],
+    [join(projectVt, '.copies-refresh-999999995-aaaaaa', 'build-review.mjs'), 'only copy of a customization'],
     [join(outsider, 'build-review.mjs'), 'behind a link'],
     [join(outsider, 'lib', 'recorder-toolbar.js'), 'behind a link'],
     [join(outsider, 'recorder-toolbar.js'), 'behind a link'],
@@ -329,9 +350,10 @@ try {
   symlinkSync(join(outsider, 'build-review.mjs'), join(projectVt, '.copies-refresh-999999996-aaaaaa', 'build-review.mjs'));
   const resumed = refresh();
   assert.equal(resumed.status, 0, resumed.stderr);
+  assert.match(resumed.stderr, /not released: .*999999995-aaaaaa: it holds files that ShipGuard cannot rebuild/);
   assert.deepEqual([read(builder), read(template)], [reference('sg-visual-review', 'build-review.mjs'), reference('sg-visual-review', '_review-template.html')]);
   assert.deepEqual(kept.map(([path]) => read(path)), kept.map(([, bytes]) => bytes));
-  assert.deepEqual(leftovers(project).sort(), ['.copies-backup-old', `.copies-refresh-${process.pid}-aaaaaa`, '.copies-refresh-999999996-aaaaaa', '.copies-refresh-999999997-aaaaaa', '.copies-refresh-999999998-aaaaaa', '.copies-refresh-999999999-aaaaaa'].sort());
+  assert.deepEqual(leftovers(project).sort(), ['.copies-backup-old', `.copies-refresh-${process.pid}-aaaaaa`, '.copies-refresh-999999995-aaaaaa', '.copies-refresh-999999996-aaaaaa', '.copies-refresh-999999997-aaaaaa', '.copies-refresh-999999998-aaaaaa', '.copies-refresh-999999999-aaaaaa'].sort());
   assert.equal(read(join(projectVt, '.copies-refresh-999999996-aaaaaa', 'build-review.mjs')), 'behind a link', 'a link named like a tool file stays');
   console.log('PASS the next refresh completes an interrupted one and touches nothing foreign');
 

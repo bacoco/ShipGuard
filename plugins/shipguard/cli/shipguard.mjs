@@ -5,6 +5,7 @@ import { spawn, spawnSync, execFileSync } from 'child_process';
 import { createHash, randomUUID } from 'crypto';
 import { inflateSync } from 'zlib';
 import net from 'net';
+import { devNull } from 'os';
 
 export const EXIT = { CLEAN: 0, FINDINGS: 1, INFRA: 2, CONFIG: 3 };
 
@@ -1388,7 +1389,7 @@ function assertCopyDestination(root, file) {
     }
   }
 }
-const COPY_FILES = COPY_GROUPS.flatMap(group => [...group.required, ...group.optional]);
+const COPY_FILES = COPY_GROUPS.flatMap(({ skill, required, optional }) => [...required, ...optional].map(file => ({ skill, file })));
 const STAGING_NAME = /^\.copies-refresh-(\d+)-\w{6}$/;
 const STAGING_LIFETIME = 3600000;
 const GITHUB_HOST = '(?:[^/:@]*[.-])?github(?:[.-][^/:@]*)?';
@@ -1396,7 +1397,7 @@ const GITHUB_REMOTE = new RegExp(`^(?:(?:https?|ssh|git|git\\+ssh)://${GITHUB_HO
 const onGitHub = url => GITHUB_REMOTE.test(url.replace(/^([a-z+]+:\/\/)[^/]*@|^[^/:]*@/i, '$1'));
 function readGit(folder, ...args) {
   const run = spawnSync('git', ['-C', folder, ...args], {
-    encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_NO_LAZY_FETCH: '1' },
+    encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: devNull },
   });
   return run.status === 0 ? run.stdout.trim().split('\n').filter(Boolean) : [];
 }
@@ -1423,16 +1424,25 @@ function recoveryOf(root, source, { skill, file, previous }) {
     if (versions[blob]) return `previous version${note}: https://raw.githubusercontent.com/bacoco/ShipGuard/${versions[blob]}/plugins/shipguard/skills/${skill}/${file}`;
     for (const [folder, path] of [[join(root, 'visual-tests'), file], [root, `visual-tests/${file}`], [join(source, 'skills', skill), file]]) {
       const commit = publishedCommit(folder, path, blob);
-      if (commit) return `previous version${note}: git -C ${shellQuote(folder)} show ${commit}:./${path}`;
+      if (commit) return `previous version${note}: git --no-replace-objects -C ${shellQuote(folder)} show ${commit}:./${path}`;
     }
   }
   return null;
 }
-function releaseStaging(folder) {
+function reproducible(root, source, { skill, file }, path) {
+  const bytes = readFileSync(path);
+  const origin = join(source, 'skills', skill, file);
+  return (existsSync(origin) && readFileSync(origin).subarray(0, bytes.length).equals(bytes)) || recoveryOf(root, source, { skill, file, previous: bytes }) !== null;
+}
+function releaseStaging(root, source, folder) {
   if (!copyStat(folder)?.isDirectory()) return;
   for (const inside of ['lib', '.']) {
     if (!copyStat(join(folder, inside))?.isDirectory()) continue;
-    for (const file of COPY_FILES) if (dirname(file) === inside && copyStat(join(folder, file))?.isFile()) unlinkSync(join(folder, file));
+    for (const copy of COPY_FILES) {
+      const path = join(folder, copy.file);
+      if (dirname(copy.file) === inside && copyStat(path)?.isFile() && reproducible(root, source, copy, path)) unlinkSync(path);
+    }
+    if (readdirSync(join(folder, inside)).length) throw new Error('it holds files that ShipGuard cannot rebuild; move what you need, then remove it');
     rmdirSync(join(folder, inside));
   }
 }
@@ -1458,7 +1468,7 @@ function refreshProjectCopies(root, flags) {
     const owner = Number(STAGING_NAME.exec(name)?.[1] ?? 0);
     const folder = join(tools, name);
     if (!owner || (owner !== process.pid && pidAlive(owner) && Date.now() - (copyStat(folder)?.mtimeMs ?? 0) < STAGING_LIFETIME)) continue;
-    try { releaseStaging(folder); } catch (e) { console.warn(`WARN: interrupted refresh not released: ${folder}: ${e.message}`); }
+    try { releaseStaging(root, source, folder); } catch (e) { console.warn(`WARN: interrupted refresh not released: ${folder}: ${e.message}`); }
   }
   if (!different.length) { console.log('copies: already match the source'); return EXIT.CLEAN; }
   for (const change of different) change.recovery = change.previous === null ? 'absent before' : recoveryOf(root, source, change);
@@ -1503,7 +1513,7 @@ function refreshProjectCopies(root, flags) {
     }
     throw new Error(`copy refresh failed: ${e.message}; ${errors.length ? `not restored: ${errors.join('; ')}` : 'previous copies restored'}`);
   } finally {
-    try { releaseStaging(staging); } catch (e) { console.warn(`WARN: preparation folder not released: ${staging}: ${e.message}`); }
+    try { releaseStaging(root, source, staging); } catch (e) { console.warn(`WARN: preparation folder not released: ${staging}: ${e.message}`); }
   }
   console.log(`copies: refreshed ${changes.length} file(s) from ${source}; no local backup`);
   return local.length ? EXIT.CONFIG : EXIT.CLEAN;
