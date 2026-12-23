@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.16.2 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.17.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -162,6 +162,20 @@ the outer file, up to four levels deep:
 | SQL `AS $$...$$`, `DO $$...$$` or `DO LANGUAGE name $$...$$`, the name plain or as a lower-case quoted identifier (`"plpgsql"`) | `sql`/`plpgsql` as SQL, `plpython3u` as Python, `plv8` as JavaScript (`DO` defaults to `plpgsql`) | Other languages, no declared language, a body written as a quoted string |
 | Markdown fence in a covered language, front matter | That language | See Categories |
 
+### Programs written in strings
+
+A text that the same file runs is read in its own language, and its comments, interpreter lines and docstrings are findings at their place in the outer file (decision D30). The text is followed through names, concatenations, f-strings and templates, `join`, conditions, literal lists and dictionaries, attributes, returned values and the arguments of functions of the file.
+
+| Where the text is run | Read as |
+|---|---|
+| Python: `execute`, `executemany`, `executescript`; JavaScript: `prepare`, `query`, `run` and similar methods of an object named like a database; `psql`, `sqlite3`, `mysql`, `mariadb`, `duckdb` as the command of a launch or of a shell file | SQL, when the text has the structure of an SQL statement |
+| A launch (`subprocess`, `child_process`) of an interpreter (`["node", "-e", CODE]`, `[sys.executable, "-c", CODE]`), its standard input, or `python3 -c`, `node -e`, `bash -c` in a shell file | Python, JavaScript or shell |
+| Python `exec` and `eval`; JavaScript `eval`, `new Function` and `vm` | Same language |
+| `shell=True`, `os.system`, `execSync` | Shell |
+| `add_init_script`, `$eval`, and `evaluate` or `execute_script` of an object named like a page | JavaScript |
+
+Two `inventory` kinds never change the verdict: `unread-program`, a program that cannot be read (for example an unknown part makes it invalid), and `unproven-program`, a comment of a text that may not be the one that runs (for example SQL whose reader is not in the file). Each needs a review.
+
 Other here-documents are data and go to `inventory`: the program given to `-c`, `-e`, `-p`, `--eval` or `--print` when it holds none of the forms above that may run its input, a regular file or `/dev/null` given to `cat` without standard input, or a script operand (`node app.js`), reads the body as its input; `eval`, `:`, `true`, `false`, `echo` and `printf` ignore it; a stage whose standard output is redirected (`> notes.txt`) or that ends the pipeline keeps it.
 
 A here-string (`<<<`) follows the same readers, but its code is never analyzed: read by an interpreter, it is `indeterminate`. Given to the `read` builtin it is an assignment, so it is data, when every argument is a literal word, every target is a plain variable name (no subscript, and none of `OPTIND`, `HISTCMD`, `RANDOM`, `SRANDOM`, `SECONDS`, `LINENO`, `BASHPID`), and the file neither redefines nor aliases `read`, `command` or `builtin`, nor uses `enable`, nor gives an integer attribute or a name reference (`-i` or `-n` with `declare`, `typeset`, `local`). Otherwise, and for a here-document given to `read`, the file is `indeterminate` (decision D25).
@@ -261,7 +275,7 @@ listed.
 What the gate cannot decide is either refused or listed here.
 
 - Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
-- Code passed as an argument (`python3 -c`, `node -e`, `bash -c`), stored in a variable then run by `eval`, or written to a file executed later is a literal: it goes to `inventory`, it is not analyzed.
+- A program given by another file, written to a file executed later, built by an unknown function, or stored in a shell variable is a literal: it goes to `inventory`, it is not analyzed.
 - A here-document read by a command outside the lists above is `indeterminate`, whatever its body holds, including plain data such as a mail body.
 - A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
