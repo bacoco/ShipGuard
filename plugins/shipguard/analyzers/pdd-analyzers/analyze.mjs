@@ -105,7 +105,8 @@ async function analyzeUnits(units) {
 
 function merge(entry, part, label, region = null, language = entry.language) {
   const shift = item => (region ? { ...item, ...region.at(item.line, item.column) } : item);
-  for (const item of part.findings ?? []) entry.findings.push({ ...shift(item), language });
+  const found = (part.findings ?? []).map(item => ({ ...item, language })).sort((a, b) => a.line - b.line || a.column - b.column);
+  for (const item of region ? needed(region.text, found, !region.program) : found) entry.findings.push({ ...shift(item), language });
   for (const item of part.inventory ?? []) entry.inventory.push(shift(item));
   if (rank(part.status) > rank(entry.status)) {
     entry.status = part.status;
@@ -131,7 +132,7 @@ function descend(entry, { regions = [], blocks = [], programs = [] }, parent) {
   return [
     ...programs.flatMap(variants => {
       const program = { read: false, entry, place: place(variants[0], parent).at(1, 1) };
-      return variants.map(variant => ({ entry, ...variant, ...place(variant, parent), region: place(variant, parent), program }));
+      return variants.map(variant => ({ entry, ...variant, ...place(variant, parent), region: { ...place(variant, parent), program: true }, program }));
     }),
     ...regions.map(region => ({ entry, ...place(region, parent), region: place(region, parent) })),
     ...blocks.flatMap(block => blockLanguages.map(([language, extension, spaced]) => ({ entry, language, extension, spaced, text: block.text, block: place(block, parent) }))),
@@ -186,7 +187,12 @@ async function run(args) {
   for (const { entry, place: { line, column } } of new Set(read.filter(program => !program.read))) entry.inventory.push({ kind: 'unread-program', line, column, length: 1 });
   for (const unit of work) if (!unit.program) merge(unit.entry, { status: 'indeterminate', reason: say('too-deep', { line: unit.line }) }, '');
   for (const entry of entries) {
-    entry.findings = [...new Map(entry.findings.map(item => [`${item.rule}:${item.line}:${item.column}`, item])).values()];
+    const known = new Map();
+    for (const item of entry.findings) {
+      const key = `${item.rule}:${item.line}:${item.column}`;
+      known.set(key, { ...known.get(key), ...item });
+    }
+    entry.findings = [...known.values()];
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
     if (entry.text !== undefined) entry.findings = needed(entry.text, entry.findings);
     const told = new Set(entry.findings.map(item => `unproven-program:${item.line}:${item.column}`));

@@ -41,7 +41,7 @@ function reads(text, language, heading) {
   return (own.includes(language) ? [language] : own).some(name => directives[name].test(text));
 }
 
-export function needed(text, findings) {
+export function needed(text, findings, file = true) {
   const rows = text.split('\n');
   const own = ({ line, column, length = 0 }) => {
     let found = '', left = length;
@@ -59,7 +59,7 @@ export function needed(text, findings) {
     if (item.rule === 'shebang' || (item.rule === 'docstring' && item.column === 1 && documented)) return 'execution';
     if (item.rule !== 'comment' && item.rule !== 'docstring') return null;
     const found = item.rule === 'comment' ? own(item) : docstring(item);
-    return reads(found, item.language, item.line < 3 && alone(item) && (item.line === 1 || /^\s*(#|$)/.test(rows[0]))) ? 'execution' : notice.test(found) ? 'license' : null;
+    return reads(found, item.language, file && item.line < 3 && alone(item) && (item.line === 1 || /^\s*(#|$)/.test(rows[0]))) ? 'execution' : notice.test(found) ? 'license' : null;
   });
   for (let from = 0, to; from < findings.length; from = to) {
     for (to = from + 1; to < findings.length && alone(findings[to - 1]) && alone(findings[to]) && findings[to].line === findings[to - 1].line + 1 && findings[to].column === findings[from].column; to++);
@@ -71,5 +71,5 @@ export function needed(text, findings) {
       else if (noticed) uses[k] ??= 'license';
     }
   }
-  return findings.map(({ language, ...item }, index) => (uses[index] ? { ...item, needed: uses[index] } : item));
+  return findings.map(({ language, ...item }, index) => (uses[index] ? { needed: uses[index], ...item } : item));
 }

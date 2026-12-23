@@ -30,6 +30,9 @@ const cases = [
   ['i.py', 'def f():\n    """# noqa"""\n    # Copyright 2026 Demo\n# why\n', [no, n, no]],
   ['steps.yml', 'on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: |\n          # shellcheck disable=SC2086\n          echo $A # why\n          python3 - <<\'PY\'\n          print(1) # noqa: T201\n          PY\n      - run: echo # yamllint disable-line\n      - run: |\n          echo 1 # yamllint disable-line\n', [x, no, x, x, no]],
   ['inside.py', 'import subprocess\nsubprocess.run(["node", "-e", """\nf(); // eslint-disable-line\n"""])\nsubprocess.run(["bash", "-c", "ls # noqa"])\nexec("import a # noqa")\n', [x, no, x]],
+  ['cookie.yml', 'on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - shell: python\n        run: |\n          # coding: latin-1\n          print("é") # noqa\n          print(1) # why\n', [x, x, no]],
+  ['cookie.sh', 'python3 - <<\'PY\'\n# coding: latin-1\nprint(1) # why\nPY\n', [x, no]],
+  ['parts.py', 'exec("print(2) # no" + "qa: T201")\nexec("""# coding: latin-1\nprint(3) # why""")\nexec("print(4) # Copy" "right 2026 Demo")\nexec("x = 1 # no" "qa (c) 2026 Demo Company")\ntext = "ls # shellcheck disable=SC2086"\nos.system(text)\nexec(text)\n', [x, no, no, n, x, x]],
   ['inside.html', '<style>/* stylelint-disable */</style>\n<script>\n// eslint-disable-next-line\nf();\n</script>\n', [x, x]],
 ];
 const alone = {
