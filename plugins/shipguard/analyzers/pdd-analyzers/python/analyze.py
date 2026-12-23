@@ -29,6 +29,8 @@ def located(lines, rule, node):
 
 PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(PACKAGE, "python_modules"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import programs
 with open(os.path.join(PACKAGE, "parameters.json"), encoding="utf-8") as handle:
     NAMES = json.load(handle)["python"]
 DOC_ATTRIBUTES = tuple(NAMES["documentation_attributes"])
@@ -309,7 +311,7 @@ def python(text):
             inventory.append(located(lines, "literal", node))
     findings.sort(key=lambda entry: (entry["line"], entry["column"]))
     inventory.sort(key=lambda entry: (entry["line"], entry["column"]))
-    return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory}
+    return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory, "programs": programs.read(tree, text, tokens)}
 
 
 def aligned(text, token):

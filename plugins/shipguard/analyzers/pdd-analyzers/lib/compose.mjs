@@ -1,5 +1,6 @@
 import { keywords, language, extensionOf, others, base, resolve, locateProgram } from './shell.mjs';
 import * as json from './json.mjs';
+import { isSql } from './embedded.mjs';
 import { say } from './position.mjs';
 
 class Stop extends Error {
@@ -358,4 +359,21 @@ export function read(commands) {
     }
   }
   return out;
+}
+
+export function programs(text) {
+  let line = 1, column = 0;
+  const all = [...text].map(character => {
+    column++;
+    const cell = { character, inserted: false, at: [line, column] };
+    if (character === '\n') { line++; column = 0; }
+    return cell;
+  });
+  const out = { regions: [] };
+  for (const words of shellCommands(all, 1) ?? []) {
+    try { inspect(words, out); } catch (error) { if (!(error instanceof Stop)) throw error; }
+    const client = words.findIndex(item => ['psql', 'sqlite3', 'mysql', 'mariadb', 'duckdb'].includes(base(item.value)));
+    for (const item of client < 0 ? [] : words.slice(client + 1)) if (/--|\/\*/.test(item.own) && isSql(item.value)) region('sql', item.cells, out);
+  }
+  return out.regions.map(item => [item]);
 }

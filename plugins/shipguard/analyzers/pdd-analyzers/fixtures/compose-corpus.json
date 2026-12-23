@@ -1632,7 +1632,9 @@
       "name": "SQL given to an interpreter",
       "file": "docker-compose.yml",
       "status": "indeterminate",
-      "findings": [],
+      "findings": [
+        "comment@8:30"
+      ],
       "lines": [
         "services:",
         "  app:",

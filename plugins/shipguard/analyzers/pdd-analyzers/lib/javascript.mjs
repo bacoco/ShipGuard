@@ -1,3 +1,5 @@
+import * as embedded from './embedded.mjs';
+import { programs } from './javascript-programs.mjs';
 import { locator, finding, literal, hasSpace, say, parameters } from './position.mjs';
 
 const directives = new Set(parameters.javascript.directives);
@@ -80,7 +82,8 @@ export async function analyze(text, extension) {
   };
   visit(file);
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { status: findings.length ? 'violations' : 'clean', findings, inventory };
+  const tables = programs(ts, file, at);
+  return { status: findings.length ? 'violations' : 'clean', findings, inventory, programs: tables ? embedded.read(tables) : [] };
 }
 
 export async function program(text) {
