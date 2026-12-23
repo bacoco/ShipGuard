@@ -3,10 +3,17 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..aba1087200d7b668e43cea2d3d713e88b6eb8acc`.
+covering `v2.19.0..bc5018181d9cd73fba5c771710f94c796b07f2ea`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.15.0 (`bc50181`)
+- Extend the 2.19.1 entries through 18c6ea4 (`802b7e4`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`18c6ea4`)
+- Extend the 2.19.1 entries through 7a323fd (`f57b833`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`7a323fd`)
+- Refuse here-strings to read beside a null character (`958fe53`)
+- Extend the 2.19.1 entries through aba1087 (`f90998a`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`aba1087`)
 - Extend the 2.19.1 entries through 9bf6033 (`dc0616d`)
 - Pin release inputs to pdd-analyzers 0.14.0 (`9bf6033`)
