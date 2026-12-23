@@ -12,7 +12,7 @@ try {
   mkdirSync(bin);
   mkdirSync(scratch);
   const real = process.env.PATH.split(delimiter).map(folder => join(folder, 'python3')).find(existsSync);
-  writeFileSync(join(bin, 'python3'), `#!/bin/sh\nif [ -f /dev/stdin ]; then echo file > '${log}'; else echo other > '${log}'; fi\nexec '${real}' "$@"\n`);
+  writeFileSync(join(bin, 'python3'), `#!/bin/sh\nif [ -f /dev/stdin ]; then echo file > '${log}'; else echo other > '${log}'; fi\nls -A "$TMPDIR" >> '${log}' 2>/dev/null\nexec '${real}' "$@"\n`);
   chmodSync(join(bin, 'python3'), 0o755);
   const path = join(temp, 'long.yaml');
   writeFileSync(path, `card:\n${Array.from({ length: 5000 }, (_, index) => `  item${index}: fictional text ${index}\n`).join('')}  last: 1 # why\n`);
@@ -27,7 +27,7 @@ try {
   assert.equal(analyzed(scratch), 'file');
   assert.deepEqual(readdirSync(scratch), []);
   assert.equal(analyzed(join(temp, 'absent')), 'other');
-  console.log('pdd-analyzers input smoke: passed (a long input is read from a file, removed afterwards, pipe without a temporary folder)');
+  console.log('pdd-analyzers input smoke: passed (a long input is read from a file, already removed when Python starts, pipe without a temporary folder)');
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

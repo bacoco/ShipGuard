@@ -959,6 +959,121 @@
       "status": "indeterminate",
       "findings": [],
       "reason": "multi-line text value at line 7"
+    },
+    {
+      "name": "string glued to a number and a word",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  0xfor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "string glued to a decimal number",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  1jor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "template string alone on its line",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  t'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after eval",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  eval : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after an option",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  time -p : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after two options",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  command -p -- : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after coproc",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  coproc : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "sentence with an option and a colon elsewhere",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  use -p here",
+        "  then: go on",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "control character before a null command",
+      "file": "templates.yaml",
+      "lines": [
+        "note: \"echo ran\\n\\0: why this",
+        "  again\"",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
     }
   ]
 }

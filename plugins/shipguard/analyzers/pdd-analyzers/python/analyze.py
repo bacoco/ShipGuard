@@ -347,14 +347,24 @@ def aligned(text, token):
 
 
 NOTABLE = re.compile(
-    r"""#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`\\]|[$=<>]\(|\besac\b"""
-    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else|do|delete|await|yield|throw|case)'|[=<>][^\s']*'"""
-    r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][&|]?[ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice)[ \t])[ \t]*:"""
+    r"""[\x00-\x08\x0e-\x1f]|#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`\\]|[$=<>]\(|\besac\b"""
+    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else|do|delete|await|yield|throw|case)'|(?<!\w)\d\w*(and|or|in|is|if|else)'|^[ \t]*t'[^'\n]*'[ \t]*$"""
+    r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][&|]?[ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice|eval|coproc)[ \t])[ \t]*:"""
     r"""|^[ \t]*(@?rem\b|[;%!=])""",
     re.IGNORECASE | re.MULTILINE,
 )
+GLUED = re.compile(r"(?<![^\s'])[^\s']+'")
 EXECUTED = re.compile(r"(?<![a-z])(run|scripts?|cmds?|commands?|args|arguments|entrypoint|exec|shell|eval|program|hooks?)(?![a-z])", re.IGNORECASE)
 HOSTED = re.compile(r"(ubuntu|macos)-(latest|slim|[0-9.]+)(-[a-z0-9]+)*|linux|macos", re.IGNORECASE)
+
+
+def notable(value):
+    bare = value.replace("'", "")
+    for form in (value, bare, re.sub(r"(?<![ \t])[ \t]+-\S*", "", bare)):
+        sign = NOTABLE.search(form) or next((run for run in GLUED.finditer(form) if re.search("[=<>]", run[0])), None)
+        if sign:
+            return sign
+    return None
 
 
 def described(yaml, documents):
@@ -547,7 +557,7 @@ def yaml_check(text, composed):
     data = set() if executes or not spanning else described(yaml, documents)
     for token in spanning:
         place = at(token.start_mark.index)
-        sign = (NOTABLE.search(token.value) or NOTABLE.search(token.value.replace("'", ""))) if token.start_mark.index in data else None
+        sign = notable(token.value) if token.start_mark.index in data else None
         if (place["line"], place["column"]) in explained or (token.start_mark.index in data and not sign):
             continue
         reason = say("text-sign", line=place["line"], sign=sign.group(0).strip()[:20]) if sign else say("multi-line", line=place["line"])

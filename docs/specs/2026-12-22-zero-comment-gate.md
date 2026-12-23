@@ -861,15 +861,16 @@ D9 made every YAML text on several lines `indeterminate`, because a command stor
 | A text under `run`, `script`, `command`, `ansible.builtin.shell`, `preCommands`, also through a list or an alias | `indeterminate` | `indeterminate` |
 | Other keys of a Compose file or of a workflow | `indeterminate` | `indeterminate` |
 
-- Choice: the reader of the text stays unknown, so the text must be free of comments for every reader. It is accepted only when it holds no sign that starts a comment, a docstring or an inert string in a covered language, nor the usual signs of others. If a program ran it, there would still be nothing to report. A web address is the exception: JavaScript reads `https://demo.test/a` as a label and a comment, but refusing it would refuse ordinary catalogues.
+- Choice: the reader of the text stays unknown, so the text must be free of comments for every reader. It is accepted only when it holds no sign that starts a comment, a docstring or an inert string in a covered language, nor the usual signs of others. If a program ran it, there would still be nothing to report. A web address is the exception: JavaScript reads `https://demo.test/a` as a label and a comment, but refusing it would refuse ordinary catalogues. The words that follow the address on its line are accepted with it.
 - Difference with D18: D18 removed the condition "holds no known marker" for here-documents, because it did not establish what runs. Here the verdict does not claim what runs. A key that names something to run keeps the refusal, so scripts are still sent to a real analyzer.
 - Alternatives rejected:
   - declaring a file as data, by a list, a path or a line in the file: it is an exemption that also hides real comments, and D9 excludes it;
   - accepting every text outside Compose files and workflows: a script stored under any key would hide its comments;
   - accepting quotes and double dashes in sentences: a docstring, an inert string or an SQL comment starts the same way.
 - Evidence:
-  - `fixtures/yaml-data-corpus.json` holds 67 cases, checked by `compose-smoke-test.mjs`. Each of 47 changes to the rule, made in a throwaway copy, makes that test fail.
+  - `fixtures/yaml-data-corpus.json` holds 76 cases, checked by `compose-smoke-test.mjs`. Each of 47 changes to the rule, made in a throwaway copy, makes that test fail.
   - 6844 texts, random or built from known forms, were written both in a YAML block and as Python, JavaScript, TypeScript, shell, SQL and Rust files. In 1229 of them an analyzer reported a finding; none of these YAML files is `clean`. A first version accepted 74, such as `A=1 : why` and `https://why`. An independent review then showed `'why this'or 1`, `exec : why`, a `case` branch and a quadratic pattern in the second one, and `do'why this'` and `>& x : why` in the third. Their forms are now generated too.
+  - A last independent review found accepted texts such as `0xfor'why this'`, `t'why this'` alone on its line, `eval : why`, `time -p : why` and a control character before `: why`, and a pattern whose time grew with the square of the line length: 240 KB of `<li>one</li>` on one line reached the time limit, and every other file of the same call failed with it. All are corrected. 2756 repeated patterns now take a time proportional to their length, `compose-smoke-test.mjs` holds six lines of 240 KB, and none of 6996 generated texts (1309 with a finding) is wrongly `clean`.
   - The blocked catalogue (1.9 MB, 4313 texts on several lines), read without publishing its content, holds 11 real comments. They are reported at their lines. Without these lines it is `clean`, with the same YAML data.
   - On 665 files of another private project, no verdict changes compared with 0.15.0.
 - Limits:
@@ -894,13 +895,13 @@ From time to time, the check of a valid file stopped for 120 seconds and ended w
 
 Outside the analyzer, a program that only reads its input blocked 5 times in 500 with 200 KB through `input`, never in 500 from a file, and never in 250 with 4 KB.
 
-- Choice: the input is written to a private temporary file (folder `0700`, file `0600`), given to Python as its standard input, and removed at the end, also after an error. When no temporary file can be written, the previous way is used, so nothing new is refused.
+- Choice: the input is written to a private temporary file (folder `0700`, file `0600`), opened, removed at once, and given to Python as its standard input through the open file. Nothing remains, even if the analyzer is killed while Python runs. An error during the removal does not change the verdict. When no temporary file can be written, the previous way is used, so nothing new is refused.
 - Alternatives rejected:
   - trying again after a block: it hides the wait and still costs up to the time limit;
   - a shorter time limit: it refuses valid files sooner;
   - splitting the input: 200 KB can come from one file.
-- Tests: `input-smoke-test.mjs` checks that Python receives a file, that nothing remains in the temporary folder, and that the analysis still works when that folder does not exist. The block itself is too rare for a test.
-- Limits: the cause inside Node or macOS was not established, and other versions were not measured. `bash -n` still receives its text through `input`, because no block was observed there.
+- Tests: `input-smoke-test.mjs` checks that Python receives a file, that the temporary folder is already empty when Python starts, and that the analysis still works when that folder does not exist. The block itself is too rare for a test.
+- Limits: the cause inside Node or macOS was not established, and other versions were not measured. A forced stop between the writing and the removal, a few milliseconds, can leave the file. `bash -n` still receives its text through `input`, because no block was observed there.
 - Version: `pdd-analyzers` 0.16.1. No verdict changes, except `failed` that no longer appears for this reason.
 
 ## D29. An assignment before a command may have a computed value
