@@ -1,6 +1,3 @@
-#!/usr/bin/env node
-// CE-01/CE-02/CE-03: real POST and manual history navigation + untouched YAML replay. The host's
-// classification callback is executed verbatim with Chromium's actual history.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -95,8 +92,6 @@ async function observe(host) {
   if (host.navigationError) throw host.navigationError;
   return host.history.entries[host.history.currentIndex];
 }
-// agent-browser 0.39.1 back/forward execute history.back()/forward() in the
-// page. Use Chromium's browser-side command for the manual-navigation witness.
 async function manualTraverse(delta) {
   const history = await cdp('Page.getNavigationHistory', {}, pageSession);
   await cdp('Page.navigateToHistoryEntry', {entryId:history.entries[history.currentIndex + delta].id}, pageSession);
@@ -109,8 +104,6 @@ function check(label, fn) {
 }
 console.log(`Artifacts: ${root}`);
 try {
-  // Reproduce Astra's document-load path deterministically. A bfcache restore
-  // does not emit DOMContentLoaded, which is the host callback under test.
   await ab('--args', '--disable-features=BackForwardCache', 'open', url);
   socket = new WebSocket((await ab('get', 'cdp-url')).trim());
   await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; });
@@ -164,8 +157,6 @@ try {
   await observe(linkHost);
   check('recorded link navigation does not become another open', () => assert.deepEqual(Array.from(linkHost.allSteps, s => s.type), ['open', 'click']));
 
-  // Same real route as Astra's CE-02 witness; feed every visited entry to the
-  // actual host callback, including destinations suppressed after link clicks.
   await ab('open', url);
   const historyHost = hostFor([{ type: 'open', url }]);
   await observe(historyHost);
@@ -196,8 +187,6 @@ try {
     assert.equal(forwardSteps.at(-1).type, 'forward'); assert.equal(forwardEntry.url, url + '/two');
   });
 
-  // Actual POST -> link -> Idle -> Back -> Forward -> Back. The browser can
-  // restore its cached POST response; replay must use history, never GET it.
   await ab('open', url);
   const postHost = hostFor([{ type: 'open', url }]); await observe(postHost);
   const inject = async () => {
@@ -218,9 +207,6 @@ try {
     assert.deepEqual(postSteps.map(s => s.type), ['open','click','click','click','back','forward','back']);
   });
   const historyManifest = actionsToYaml(postSteps, {name:'post-history',baseUrl:url});
-  // This history witness declares settling waits after the two document-changing
-  // clicks, plus a destination assertion. Keep the converted history actions
-  // untouched; the separate CE-01 witness above still replays raw recorder YAML.
   const historyReplayManifest = historyManifest
     .replace(/(    target: "(?:Reserve|Next)"\n)/g, '$1  - action: wait\n    duration: 500ms\n')
     .replace('  - action: screenshot', '  - action: assert_text\n    expected: "Reserved"\n  - action: screenshot');
@@ -238,8 +224,6 @@ try {
     assert.equal(readFileSync(manifestPath, 'utf8'), historyReplayManifest);
     assert.deepEqual(historyCalls.filter(c => c.path === '/reserve'), [{method:'POST',path:'/reserve'}]);
   });
-  // CE-03: a captured page button already traverses history. Exercise Back,
-  // Forward, and then a manual Back after an unrelated click in the same tab.
   await ab('open', url);
   const appHost = hostFor([{type:'open',url}]); await observe(appHost);
   const injectApp = async () => {
@@ -276,8 +260,6 @@ try {
   const appResult=JSON.parse(readFileSync(join(tests,'_results/visual-results.json'),'utf8')).tests[0];
   check('CE-03 page Back replay stops at One instead of returning home twice', () => {
     assert.equal(appExit,0); assert.equal(appResult.status,'PASS');
-    // The browser may restore One without an HTTP request. The destination
-    // assertion above proves the page; the log must not show the extra home GET.
     assert.ok(!appCalls.slice(appCalls.findIndex(c=>c.path==='/two')+1).some(c=>c.path==='/'));
   });
   await appClick('#appforward', '#two');
