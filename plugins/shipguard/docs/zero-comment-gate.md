@@ -174,7 +174,7 @@ A text that the same file runs is read in its own language, and its comments, in
 | `shell=True`, `os.system`, `execSync` | Shell |
 | `add_init_script`, `$eval`, and `evaluate` or `execute_script` of an object named like a page | JavaScript |
 
-Two `inventory` kinds never change the verdict: `unread-program`, a program that cannot be read (for example an unknown part makes it invalid), and `unproven-program`, a comment of a text that may not be the one that runs (for example SQL whose reader is not in the file). Each needs a review.
+Two `inventory` kinds never change the verdict: `unread-program`, a program that cannot be read (for example an unknown part makes it invalid), and `unproven-program`, a comment of a text that may not be the one that runs (for example SQL whose reader is not in the file, or a call to `exec` in a file that replaces this name). Each needs a review.
 
 Other here-documents are data and go to `inventory`: the program given to `-c`, `-e`, `-p`, `--eval` or `--print` when it holds none of the forms above that may run its input, a regular file or `/dev/null` given to `cat` without standard input, or a script operand (`node app.js`), reads the body as its input; `eval`, `:`, `true`, `false`, `echo` and `printf` ignore it; a stage whose standard output is redirected (`> notes.txt`) or that ends the pipeline keeps it.
 

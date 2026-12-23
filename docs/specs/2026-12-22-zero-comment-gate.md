@@ -942,7 +942,7 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - deciding from the look of a text: a test sample, a prompt or a sentence such as `Select a model -- then update it` looks like a program too, and D18 already refused verdicts of that kind;
   - making unread programs `indeterminate`: it would refuse files that hold no comment, for a doubt of the tool;
   - reading other files to follow imports: a report only covers the files it was given.
-- Tests: `embedded-smoke-test.mjs` runs the 100 cases of `fixtures/embedded-corpus.json`, and 18 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
+- Tests: `embedded-smoke-test.mjs` runs the 111 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
 - Evidence on real files, read without publishing them: 7400 Python, JavaScript, TypeScript and shell files, compared with the previous version. No finding is lost and no status becomes an error or a doubt. There are 26 new findings, all comments (7 distinct texts, repeated in copies of the same files), 12 `unproven-program` and 91 `unread-program`.
 - When the values cannot be followed at all, the file keeps the result it had without this decision, and one `unread-program` is listed at its first line.
 - Limits:
@@ -953,6 +953,11 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - SQL with a backslash or `#` is only listed. Hints (`/*+ */`, `/*!40101 */`) are reported like comments: check their effect before removing them.
   - After a fixed number of steps for one call, or for the file, the rest is not followed, and a call that surely runs a program is listed as `unread-program`.
 - Consequence for adopters: a file accepted until now can be refused at its next commit because of an old comment in a string. In a database schema, removing it changes the text that SQLite keeps in `sqlite_master`: test the migration first.
+- Second review, by an independent Codex on `56bcecc`: ten defects, all corrected, each with a case that fails without its correction.
+  - Wrong refusals: a name such as `exec`, `eval`, `run` or `spawn` that the file replaces is no longer a certain launch, and its comments are only listed; code after `return`, `raise` or `sys.exit` is not examined, except after a `with` that can stop an exception (`pytest.raises`, `suppress`); a text multiplied by zero does not run, and one multiplied by an unknown number is only listed.
+  - Missed comments: a JavaScript program that holds only a comment; short statements such as `SELECT NULL -- why`, when the object is named like a database; a local function called by another name (`g = f`).
+  - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds.
+  - 2466 real files, one in three of the first measure, were compared with the reviewed version: no finding and no status changes, 21 more `unread-program`.
 - Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
 
 ## Not changed here
