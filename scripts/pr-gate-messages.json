@@ -1,0 +1,20 @@
+{
+  "title": "## ShipGuard · informational comment report",
+  "policy": "A successful job means the check ran. Findings and partial coverage are advisory. Review inventory separately. Preserve directives and notices.",
+  "trusted": "Trusted revision {commit} · PDD {rule} · pdd-analyzers {version}",
+  "scope": "### {label} · changed files excluding deletions · {count}",
+  "head": "PR head",
+  "merge": "Proposed merge",
+  "actual": "Recorded merge",
+  "empty": "No remaining changed files.",
+  "skipped": "partial (link, submodule, unsupported name or size limit)",
+  "partial": "Partial coverage. Some files or embedded programs could not be fully examined.",
+  "missing": "Partial coverage. No matching two-parent merge was available for this event.",
+  "failed": "Check unavailable. No trustworthy verdict for this run.",
+  "truncated": "Report truncated. Additional results are not displayed.",
+  "total": "Findings {findings} · inventory {inventory} · partial files {partial}",
+  "rule": "Missing or mismatched pinned PDD rule",
+  "analyzer": "Missing or inconsistent analyzer result",
+  "identity": "Invalid Git identity or inconsistent event",
+  "event": "PR #{number} · base {base} · head {head}"
+}
