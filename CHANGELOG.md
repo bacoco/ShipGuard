@@ -3,10 +3,44 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..222622d9fba40fcb2d7f07b72c02af9f8e887638`.
+covering `v2.19.0..67a24592c04a0c76056abb40fb43cf4c6614f4a2`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.19.0 (`67a2459`)
+- Record the second review of this decision (`17d21cf`)
+- Extend the 2.19.1 entries through 709f23f (`8b4c2e9`)
+- Pin release inputs to pdd-analyzers 0.18.0 (`709f23f`)
+- Record the second review of this decision (`4b4d86e`)
+- Extend the 2.19.1 entries through 848862a (`3e5c96c`)
+- Pin release inputs to pdd-analyzers 0.17.0 (`848862a`)
+- Record the second review of this decision (`3587eec`)
+- Extend the 2.19.1 entries through 912897e (`7d68d0f`)
+- Pin release inputs to pdd-analyzers 0.16.2 (`912897e`)
+- Record the second review of this decision (`8bbc6d1`)
+- Extend the 2.19.1 entries through 815b039 (`808b12f`)
+- Pin release inputs to pdd-analyzers 0.16.1 (`815b039`)
+- Extend the 2.19.1 entries through fe4cb6d (`57d089a`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`fe4cb6d`)
+- Extend the 2.19.1 entries through dccc933 (`31fd5da`)
+- Pin release inputs to pdd-analyzers 0.15.0 (`dccc933`)
+- Record the second review of this decision (`957cfea`)
+- Extend the 2.19.1 entries through adf8e2c (`da99397`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`adf8e2c`)
+- Record the second review of this decision (`190e66e`)
+- Extend the 2.19.1 entries through dd9729b (`89ab2a3`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`dd9729b`)
+- Record the second review of this decision (`a389b21`)
+- Name directives with the language of the program that holds them (`f725076`)
+- Make the quoted Dockerfile cases depend on the correction (`92b7e04`)
+- Respect quotes in Dockerfile marks and CDATA in SVG (`2c35d63`)
+- Follow replaced functions, dead code and large files in executed strings (`08d6833`)
+- Keep a text that a skipped command leaves as last argument (`7db7a59`)
+- Read a doubled quote in a text of a workflow expression (`292aa82`)
+- Accept an empty Compose command written as a block (`9719a1a`)
+- Refuse options placed after a redirection of declare (`fc26846`)
+- Take the hook captures with the analyzers of each revision (`efa9992`)
+- Extend the 2.19.1 entries through 222622d (`023c7b8`)
 - Pin release inputs to pdd-analyzers 0.19.0 (`222622d`)
 - Name the findings that a tool or a license needs (D32) (`c0e42a8`)
 - Extend the 2.19.1 entries through c5f8bad (`e8f84a3`)
