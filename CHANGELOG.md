@@ -3,10 +3,16 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..33cd8c23a96ebd0bd1babbfa45d4abd5ed7b333f`.
+covering `v2.19.0..c5f8bad67fd88aa0c5cac011f374f22603dfef3d`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.18.0 (`c5f8bad`)
+- Search the comments of HTML, CSS, SVG, Swift, TOML and Dockerfiles (D31) (`d1320d7`)
+- Extend the 2.19.1 entries through 33cd8c2 (`56bcecc`)
+- Read a Dockerfile after a shift operator (`e150b48`)
+- Leave doubtful formats out and keep exact places in searched files (`8add30c`)
+- Search the comments of HTML, CSS, Swift, TOML, Dockerfile and SVG files (`b5fd0a8`)
 - Pin release inputs to pdd-analyzers 0.17.0 (`33cd8c2`)
 - Read the programs written in strings that a file runs (D30) (`37fbf07`)
 - Keep the earlier result when a value cannot be followed (`977253a`)
