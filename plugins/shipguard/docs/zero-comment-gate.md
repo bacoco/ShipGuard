@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.14.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.15.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -197,8 +197,27 @@ split into arguments, and `entrypoint` and `command` are joined.
 | An unquoted `;`, `&`, `\|`, `<`, `>`, parenthesis or backquote; a default value holding a blank, a quote or `#`; a Compose variable inside a Python or JavaScript program | `indeterminate` |
 
 Everything else on several lines stays `indeterminate`: other keys (`environment`, `labels`,
-`configs`), other files (workflows), multi-line quoted scalars, a value or a service shared through an
+`configs`), other files except the workflow blocks below, multi-line quoted scalars, a value or a service shared through an
 anchor, `!reset` and `!override`, duplicate keys, a disabled health check, CRLF line ends.
+
+### Workflow `run` blocks on several lines
+
+A YAML file is read as a GitHub Actions workflow when its single document has an `on` key and a
+`jobs` mapping. The file name is not used: the write hook does not keep the directory. A `run`
+value written on several lines in `jobs.*.steps[]` is a program for the shell of that step.
+
+| Shell of the step | Result |
+|---|---|
+| `shell: bash`, `sh` or `python`, on the step, else in the `defaults.run` of the job, else in that of the workflow | Analyzed in that language, at its position in the YAML file |
+| A template that gives the file to `bash`, `sh`, `dash`, `python` or `node` (`bash -e {0}`) | Same |
+| No `shell`, and `runs-on` names a Linux or macOS runner: a hosted label (`ubuntu-24.04`, `macos-latest`), or a list that holds `linux` or `macos` | Analyzed as shell: GitHub uses `bash -e {0}`, or `sh` when `bash` is missing |
+| No `shell`, and any other runner: `windows-*`, `self-hosted` alone, an expression | `indeterminate`: the default is PowerShell on Windows. `shell: bash -e {0}` states the Linux and macOS default without changing it |
+| `pwsh`, `powershell`, `cmd`, another program, an expression | `indeterminate` |
+
+Programs nested in a shell block follow the same rules as in Compose. A `${{ … }}` expression stands
+for a value inserted before the program runs. It is `indeterminate` when one of its string literals
+is not a plain word, when `#` follows it directly, or when the program is Python or JavaScript. An
+expression that is not closed is `invalid`.
 
 A Markdown file is `documentation` and `clean` only when all of these hold:
 
@@ -226,7 +245,7 @@ What the gate cannot decide is either refused or listed here.
 - A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
 - A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`. A string statement inside a group nested in a macro invocation (`say! { { "…"; } }`, `wrap! { fn main() { "…"; } }`) makes the file `indeterminate`: the macro may consume the group or emit it as code.
-- A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the Compose commands described above.
+- A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the workflow blocks and the Compose commands described above.
 - In a Compose command, a sentence written without quotes (`serve demo this explains the choice`) is a list of plain words: Compose passes each word to the program, and the result is `clean`. An entry point set by the image, by `extends`, by a merge key or by another file is not read. `CMD-SHELL` is read as `sh`, although an image can declare another shell.
 - Inside a Compose shell program, a quoted text given to a command that is not an interpreter (`awk '…'`, `jq '…'`, `demo '…'`) goes to `inventory`, as in a `.sh` file.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.

@@ -740,7 +740,7 @@ Requester's goal: the commit check blocked the migration of a project because tw
 | `# note` on its own line inside `command: >` | `indeterminate` | `indeterminate`, its own reason: Compose passes it as arguments |
 | `serve demo ;` followed by a sentence, which Compose drops | `indeterminate` | `indeterminate`, its own reason |
 | Unterminated quote, `$(date)` without `$$` | `indeterminate` | `invalid` |
-| `environment`, workflow `run: \|`, a file with another name | `indeterminate` | unchanged |
+| `environment`, workflow `run: \|` (see D26), a file with another name | `indeterminate` | unchanged |
 
 - Choice: Python recognizes the position and maps every character of the value to its place in the file. `lib/compose.mjs` splits the arguments and reuses the interpreter resolution of `lib/shell.mjs` (D17) to find the program. The program goes through the analyzer of its language, and findings are moved back to the YAML file.
 - Choice: both the file name and the structure are required. A name alone would be an exemption by path, and `services.*.command` exists in files that Compose does not read.
@@ -805,8 +805,46 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - of the integer names, only `OPTIND` and `HISTCMD` were seen running their input on `bash` 3.2. The four others are refused as a precaution.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
+## D26. A workflow `run` block is read by the shell of its step
+
+### Problem
+
+D9 refuses every YAML text on several lines because its consumer is unknown. In a GitHub Actions workflow the consumer of `run` is documented: GitHub writes the text to a file and gives it to a shell. A workflow whose block held two plain commands could not be committed, with no comment to remove. A real comment in such a block was refused too, but not located.
+
+### Cases (fictional content)
+
+| Case | 0.14.0 | Now (0.15.0) |
+|---|---|---|
+| `run: \|` with commands only, on `ubuntu-24.04` | `indeterminate` | `clean` |
+| The same with `# why`, also inside `python3 -c` or a Python here-document | `indeterminate` | `comment`, at its line and column |
+| `shell: python` with a docstring | `indeterminate` | `docstring` |
+| `windows-latest`, `self-hosted` alone, `${{ matrix.os }}`, without `shell` | `indeterminate` | `indeterminate`, with the reason |
+| `shell: pwsh`, on the step or in `defaults` | `indeterminate` | `indeterminate` |
+| `${{ '# why' }}`, `${{ matrix.name }}#why` | `indeterminate` | `indeterminate` |
+| `with: script: \|`, an anchored block, a file without `on` | `indeterminate` | unchanged |
+
+- Choice: the shell must be established by the file. It comes from `shell`, or from a runner named as Linux or macOS. `self-hosted` alone does not say which system runs, and PowerShell has other comments (`<# … #>`). The refusal names the missing fact, and `shell: bash -e {0}` supplies it with the default command unchanged.
+- Choice: the workflow is recognized by its structure. The write hook analyzes a copy that keeps only the file name, so a rule on `.github/workflows/` would give two answers for one file.
+- Choice: an expression is replaced by a variable of the same length. Its own literals must be plain words, because GitHub inserts them in the program text.
+- Choice: a line continued with `\` is joined when nested programs are looked for, as the shell does. Without it, `python run.py … \` followed by `-p …` was refused. This also applies to Compose programs.
+- Alternatives rejected:
+  - reading every block as `bash`: a PowerShell note on a Windows runner could be missed;
+  - accepting a block without `#`: D18 removed marker conditions;
+  - an exemption for `.github/workflows/`: it would hide real comments.
+- Evidence:
+  - `fixtures/workflow-corpus.json` holds 65 cases, checked by `compose-smoke-test.mjs`; 39 fail on 0.14.0. Each of 24 rules changed in a throwaway copy makes it fail.
+  - On the published head of the blocked project (665 files), one verdict changes: its workflow, from `indeterminate` to `clean`.
+  - On ten workflows of a second private project with `self-hosted` runners, once comments were removed and the system was written, seven refused files became six `clean` and one still refused for a multi-line `options` value.
+- Limits:
+  - GitHub Actions was not run: the behavior was read in its workflow syntax reference.
+  - A value inserted by an expression while the workflow runs is not seen. A label that names a system is believed.
+  - Composite actions (`action.yml`) are not read.
+  - A block that holds both a shell comment and a nested program (`python3 -c`) is `indeterminate`: the shell comment is listed, and the nested program is analyzed once it is removed.
+  - Inside a block, a quoted text given to a command that is not an interpreter (`awk '…'`) goes to `inventory`, as in a `.sh` file.
+- Version: `pdd-analyzers` 0.15.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.14.0).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.15.0).
