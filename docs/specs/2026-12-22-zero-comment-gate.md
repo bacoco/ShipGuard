@@ -837,7 +837,7 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
   - accepting a block without `#`: D18 removed marker conditions;
   - an exemption for `.github/workflows/`: it would hide real comments.
 - Evidence:
-  - `fixtures/workflow-corpus.json` holds 68 cases, checked by `compose-smoke-test.mjs`; 43 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
+  - `fixtures/workflow-corpus.json` holds 71 cases, checked by `compose-smoke-test.mjs`; 43 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
   - On the published head of the blocked project (665 files), one verdict changes: its workflow, from `indeterminate` to `clean`.
   - On ten workflows of a second private project with `self-hosted` runners, once comments were removed and the system was written, seven refused files became six `clean` and one still refused for a multi-line `options` value.
 - Limits:
@@ -845,6 +845,7 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
   - A value inserted by an expression while the workflow runs is not seen. A label that names a system is believed.
   - Composite actions (`action.yml`) are not read.
   - Inside a block, a quoted text given to a command that is not an interpreter (`awk '…'`) goes to `inventory`, as in a `.sh` file.
+- Second review, by an independent Codex on `c7e58d2`: in an expression, `''` inside a text is an apostrophe. `'${{ 'a''' }} # note'` was read as a closed plain word, and the file was `clean`. The text is now read whole, is not a plain word, and the file is `indeterminate`. Three cases are added.
 - Version: `pdd-analyzers` 0.15.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
 ## Not changed here
