@@ -73,6 +73,8 @@ function region(kind, chunks, from, filler) {
   return { language: kind, extension: extensions[kind], text: text.slice(from), line: own[0].chunk.runs[0][1], at };
 }
 
+export const program = (kind, chunks) => region(kind, chunks, 0, '');
+
 export function commandAt(names, literals) {
   let start = 0;
   while (names[start]?.some(word => launchers.has(word))) {

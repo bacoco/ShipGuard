@@ -980,8 +980,35 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - 3614 real files were compared with the reviewed version: no finding and no status changes.
 - Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
 
+## D31. Comments are searched in HTML, CSS, Swift, TOML, Dockerfile and SVG files
+
+### Problem
+
+These files were `uncovered` without being read. A caller that lets uncovered files pass, as a commit hook does, accepted any comment in them.
+
+- Choice: search the comments that are certain, and never declare the file clean. A comment is a finding. Everything else keeps the status `uncovered`, as before. So no file is refused for a new reason other than a real comment, and no file is wrongly `clean`.
+- What is read:
+  - CSS: `/* … */`, outside strings and unquoted `url(…)`;
+  - TOML: `#`, outside the four forms of strings;
+  - Swift: `//`, nested `/* … */` and `#!`, outside strings, interpolations included, and regular expressions. A `/` followed by a blank is a division;
+  - Dockerfile (`Dockerfile`, `Containerfile`, `demo.dockerfile`, and `Dockerfile.gpu` when its first instruction is `FROM` or `ARG`): lines that start with `#`, also between continued lines, and the shell of `RUN`, `CMD` and `ENTRYPOINT`. A `COPY` or `ADD` here-document is data. The shell is not read when `SHELL` or `escape` changes it;
+  - HTML: `<!-- … -->`, scripts, styles, `style` and `on…` attributes. Scripts of a data type (JSON, a template) are data. In a template file (one with a `{% … %}` tag), `{# … #}` is a comment, `{% raw %}` and `{% verbatim %}` are respected, a page that shows template signs in `<code>` or `<pre>` is left alone, and the inserted values are read as names in scripts;
+  - SVG: the same, with XML sections, and a template comment before the root.
+- A script that cannot be read is listed in `inventory` as `unread-program`.
+- Alternatives rejected:
+  - giving `clean` to these files: it needs a full parser of each format, and visible text can still hold an explanation;
+  - reading every `.xml`: a signed document cannot be changed, and its comments are part of the signed file in some cases;
+  - adding a parser as a dependency for each format.
+- Tests: `fixtures/searched-corpus.json` holds 41 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
+- Evidence on real files, read without publishing them, without a single difference: 1178 CSS files (10397 comments) against PostCSS; 738 HTML files against the parser of Python, for `<!-- -->`; 1200 SVG files against expat (only 2 comments); 62 TOML files against `tomli`; 499 Swift files (3045 comments) against SourceKit. No Docker parser was available.
+- Limits: `<! … >`, `<? … ?>` and other malformed HTML comments, SCSS, Less, Vue, JSX in HTML, XML, Makefiles, `.gitignore`, `requirements.txt` and other formats are not read. An attribute that holds `&` is not read, and neither are the other comment forms of templates (`{% comment %}`, `{{!-- --}}`).
+- Consequence for adopters: third-party style sheets with a license notice are now findings, as third-party JavaScript already was. See D32.
+- Second review, by an independent Codex on `e8f84a3`: in a Dockerfile, `RUN echo 'a <<EOF'` opened a here-document that does not exist, and the comment below it was missed. Quotes are now respected. In an SVG, `<!-- -->` written in a string of a CDATA section was reported; it is text, and is now left alone. Five cases are added.
+- Third review, by Codex on `4e9867a`: in an SVG, `</script>` written inside a CDATA section or an XML comment ended the script, so a true comment was missed and a false one was reported. The end of a script or a style is now found as an XML reader does. On 900 valid XML files made at random, the comments found are the same as those of expat. Two cases are added.
+- Version: `pdd-analyzers` 0.18.0, because findings appear in files that had none.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.17.0).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.18.0).

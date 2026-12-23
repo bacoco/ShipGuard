@@ -3,6 +3,7 @@
   "too-large": "larger than {bytes} bytes",
   "not-utf8": "not valid UTF-8 text",
   "no-analyzer": "no analyzer for {extension}",
+  "searched": "{format}: comments are searched, but the file is not proven clean",
   "no-extension": "files without extension",
   "interpreter-line": "interpreter line in a {category} file",
   "executable": "executable permission on a {category} file",

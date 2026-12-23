@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.17.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.18.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -139,10 +139,15 @@ its consumers.
 | JSON | `.json` | `JSON.parse` and string scan |
 | Markdown | `.md`, `.markdown` | `markdown-it` CommonMark token stream, embedded blocks analyzed as above |
 
-Everything else is `uncovered` (exit 3), including HTML (`.html`, `.htm`), other mixed formats
-(Vue, MDX, notebooks), JSONC, plain text, Makefiles, zsh and files that are not UTF-8. HTML is
-refused rather than analyzed: its script, style, event-handler and comment regions would need a
-full HTML tokenizer, which this package does not provide. Dialect-dependent constructs are
+Everything else is `uncovered` (exit 3), including mixed formats (Vue, MDX, notebooks), JSONC, plain
+text, Makefiles, zsh and files that are not UTF-8.
+
+HTML (`.html`, `.htm`), SVG, CSS, Swift, TOML and Dockerfiles are `uncovered` too, but their comments
+are searched, with those of their scripts, styles and shell commands (decision D31). A comment is a
+finding; without one, the file is still not declared clean. A caller that lets `uncovered` files pass
+must read `findings` too.
+
+ Dialect-dependent constructs are
 `indeterminate`: `#` or a backslash in a standard SQL string, nested SQL block comments, a `case`
 statement inside a nested shell command, `#` at a word start inside `(( ))`, command
 substitutions containing `#` inside an expanding here-document, and a single quote inside a

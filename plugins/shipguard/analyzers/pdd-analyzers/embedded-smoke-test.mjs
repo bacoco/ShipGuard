@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const here = import.meta.dirname;
-const { cases } = JSON.parse(readFileSync(join(here, 'fixtures', 'embedded-corpus.json'), 'utf8'));
+const cases = ['embedded', 'searched'].flatMap(kind => JSON.parse(readFileSync(join(here, 'fixtures', `${kind}-corpus.json`), 'utf8')).cases);
 const temp = mkdtempSync(join(tmpdir(), 'pdd-embedded-smoke-'));
 const analyze = paths => {
   const run = spawnSync(process.execPath, [join(here, 'analyze.mjs'), ...paths], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -52,6 +52,7 @@ try {
     'notes.py': [`tool.execute("${'/**/'.repeat(5000)}x")\n`, 0, 0],
     'choices.mjs': [`db.query(${repeat(700, index => `a === ${index} ? 'SELECT ${index} -- why' : `)}'SELECT 1');\n`, 700, 0],
   };
+  assert.deepEqual(analyze([write('ends', 'a.toml', 'a = 1 # one\r\n')])[0].findings.map(item => item.length), [5], 'the end of a line is not part of its comment');
   const nested = 'db.execute(f"""SELECT 1,\n{\'2 -- why\'}""")\n';
   for (const { line, column } of analyze([write('nested', 'a.py', nested)])[0].findings) assert.ok(nested.split('\n')[line - 1].slice(column - 1).startsWith('--'), 'a place inside a multi-line f-string is exact or absent');
   const start = Date.now();
