@@ -384,10 +384,8 @@ async function main() {
         const bundledAnalyzersPath = shippedAnalyzers();
         const reportedAnalyzers = effectiveGateResult?.analyzers?.path;
         gateRun.bundled_gate = gateRun.gate_cli_sha256 === sha256Hex(readFileSync(bundledGatePath))
-          && typeof reportedAnalyzers === 'string'
-          && existsSync(reportedAnalyzers)
           && ['.', 'package.json', 'analyze.mjs'].map((name) => resolve(bundledAnalyzersPath, name)).every((path) => existsSync(path) && realpathSync(path) === path)
-          && realpathSync(reportedAnalyzers) === bundledAnalyzersPath;
+          && reportedAnalyzers === bundledAnalyzersPath;
       }
       state.gate_result = effectiveGateResult;
       const evaluation = evaluateReviewState(state, {

@@ -52,6 +52,7 @@ export function options(argv, env = process.env) {
   if (chosen.expected !== null && !HEX.test(chosen.expected)) throw new Usage(say('fingerprint-format'));
   chosen.files = chosen.files.map(file => resolve(file));
   chosen.analyzers = resolve(chosen.analyzers);
+  if (existsSync(chosen.analyzers)) chosen.analyzers = realpathSync(chosen.analyzers);
   return chosen;
 }
 
