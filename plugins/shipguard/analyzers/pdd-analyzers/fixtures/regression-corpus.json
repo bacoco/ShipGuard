@@ -1457,5 +1457,148 @@
     "bash": [
       "p,q,two"
     ]
+  },
+  {
+    "file": "read-srandom.sh",
+    "lines": [
+      "read -r SRANDOM <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-command-function.sh",
+    "lines": [
+      "command() { bash -s; }",
+      "command read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-builtin-function.sh",
+    "lines": [
+      "function builtin { bash -s; }",
+      "builtin read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-brace-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias re{ad,x}='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias-among-others.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias x=y read='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-brace-attribute.sh",
+    "lines": [
+      "step() {",
+      "  local {-i,a}",
+      "  read -r a <<< 'a[$(echo RAN >&2)]'",
+      "}",
+      "step"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-octal-declare.sh",
+    "lines": [
+      "$'\\144eclare' -i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-hex-attribute.sh",
+    "lines": [
+      "declare $'\\x2di' a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-by-variable.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "n=read; enable -n \"$n\"",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-end-of-options.sh",
+    "lines": [
+      "read -r -- a b <<< 'p q'",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-beside-same-word.sh",
+    "lines": [
+      "read=0",
+      "blue=$'\\033[34m'",
+      "systemctl() { :; }",
+      "systemctl enable --now demo && read -r a b <<< 'p q'",
+      "echo \"$a,$b,$read\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q,0"
+    ]
   }
 ]
