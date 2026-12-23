@@ -979,10 +979,11 @@ These files were `uncovered` without being read. A caller that lets uncovered fi
   - giving `clean` to these files: it needs a full parser of each format, and visible text can still hold an explanation;
   - reading every `.xml`: a signed document cannot be changed, and its comments are part of the signed file in some cases;
   - adding a parser as a dependency for each format.
-- Tests: `fixtures/searched-corpus.json` holds 34 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
+- Tests: `fixtures/searched-corpus.json` holds 39 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
 - Evidence on real files, read without publishing them, without a single difference: 1178 CSS files (10397 comments) against PostCSS; 738 HTML files against the parser of Python, for `<!-- -->`; 1200 SVG files against expat (only 2 comments); 62 TOML files against `tomli`; 499 Swift files (3045 comments) against SourceKit. No Docker parser was available.
 - Limits: `<! … >`, `<? … ?>` and other malformed HTML comments, SCSS, Less, Vue, JSX in HTML, XML, Makefiles, `.gitignore`, `requirements.txt` and other formats are not read. An attribute that holds `&` is not read, and neither are the other comment forms of templates (`{% comment %}`, `{{!-- --}}`).
 - Consequence for adopters: third-party style sheets with a license notice are now findings, as third-party JavaScript already was. See D32.
+- Second review, by an independent Codex on `e8f84a3`: in a Dockerfile, `RUN echo 'a <<EOF'` opened a here-document that does not exist, and the comment below it was missed. Quotes are now respected. In an SVG, `<!-- -->` written in a string of a CDATA section was reported; it is text, and is now left alone. Five cases are added.
 - Version: `pdd-analyzers` 0.18.0, because findings appear in files that had none.
 
 ## Not changed here
