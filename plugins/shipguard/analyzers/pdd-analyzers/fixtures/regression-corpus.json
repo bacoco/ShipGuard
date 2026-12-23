@@ -1402,11 +1402,8 @@
   {
     "file": "read-dynamic-option.sh",
     "lines": [
-      "f() {",
-      "  local >\"$HOME/a b;c\" $1 a",
-      "  read -r a <<< 'x[$(echo RAN >&2)]'",
-      "}",
-      "f -i"
+      "opts='x OPTIND'",
+      "read -p $opts <<< 'a[$(echo RAN >&2)]'"
     ],
     "status": "indeterminate",
     "findings": [],
@@ -1922,7 +1919,7 @@
     "findings": []
   },
   {
-    "file": "read-dynamic-option.sh",
+    "file": "read-declare-dynamic-option.sh",
     "lines": [
       "o=-i",
       "declare >\"$HOME/a b;c\" $o a",
@@ -1930,5 +1927,20 @@
     ],
     "status": "indeterminate",
     "findings": []
+  },
+  {
+    "file": "read-local-dynamic-option.sh",
+    "lines": [
+      "f() {",
+      "  local >\"$HOME/a b;c\" $1 a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f -i"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
   }
 ]
