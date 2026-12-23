@@ -753,10 +753,10 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
   - text stored by `read` and run later by `eval` is in `inventory`, like any text stored in a variable;
   - a function, alias or integer attribute set by another sourced file is not seen;
   - the integer variable names were checked on `bash` 3.2 only for `OPTIND` and `HISTCMD`, which run their input; the four others did not and are refused because later versions may differ.
-- Version: not changed in this commit. The next `pdd-analyzers` version must be raised, because statuses change.
+- Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.2).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.3).
