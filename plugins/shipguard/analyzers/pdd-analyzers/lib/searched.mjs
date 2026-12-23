@@ -126,7 +126,7 @@ function dockerfile(text, add, run) {
     }
     const name = instruction[4].toUpperCase();
     const command = parts.map(part => text.slice(part.start, part.end)).join('');
-    const marks = ['RUN', 'COPY', 'ADD'].includes(name) ? [...command.matchAll(marked)].filter(found => found[1]) : [];
+    const marks = ['RUN', 'COPY', 'ADD'].includes(name) ? [...command.matchAll(marked)] : [];
     const first = k + 1;
     for (const [, , strip, ...words] of marks) {
       const word = words.find(Boolean);
