@@ -46,11 +46,11 @@ try {
     'nested.mjs': [`${'if (a) {\n'.repeat(700)}f();\n${'}\n'.repeat(700)}`, 0, null],
     'guessed.py': [`subprocess.run([X, "-c", """${repeat(60000, () => 'word # x\n')}"""])\n`, 0, 0],
     'dots.py': [`x = a${'.b()'.repeat(900)}\nos.system('ls')\n`, 0, 1],
-    'choices.py': [`db.execute(${repeat(700, index => `"SELECT ${index} -- why" if a == ${index} else `)}"SELECT 1")\n`, 0, 1],
+    'choices.py': [`db.execute(${repeat(700, index => `"SELECT ${index} -- why" if a == ${index} else `)}"SELECT 1")\n`, 700, 0],
     'many.mjs': [repeat(130000, () => "db.query('SELECT 1--');\n"), 130000, 0],
     'letters.py': [`data = "UPDATE t SET ${'a'.repeat(400000)} -- why"\n`, 0, 0],
     'notes.py': [`tool.execute("${'/**/'.repeat(5000)}x")\n`, 0, 0],
-    'choices.mjs': [`db.query(${repeat(700, index => `a === ${index} ? 'SELECT ${index} -- why' : `)}'SELECT 1');\n`, 700, 1],
+    'choices.mjs': [`db.query(${repeat(700, index => `a === ${index} ? 'SELECT ${index} -- why' : `)}'SELECT 1');\n`, 700, 0],
   };
   assert.deepEqual(analyze([write('ends', 'a.toml', 'a = 1 # one\r\n')])[0].findings.map(item => item.length), [5], 'the end of a line is not part of its comment');
   const nested = 'db.execute(f"""SELECT 1,\n{\'2 -- why\'}""")\n';

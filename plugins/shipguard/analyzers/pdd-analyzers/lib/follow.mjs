@@ -65,6 +65,13 @@ export function follow({ vars, defs, classes, bases, loose, returns, calls }) {
     seen.add(heir);
     return parents[heir].some(parent => parent === id || descends(parent, id, seen));
   };
+  const holder = (id, name, seen = new Set()) => {
+    if (id === undefined || seen.has(id)) return null;
+    if (Object.hasOwn(classes[id], name)) return id;
+    seen.add(id);
+    descends(id, id);
+    return parents[id].map(parent => holder(parent, name, seen)).find(found => found !== null) ?? null;
+  };
   const member = (name, id, depth, doubt) => guarded(`${id}.${name}`, depth, () => {
     const list = own(classes[id], name);
     return doubted(values(list, depth), doubt || list.length > 1 || outside.has(name) || classes.some((members, heir) => heir !== id && Object.hasOwn(members, name) && descends(heir, id)));
@@ -78,13 +85,21 @@ export function follow({ vars, defs, classes, bases, loose, returns, calls }) {
     if (node.maybe !== undefined) return doubted(settle(node.maybe, depth + 1), true);
     if (node.attr !== undefined) {
       if (node.class !== undefined && Object.hasOwn(classes[node.class], node.attr)) return member(node.attr, node.class, depth, false);
-      const owner = node.of ? settle(node.of, depth + 1).find(item => item.node?.owner !== undefined) : null;
-      if (owner && Object.hasOwn(classes[owner.node.owner], node.attr)) return member(node.attr, owner.node.owner, depth, owner.doubt);
+      const owners = (node.of ? settle(node.of, depth + 1) : []).map(({ node: held, doubt }) => ({ id: holder(held?.owner ?? held?.instance, node.attr), doubt })).filter(({ id }) => id !== null);
+      if (owners.length) return owners.flatMap(({ id, doubt }) => member(node.attr, id, depth, doubt));
       return (byMember.get(node.attr) ?? []).flatMap(id => member(node.attr, id, depth, true));
     }
     if (node.call !== undefined) {
-      return settle(node.call, depth + 1).flatMap(({ node: called, doubt }) => (called?.function === undefined ? []
+      return settle(node.call, depth + 1).flatMap(({ node: called, doubt }) => (called?.owner !== undefined ? [{ node: { instance: called.owner }, doubt }] : called?.function === undefined ? []
         : guarded(`${called.function}()`, depth, () => doubted(values(returns[called.function], depth), doubt))));
+    }
+    if (node.times !== undefined) {
+      const [left, right] = node.times.map(item => settle(item, depth + 1));
+      return [[left, right], [right, left]].flatMap(([texts, counts]) => {
+        const known = counts.length > 0 && counts.every(item => item.node?.number !== undefined && !item.doubt);
+        if (known && counts.every(item => item.node.number <= 0)) return [];
+        return doubted(texts.filter(item => item.node && item.node.number === undefined), !known || counts.some(item => item.node.number <= 0));
+      });
     }
     if (node.param !== undefined) {
       return guarded(`${node.param}(${node.name})`, depth, () => received(node.param).flatMap(({ args, named, doubt }) => {
@@ -98,6 +113,8 @@ export function follow({ vars, defs, classes, bases, loose, returns, calls }) {
     return node.any.flatMap(item => settle(item, depth + 1));
   };
   const picked = ({ key, each }, held, doubt, depth) => {
+    const id = typeof key === 'string' ? holder(held?.owner ?? held?.instance, key) : null;
+    if (id !== null) return member(key, id, depth, doubt);
     if (!held?.list) return [{ node: null, doubt }];
     const { list, keys } = held;
     if (each) return keys ? [{ node: null, doubt }] : elements(held, depth).flatMap(item => doubted(settle(item, depth + 1), doubt));
@@ -106,7 +123,7 @@ export function follow({ vars, defs, classes, bases, loose, returns, calls }) {
     return index in list ? doubted(settle(list[index], depth + 1), doubt) : [{ node: null, doubt }];
   };
   const settle = (node, depth) => {
-    if (!node || node.text !== undefined || node.list || node.cat || node.join !== undefined || node.dedent !== undefined || node.function !== undefined || node.owner !== undefined) return [{ node, doubt: false }];
+    if (!node || node.text !== undefined || node.list || node.cat || node.join !== undefined || node.dedent !== undefined || node.function !== undefined || node.owner !== undefined || node.number !== undefined) return [{ node, doubt: false }];
     if (node.spread !== undefined) return [{ node: null, doubt: false }];
     const found = targets(node, depth);
     spent(found.length);
@@ -163,5 +180,6 @@ export function follow({ vars, defs, classes, bases, loose, returns, calls }) {
       return found.length ? found : [{ chunks: [null], doubt }];
     });
   };
-  return { texts, lists, restart: () => { steps = 0; cut = false; }, isCut: () => cut };
+  const local = (node, name) => settle(node, 0).some(({ node: held }) => holder(held?.instance, name) !== null || held?.keys?.includes(name));
+  return { texts, local, lists, restart: () => { steps = 0; cut = false; }, isCut: () => cut };
 }

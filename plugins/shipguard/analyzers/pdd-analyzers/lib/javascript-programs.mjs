@@ -154,7 +154,14 @@ export function programs(ts, file, at) {
       }
       return kind === K.BarBarToken || kind === K.QuestionQuestionToken || kind === K.AmpersandAmpersandToken ? { any: [value(node.left), value(node.right)] } : null;
     }
-    if (ts.isConditionalExpression(node)) return { any: [value(node.whenTrue), value(node.whenFalse)] };
+    if (ts.isConditionalExpression(node)) {
+      const choices = [];
+      let left = node;
+      for (; ts.isConditionalExpression(left); left = left.whenFalse) choices.push(value(left.whenTrue));
+      return { any: [...choices, value(left)] };
+    }
+    if (ts.isNumericLiteral(node)) return { number: Math.min(Number(node.text), 1) };
+    if (ts.isNewExpression(node)) return ts.isIdentifier(node.expression) && find(node.expression.text) ? { call: value(node.expression) } : null;
     if (ts.isIdentifier(node)) return reference(node.text);
     if (functional(node)) return { function: keyOf(node) };
     if (ts.isArrayLiteralExpression(node)) return { list: node.elements.map(value) };
@@ -181,6 +188,7 @@ export function programs(ts, file, at) {
       if (method && name === 'join' && node.arguments.length < 2) return { join: first ? value(first) : { text: ',', runs: [[0, 1, 1, 0]] }, of: value(node.expression.expression) };
       if (method && name === 'concat') return { cat: [node.expression.expression, ...node.arguments].map(value) };
       if (names.has(name)) return { call: value(node.expression) };
+      if (method && name === 'repeat' && first) return { times: [value(node.expression.expression), value(first)] };
       if (method && same.has(name)) return value(node.expression.expression);
       if (!method && name && find(name)) return { call: value(node.expression) };
       if (method && /^replace(All)?$/.test(name)) return first && isText(first) && !sign.test(first.text) ? value(node.expression.expression) : { maybe: value(node.expression.expression) };
@@ -210,10 +218,11 @@ export function programs(ts, file, at) {
   const runner = node => {
     const called = node.expression;
     const held = !called ? null : ts.isIdentifier(called) ? called : ts.isPropertyAccessExpression(called) && ts.isIdentifier(called.expression) && /^(cp|child_?process|vm)$/i.test(called.expression.text) ? called.expression : null;
-    return held ? find(held.text)?.key : undefined;
+    const found = held && find(held.text);
+    return { key: found?.key, own: found?.inside, reached: state?.get(found?.key) ?? [], now: Boolean(found?.inside && (state?.get(found.key) ?? []).some(id => !modules.has(id))) };
   };
   const flagged = items => items.some(item => ts.isStringLiteralLike(item) && flag.test(item.text));
-  const sink = (node, entry) => { const { line, column } = at(node.getStart(file)); sinks.push({ ...entry, runner: runner(node), at: [line, column] }); };
+  const sink = (node, entry) => { const { line, column } = at(node.getStart(file)); const on = entry.language && node.expression && ts.isPropertyAccessExpression(node.expression) ? { on: value(node.expression.expression), method: node.expression.name.text } : {}; sinks.push({ ...entry, ...on, runner: runner(node), at: [line, column] }); };
   const list = (node, items) => { if (flagged(items)) sink(node, { argv: items.map(value), input: null, unproven: true }); };
   const call = node => {
     const args = node.arguments ?? [];
@@ -233,10 +242,10 @@ export function programs(ts, file, at) {
     const receiver = held ? (ts.isPropertyAccessExpression(held) ? held.name.text : ts.isIdentifier(held) ? held.text : '') : '';
     const words = (receiver.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? []).map(word => word.toLowerCase());
     const based = words.some(word => databases.has(word));
-    const process = required || (method ? /^(cp|child_?process)$/i.test(receiver) : !local);
+    const process = required || !method || /^(cp|child_?process)$/i.test(receiver);
     if (method && !process && (sure.has(name) || vague.has(name))) sink(node, { language: 'sql', of: value(args[0]), strict: !based, certain: based && !vague.has(name), unproven: vague.has(name) && !based });
     if (method && Object.hasOwn(pages, name) && args[pages[name]]) sink(node, { language: 'javascript', of: value(args[pages[name]]), unproven: shared.has(name) && !words.some(word => paged.has(word)) });
-    if ((contexts.has(name) && (method || !local)) || (!method && !local && name === 'eval')) sink(node, { language: 'javascript', of: value(args[0]), certain: true });
+    if (contexts.has(name) || (!method && name === 'eval')) sink(node, { language: 'javascript', of: value(args[0]), certain: true });
     if (!method && name === 'Function') sink(node, { language: 'javascript', of: value(args.at(-1)), certain: true });
     if (shells && process && (name === 'execSync' || name === 'exec')) sink(node, { language: 'shell', of: value(args[0]) });
     if (launchers.has(name) && process) {
@@ -427,9 +436,16 @@ export function programs(ts, file, at) {
   enter([...hoisted(file), ...direct(file.statements)], true);
   hoist(file.statements);
   visitAll(file.statements);
-  for (const item of sinks) {
-    if (item.runner !== undefined && vars[item.runner].defs.some(id => !modules.has(id))) item.unproven = true;
+  const kept = sinks.filter(item => {
+    const { key, own: near, reached, now } = item.runner;
+    const moved = key !== undefined && (near ? vars[key].shared : vars[key].defs.some(id => !modules.has(id)));
+    if (now || moved) {
+      const held = key === undefined ? [] : (near ? reached : vars[key].defs).map(id => defs[id]);
+      if (held.length && held.every(value => value?.function !== undefined)) return false;
+      item.unproven = true;
+    }
     delete item.runner;
-  }
-  return sinks.length ? { vars, defs, classes, bases, loose: [...loose], returns, calls, sinks } : null;
+    return true;
+  });
+  return kept.length ? { vars, defs, classes, bases, loose: [...loose], returns, calls, sinks: kept } : null;
 }

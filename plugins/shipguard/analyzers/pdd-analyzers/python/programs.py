@@ -73,6 +73,7 @@ class Reader:
             self.starts.append(self.starts[-1] + len(line))
         self.lambdas = {}
         self.names, self.owners, self.imported = set(), {"subprocess"}, set()
+        self.kinds = {node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
         for node in ast.walk(tree):
             if isinstance(node, FUNCTIONS[:2]):
                 self.names.add(node.name)
@@ -85,8 +86,8 @@ class Reader:
         self.scopes, self.vars, self.defs = [], [], []
         self.classes, self.bases, self.loose, self.returns, self.calls, self.sinks = [], [], set(), [], [], []
         self.scope, self.function, self.state, self.loops, self.blind = None, None, {}, [], 0
-        self.imports, self.patched = set(), set()
-        self.enter(stored(tree.body), host=0)
+        self.imports, self.patched, self.foreign = set(), set(), set()
+        self.enter(stored(tree.body) | {name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names}, host=0)
         self.each(tree.body)
 
     def offset(self, line, column):
@@ -179,6 +180,8 @@ class Reader:
 
     def value(self, node):
         if isinstance(node, ast.Constant):
+            if isinstance(node.value, int) and not isinstance(node.value, bool):
+                return {"number": max(-1, min(node.value, 1))}
             return self.literals(node, [node.value])[0] if isinstance(node.value, str) and not self.blind else None
         if isinstance(node, ast.JoinedStr):
             if self.blind:
@@ -198,16 +201,17 @@ class Reader:
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
             return self.value(node.left)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
-            count, repeated = (node.left, node.right) if isinstance(node.left, ast.Constant) and isinstance(node.left.value, int) else (node.right, node.left)
-            if not isinstance(count, ast.Constant):
-                return {"maybe": self.value(repeated)}
-            return self.value(repeated) if isinstance(count.value, int) and count.value > 0 else None
+            return {"times": [self.value(node.left), self.value(node.right)]}
         if isinstance(node, ast.Name):
             return self.reference(node.id)
         if isinstance(node, ast.Lambda):
             return {"function": self.lambdas[id(node)]} if id(node) in self.lambdas else None
         if isinstance(node, ast.IfExp):
-            return {"any": [self.value(node.body), self.value(node.orelse)]}
+            choices = []
+            while isinstance(node, ast.IfExp):
+                choices.append(self.value(node.body))
+                node = node.orelse
+            return {"any": [*choices, self.value(node)]}
         if isinstance(node, ast.BoolOp):
             return {"any": [self.value(item) for item in node.values]}
         if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
@@ -297,6 +301,7 @@ class Reader:
             self.vars[key]["defs"].append(len(self.defs) - 1)
             if not own:
                 self.vars[key]["shared"] = True
+                self.foreign.add(len(self.defs) - 1)
             elif self.state is not None:
                 self.state[key] = (len(self.defs) - 1,)
         elif isinstance(target, ast.Name):
@@ -307,7 +312,7 @@ class Reader:
                 self.classes[held["class"]].setdefault(target.attr, []).append(value)
             else:
                 self.loose.add(target.attr)
-                self.patched.add((getattr(target.value, "id", None), target.attr))
+                self.patched.add((getattr(target.value, "id", None), target.attr, self.scopes[self.scope]["host"]))
         elif isinstance(target, ast.Subscript):
             if isinstance(target.value, ast.Name):
                 self.bind(target.value, {"maybe": self.value(target.value)})
@@ -336,6 +341,13 @@ class Reader:
             return
         for child in ast.iter_child_nodes(node):
             self.visit(child)
+
+    def visit_IfExp(self, node):
+        while isinstance(node, ast.IfExp):
+            self.visit(node.test)
+            self.visit(node.body)
+            node = node.orelse
+        self.visit(node)
 
     def visit_JoinedStr(self, node):
         hidden = not EXACT and node.lineno != node.end_lineno
@@ -476,13 +488,13 @@ class Reader:
 
     def visit_AugAssign(self, node):
         self.visit(node.value)
-        self.bind(node.target, {"cat": [self.value(node.target), self.value(node.value)]} if isinstance(node.op, ast.Add) else None)
+        self.bind(node.target, {"cat": [self.value(node.target), self.value(node.value)]} if isinstance(node.op, ast.Add) else {"times": [self.value(node.target), self.value(node.value)]} if isinstance(node.op, ast.Mult) else None)
 
     def visit_With(self, node):
         for item in node.items:
             self.visit(item.context_expr)
             if item.optional_vars is not None:
-                self.bind(item.optional_vars, None)
+                self.bind(item.optional_vars, self.value(item.context_expr))
         before = None if self.state is None else dict(self.state)
         self.each(node.body)
         if any(isinstance(item.context_expr, ast.Call) and LEAVING.search(getattr(item.context_expr.func, "attr", None) or getattr(item.context_expr.func, "id", None) or "") for item in node.items):
@@ -529,7 +541,9 @@ class Reader:
         for index, item in enumerate(everything):
             place = index - skipped if index < len(positional) else -1
             received = {"param": key, "index": place, "name": item.arg}
-            self.bind(item.arg, {"any": [received, given[item.arg]]} if item.arg in given else received)
+            made = [{"call": self.value(item.annotation)}] if getattr(item.annotation, "id", None) in self.kinds else []
+            others = made + ([given[item.arg]] if item.arg in given else [])
+            self.bind(item.arg, {"any": [received, *others]} if others else received)
         self.each(body)
         if isinstance(node, ast.Lambda):
             self.returns[key].append(self.value(node.body))
@@ -539,15 +553,28 @@ class Reader:
 
     visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = define
 
-    def replaced(self, key, attribute):
-        return (key is not None and any(item not in self.imports for item in self.vars[key]["defs"])) or attribute in self.patched
+    def taken(self, held, attribute, launching):
+        key, own = self.find(held) if launching else (None, False)
+        host = self.scopes[self.scope]["host"]
+        reached = (self.state or {}).get(key, ()) if own else ()
+        return (attribute, own, key, host, reached, (*attribute, host) in self.patched or any(item not in self.imports for item in reached))
+
+    def known(self, key, own, reached):
+        held = [self.defs[item] for item in (reached if own or key is None else self.vars[key]["defs"])]
+        return bool(held) and all(item and "function" in item for item in held)
+
+    def replaced(self, attribute, own, key, host, reached, now):
+        changed = [] if key is None else [item for item in self.vars[key]["defs"] if item not in self.imports and (not own or item in self.foreign)]
+        return now or bool(changed) or any(item[:2] == attribute and item[2] != host for item in self.patched)
 
     def sink(self, node, **entry):
         if not self.blind:
             method = isinstance(getattr(node, "func", None), ast.Attribute)
             held = getattr(node.func.value, "id", None) if method else getattr(getattr(node, "func", None), "id", None)
-            if held and (not method or held in self.owners or held == "os"):
-                entry["runner"] = self.find(held)[0], (held, node.func.attr) if method else None
+            if held:
+                entry["runner"] = self.taken(held, (held, node.func.attr if method else None), not method or held in self.owners or held == "os")
+            if method and "language" in entry:
+                entry["on"], entry["method"] = self.value(node.func.value), node.func.attr
             self.sinks.append(dict(entry, at=list(self.place(self.offset(node.lineno, node.col_offset)))))
 
     def sequence(self, node, items):
@@ -584,7 +611,7 @@ class Reader:
             self.sink(node, language="sql", of=self.value(first), strict=name == "execute" and not words & BASES, certain=bool(words & BASES))
         elif method and name in PAGE and (PAGE[name] < len(node.args) or not node.args):
             self.sink(node, language="javascript", of=self.value(node.args[PAGE[name]] if node.args else first), unproven=name in SHARED_PAGE and not words & PAGES)
-        elif not method and name in ("exec", "eval") and name not in self.names:
+        elif not method and name in ("exec", "eval"):
             self.sink(node, language="python", of=self.value(first), value=name == "eval")
         elif (method and name in ("system", "popen") and owner == "os") or name in ("getoutput", "create_subprocess_shell") or (isinstance(shell, ast.Constant) and shell.value is True):
             self.sink(node, language="shell", of=self.value(first), unproven=shell is not None and not launched)
@@ -608,7 +635,13 @@ def read(tree, text):
         return LOST
     if not reader.sinks:
         return None
+    kept = []
     for sink in reader.sinks:
-        if "runner" in sink and reader.replaced(*sink.pop("runner")):
+        runner = sink.pop("runner", None)
+        if runner and reader.replaced(*runner):
+            _, own, key, _, reached, _ = runner
+            if reader.known(key, own, reached):
+                continue
             sink["unproven"] = True
-    return {"vars": reader.vars, "defs": reader.defs, "classes": reader.classes, "bases": reader.bases, "loose": sorted(reader.loose), "returns": reader.returns, "calls": reader.calls, "sinks": reader.sinks}
+        kept.append(sink)
+    return {"vars": reader.vars, "defs": reader.defs, "classes": reader.classes, "bases": reader.bases, "loose": sorted(reader.loose), "returns": reader.returns, "calls": reader.calls, "sinks": kept}
