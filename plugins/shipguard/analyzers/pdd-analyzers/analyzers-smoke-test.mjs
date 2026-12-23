@@ -114,7 +114,7 @@ try {
 
   assert.equal(clean('data.json', '{"a": "b c", "d": 1}\n').inventory.length, 1);
   status('commented.json', '{"a": // c\n1}\n', 'invalid', 3);
-  for (const name of ['page.html', 'page.htm', 'view.vue', 'book.ipynb', 'config.jsonc', 'Makefile', 'script.zsh', 'notes.txt', 'site.mdx']) {
+  for (const name of ['view.vue', 'book.ipynb', 'config.jsonc', 'Makefile', 'script.zsh', 'notes.txt', 'site.mdx']) {
     const file = status(name, '<script>// x</script>\n', 'uncovered', 3);
     assert.match(file.reason, /no analyzer/);
   }
@@ -249,9 +249,9 @@ try {
   status('paren.sql', 'SELECT (1;\n', 'invalid', 3);
   status('delimiters.rs', 'fn main( {\n', 'invalid', 3);
 
-  const header = status('header.yaml', 'a: | # why\n  text\n', 'indeterminate', 3);
+  const header = status('header.yaml', 'a: | # why\n  text\n', 'violations', 1);
   assert.deepEqual(found(header), ['comment@1:6']);
-  assert.deepEqual(found(status('keep.yaml', 'b: >-2 # why\n    text\n', 'indeterminate', 3)), ['comment@1:8']);
+  assert.deepEqual(found(status('keep.yaml', 'b: >-2 # why\n    text\n', 'violations', 1)), ['comment@1:8']);
   violations('cr.py', 'x=1\r# why\ry=2\r', ['comment@2:1']);
   violations('crlf.py', 'x = 1\r\n# why\r\ny = 2\r\n', ['comment@2:1']);
 
@@ -449,7 +449,7 @@ try {
     return { text: `${head}\n${indent}${bodies[kind]}\n${indent}X\n`, expected };
   })));
   const equivalenceReport = analyze(equivalences.map((item, index) => write(`equivalence-${index}.sh`, item.text))).report;
-  equivalences.forEach((item, index) => assert.equal(equivalenceReport.files[index].status, item.expected, item.text));
+  equivalences.forEach((item, index) => assert.equal(equivalenceReport.files[index].status, item.expected, `${item.text}${equivalenceReport.files[index].reason ?? ''}`));
   assert.equal(equivalences.length, 891);
   for (const reader of ['bash -- -', 'bash - -', 'sh -- -', 'dash -- -']) {
     assert.deepEqual(clean(`script-named-dash-${reader.length}.sh`, `cat <<'X' | ${reader}\necho data # kept\nX\n`).inventory.map(item => item.line), [2], reader);

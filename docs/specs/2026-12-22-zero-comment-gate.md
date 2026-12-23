@@ -721,6 +721,53 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 - **Six-module table:** now native `###` sections with the same text.
 - **`audit-results.toon` sample:** shown as three lines of inline code separated by Markdown hard line breaks, each line identical byte for byte. A fenced block cannot be used: an unlabeled, `text` or `console` block is probed as shell, and its `# bugs[…]` header reads as a comment, which leaves the file indeterminate. The `#` header is required data per `sg-code-audit/references/output-schema.md`.
 
+## D24. A Compose command on several lines is read as Compose reads it
+
+Requester's goal: the commit check blocked the migration of a project because two Compose files hold commands written on several lines. No comment was left in them. The check accepts only `clean` and `uncovered`, so `indeterminate` refuses the commit.
+
+- Cause: `yaml_check` in `python/analyze.py` marked every scalar on several lines `indeterminate`, without looking at the key that holds it (D9). The refusal was right for an unknown consumer, but Compose documents what it does with `command`, `entrypoint` and `healthcheck.test`.
+- Sources read: `types/command.go`, `types/healthcheck.go` and `template/template.go` of `compose-spec/compose-go`, and `shellwords.go` of `mattn/go-shellwords` v1.0.12, the version pinned by `compose-go`. A command string is split into arguments without a shell; `#` is an ordinary character there; an unquoted `;`, `&`, `|`, `<` or `>` ends the reading and the rest is dropped; a health check string is run by `CMD-SHELL`. No Docker was available on the development host, so Compose itself was not run.
+
+| Case, fictional content | 0.13.2 | Now (0.14.0) |
+|---|---|---|
+| `command: >` with `serve demo`, `--port 8000` | `indeterminate` | `clean` |
+| Same with `--color '#ffaa00'`, `--anchor page#top` | `indeterminate` | `clean` |
+| `entrypoint: [/bin/sh, -c, \|…]` with a guard script | `indeterminate` | `clean` |
+| Same script with `# why` | `indeterminate`, comment not reported | `comment` at its line and column |
+| `command: >` with `sh -lc "demo ci;` … `demo run # why"` | `indeterminate`, comment not reported | `comment` |
+| `python3 -c`, `node -e`, with a comment; the same or a here-document inside a shell program | `indeterminate`, comment not reported | `comment` |
+| YAML comments on the header, below and after the value | `comment`, and `indeterminate` | `comment` |
+| `# note` on its own line inside `command: >` | `indeterminate` | `indeterminate`, its own reason: Compose passes it as arguments |
+| `serve demo ;` followed by a sentence, which Compose drops | `indeterminate` | `indeterminate`, its own reason |
+| Unterminated quote, `$(date)` without `$$` | `indeterminate` | `invalid` |
+| `environment`, workflow `run: \|` (see D26), a file with another name | `indeterminate` | unchanged |
+
+- Choice: Python recognizes the position and maps every character of the value to its place in the file. `lib/compose.mjs` splits the arguments and reuses the interpreter resolution of `lib/shell.mjs` (D17) to find the program. The program goes through the analyzer of its language, and findings are moved back to the YAML file.
+- Choice: both the file name and the structure are required. A name alone would be an exemption by path, and `services.*.command` exists in files that Compose does not read.
+- Choice: everything that is not a recognized program must be proven to be data. A word without a blank cannot hold a sentence (behind an interpreter that is not the command word, it must also hold no `#` or `//`), and a JSON object or array has no comment. Any other text stays `indeterminate`, whatever program receives it. `--title "part # 2"` is therefore refused.
+- Choice: a shell program is split into commands and words as the shell does it: quotes, escapes, continued lines, redirections, `$(…)`, backquotes, `${…}`, process substitutions and here-documents. A program given to an interpreter is then analyzed, or the file is `indeterminate`. When the text cannot be split, it is `indeterminate` if it names an interpreter or holds an option such as `-c`.
+- Choice: a value inserted by Compose is replaced by a variable. The text of `${A:?message}` never reaches the shell, so an apostrophe in it opens no quote. A `#` directly after an inserted value is `indeterminate`, because an empty value makes it a comment.
+- Second review: on `f6e056b`, an independent Claude ran programs with real comments that were `clean`: `python3 2>/dev/null -c '…'`, `$PY -c '…'`, and a comment between two `${A:?A isn't set}`. It also showed `python setup.py` followed by `mkdir -p /data` refused. The version before looked for interpreters and options anywhere in the text, and did not split commands.
+- Third pass, by the same reviewer on `ccabbea`: six more programs with a comment ran while the file was `clean`: `node -p -e '…'`, `exec $PY -u -c '…'`, `sh -c "… ${X:- # why}"`, `python manage.py shell -c '…'`, `python3 {fd}>/dev/null -c '…'` and `{python3,-c,'…'}`. They are now analyzed or `indeterminate`. Ordinary commands refused by mistake now pass: a script path that starts with a variable, `node --test-name-pattern "…"`, `pip install -e '.[a, b]'` and a shift in arithmetic. A fourth pass added `find … -exec $PY -u -c '…'`, `python3 {-u,-c,'…'}` and `${X/a/#}`.
+- Alternatives rejected:
+  - accepting a folded scalar because its value has no line break: a comment written in `sh -c "…"` would pass unseen;
+  - refusing only suspicious arguments. The first version of this change (`c23ac5f`) sent each argument with a blank to the comment probe used for unlabeled Markdown blocks, and refused commands that name an interpreter. An independent review showed real comments passing: `ash -c`, `awk` and `jq` programs, `sh -c` behind a script entry point, and any text the shell reader cannot follow. It also showed `mysqld --datadir /var/lib/mysql` and `uv run python -m app` refused, and a crash on `node --eval=`. Requiring a proof removes the cause of both;
+  - accepting values without a known comment marker: D18 removed that condition;
+  - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
+  - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
+- Evidence:
+  - `fixtures/compose-corpus.json` holds 144 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
+  - 2668 generated shell programs combine 23 ways to start a program with 33 shell constructs, with and without a comment. `bash` 5.2 ran each of them. Of the 1257 that ran a commented program, none is `clean`. Of the 1257 that ran the same program without a comment, 1190 are `clean` and none has a finding.
+  - 7552 generated files combine 16 ways to run a program, 5 entry points and 8 notes. In the lists of arguments and folded commands, no shell, Python or other program holding a note written with `#` is `clean`. The remaining `clean` files hold text that is not a comment in the language that runs it, or fall under the limit on quoted texts inside a shell program.
+  - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
+- Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
+- Second review, by an independent Codex on `802b7e4`: `command: |` without a text was `indeterminate`. Compose gives no argument there, so the file is `clean`. Three cases are added.
+- Review of `ccf37af8`, three corrections:
+  - A brace expansion can hold the interpreter only: Bash 3.2 and 5.2 run `{python3,} -c 'print(1) # why'` and `{env,python3} -c '…'`. The file was `clean` with the note unseen; `main` said `indeterminate`. The words after such an expansion are now read as arguments of a possible interpreter, and the file is `indeterminate` when one of them may be a program with a note. A program without a note, a file name followed by data, and an expansion without an interpreter stay `clean`.
+  - Node stops reading its options at `--`. `node -e '<program>' -- --eval` has one program; the search for a second one now stops there, so a here-document that this program only copies is data again. A program repeated before `--` stays `indeterminate`.
+  - The words that follow are copied only for a word that may run a program. One command of 40,000 words took 1.7 s, and takes 0.6 s.
+- Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
+
 ## D25. A here-string given to `read` is an assignment
 
 ### Problem
@@ -773,8 +820,213 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
   Each refused case was run by bash and does run the text. The corpus holds 165 cases.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
+## D26. A workflow `run` block is read by the shell of its step
+
+### Problem
+
+D9 refuses every YAML text on several lines because its consumer is unknown. In a GitHub Actions workflow the consumer of `run` is documented: GitHub writes the text to a file and gives it to a shell. A workflow whose block held two plain commands could not be committed, with no comment to remove. A real comment in such a block was refused too, but not located.
+
+### Cases (fictional content)
+
+| Case | 0.14.0 | Now (0.15.0) |
+|---|---|---|
+| `run: \|` with commands only, on `ubuntu-24.04` | `indeterminate` | `clean` |
+| The same with `# why`, also inside `python3 -c` or a Python here-document | `indeterminate` | `comment`, at its line and column |
+| `shell: python` with a docstring | `indeterminate` | `docstring` |
+| `windows-latest`, `self-hosted` alone, `${{ matrix.os }}`, without `shell` | `indeterminate` | `indeterminate`, with the reason |
+| `shell: pwsh`, on the step or in `defaults` | `indeterminate` | `indeterminate` |
+| `${{ '# why' }}`, `${{ matrix.name }}#why` | `indeterminate` | `indeterminate` |
+| `with: script: \|`, an anchored block, a file without `on` | `indeterminate` | unchanged |
+
+- Choice: the shell must be established by the file. It comes from `shell`, or from a runner named as Linux or macOS. `self-hosted` alone does not say which system runs, and PowerShell has other comments (`<# … #>`). The refusal names the missing fact, and `shell: bash -e {0}` supplies it with the default command unchanged.
+- Choice: the workflow is recognized by its structure. The write hook analyzes a copy that keeps only the file name, so a rule on `.github/workflows/` would give two answers for one file.
+- Choice: a shell block is split into commands as in D24, so programs nested in it are analyzed. An expression is replaced by a variable of the same length. Its own literals must be plain words, because GitHub inserts them in the program text.
+- Alternatives rejected:
+  - reading every block as `bash`: a PowerShell note on a Windows runner could be missed;
+  - accepting a block without `#`: D18 removed marker conditions;
+  - an exemption for `.github/workflows/`: it would hide real comments.
+- Evidence:
+  - `fixtures/workflow-corpus.json` holds 71 cases, checked by `compose-smoke-test.mjs`; 43 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
+  - On the published head of the blocked project (665 files), one verdict changes: its workflow, from `indeterminate` to `clean`.
+  - On ten workflows of a second private project with `self-hosted` runners, once comments were removed and the system was written, seven refused files became six `clean` and one still refused for a multi-line `options` value.
+- Limits:
+  - GitHub Actions was not run: the behavior was read in its workflow syntax reference.
+  - A value inserted by an expression while the workflow runs is not seen. A label that names a system is believed.
+  - Composite actions (`action.yml`) are not read.
+  - Inside a block, a quoted text given to a command that is not an interpreter (`awk '…'`) goes to `inventory`, as in a `.sh` file.
+- Second review, by an independent Codex on `c7e58d2`: in an expression, `''` inside a text is an apostrophe. `'${{ 'a''' }} # note'` was read as a closed plain word, and the file was `clean`. The text is now read whole, is not a plain word, and the file is `indeterminate`. Three cases are added.
+- Version: `pdd-analyzers` 0.15.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
+
+## D27. A YAML text on several lines that cannot hold a comment is data
+
+### Problem
+
+D9 made every YAML text on several lines `indeterminate`, because a command stored that way cannot be proven inert. A catalogue of texts, read as data by its application, was therefore refused with "multi-line text value at line 2: whether it is executed depends on its consumer", without any comment to remove. D24 and D26 do not cover it: it is neither a Compose file nor a workflow.
+
+### Cases (fictional content)
+
+| Case | 0.15.0 | Now (0.16.0) |
+|---|---|---|
+| `operation: [first choice, second choice` continued on the next line, plain, quoted, `\|` or `>` | `indeterminate` | `clean` |
+| The same file with `# why` on its own line, after a value or on the header of a block | `indeterminate`, comment found | `comment` found |
+| A text that holds `# why`, `// why`, `-- why`, a docstring, a quoted sentence or `: why` | `indeterminate` | `indeterminate` |
+| A text under `run`, `script`, `command`, `ansible.builtin.shell`, `preCommands`, also through a list or an alias | `indeterminate` | `indeterminate` |
+| Other keys of a Compose file or of a workflow | `indeterminate` | `indeterminate` |
+
+- Choice: the reader of the text stays unknown, so the text must be free of comments for every reader. It is accepted only when it holds no sign that starts a comment, a docstring or an inert string in a covered language, nor the usual signs of others. If a program ran it, there would still be nothing to report. A web address is the exception: JavaScript reads `https://demo.test/a` as a label and a comment, but refusing it would refuse ordinary catalogues. The words that follow the address on its line are accepted with it.
+- Difference with D18: D18 removed the condition "holds no known marker" for here-documents, because it did not establish what runs. Here the verdict does not claim what runs. A key that names something to run keeps the refusal, so scripts are still sent to a real analyzer.
+- Alternatives rejected:
+  - declaring a file as data, by a list, a path or a line in the file: it is an exemption that also hides real comments, and D9 excludes it;
+  - accepting every text outside Compose files and workflows: a script stored under any key would hide its comments;
+  - accepting quotes and double dashes in sentences: a docstring, an inert string or an SQL comment starts the same way.
+- Evidence:
+  - `fixtures/yaml-data-corpus.json` holds 80 cases, checked by `compose-smoke-test.mjs`. Each of 47 changes to the rule, made in a throwaway copy, makes that test fail.
+  - 6844 texts, random or built from known forms, were written both in a YAML block and as Python, JavaScript, TypeScript, shell, SQL and Rust files. In 1229 of them an analyzer reported a finding; none of these YAML files is `clean`. A first version accepted 74, such as `A=1 : why` and `https://why`. An independent review then showed `'why this'or 1`, `exec : why`, a `case` branch and a quadratic pattern in the second one, and `do'why this'` and `>& x : why` in the third. Their forms are now generated too.
+  - A last independent review found accepted texts such as `0xfor'why this'`, `t'why this'` alone on its line, `eval : why`, `time -p : why` and a control character before `: why`, and a pattern whose time grew with the square of the line length: 240 KB of `<li>one</li>` on one line reached the time limit, and every other file of the same call failed with it. Its second pass found `1.jor'why this'` accepted, and ordinary lists such as `- : none` refused. All are corrected. 2756 repeated patterns now take a time proportional to their length, `compose-smoke-test.mjs` holds six lines of 240 KB, and none of 7052 generated texts (1382 with a finding) is wrongly `clean`.
+  - The blocked catalogue (1.9 MB, 4313 texts on several lines), read without publishing its content, holds 11 real comments. They are reported at their lines. Without these lines it is `clean`, with the same YAML data.
+  - On 665 files of another private project, no verdict changes compared with 0.15.0.
+- Limits:
+  - A text that holds a quoted sentence, a double dash, a backslash or `#` stays `indeterminate`, even if it is only a sentence. So does a text with an anchor or a tag.
+  - The template strings of Python 3.14 (`t'why this' or 1`) are not seen inside a longer line. The Python analyzer does not know them either.
+  - A comment of a language that is not covered, with a sign absent from the list, is not seen.
+  - A text on one line is unchanged: it goes to `inventory`.
+  - JSON strings with a line break are unchanged.
+- Version: `pdd-analyzers` 0.16.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
+
+## D28. The Python analyzer reads its input from a file
+
+### Problem
+
+From time to time, the check of a valid file stopped for 120 seconds and ended with `failed`, so the commit was refused. `analyze.mjs` gives the texts to `python/analyze.py` through the `input` option of `spawnSync`. With a long input, Node and Python then sometimes wait for each other: Python waits for the rest of its input, uses no processor time, and the time limit stops it.
+
+### Measures (macOS, Node 22.14.0, five runs at a time, a run is counted as blocked after 12 seconds)
+
+| Input | 0.16.0 | Now (0.16.1) |
+|---|---|---|
+| YAML file of 200 KB | 4 of 250 blocked | 0 of 400 |
+| Shell file of 180 KB, checked by `bash -n` | 0 of 250 | 0 of 400, code unchanged |
+
+Outside the analyzer, a program that only reads its input blocked 5 times in 500 with 200 KB through `input`, never in 500 from a file, and never in 250 with 4 KB.
+
+- Choice: the input is written to a private temporary file (folder `0700`, file `0600`), opened, removed at once, and given to Python as its standard input through the open file. Nothing remains, even if the analyzer is killed while Python runs. An error during the removal does not change the verdict. When no temporary file can be written, the previous way is used, so nothing new is refused.
+- Alternatives rejected:
+  - trying again after a block: it hides the wait and still costs up to the time limit;
+  - a shorter time limit: it refuses valid files sooner;
+  - splitting the input: 200 KB can come from one file.
+- Tests: `input-smoke-test.mjs` checks that Python receives a file, that the temporary folder is already empty when Python starts, and that the analysis still works when that folder does not exist. The block itself is too rare for a test.
+- Limits: the cause inside Node or macOS was not established, and other versions were not measured. A forced stop between the writing and the removal, a few milliseconds, can leave the file. So can a temporary folder that refuses deletions. `bash -n` still receives its text through `input`, because no block was observed there.
+- Version: `pdd-analyzers` 0.16.1. No verdict changes, except `failed` that no longer appears for this reason.
+
+## D29. An assignment before a command may have a computed value
+
+### Problem
+
+`ACTION="$action" python3 - <<'PY'` was `indeterminate`: "here-document whose command is not a literal word". The shell reader skipped an assignment only when its whole word was literal, so it took `ACTION="$action"` for an unknown command, although the command is `python3`.
+
+- Choice: a word is an assignment when a name and `=` (or `+=`) are written without quotes at its start, whatever the value holds. It is then skipped before the command. After `env`, it is an ordinary argument that the shell can split into several words, so it is skipped only when its variables are in double quotes and none can give several words: `$@`, `${@…}`, `[@]` or an indirect `${!…}`. The command itself must still be a literal word.
+- Still `indeterminate`: a command in a variable (`A="$x" $P -`), a name or an `=` that comes from a variable (`${n}A=1`, `"$n"A=1`, `A$e`), a variable before the assignment (`$n A=1 python3`, where `n` can be `env`).
+- Also still `indeterminate`: `env A=$x cat`, because `x='1 python3 -'` runs Python; a computed `BASH_ENV`, `PS4`, `NODE_OPTIONS`, `PYTHONSTARTUP`, `PYTHONINSPECT` or `PYTHONBREAKPOINT`, which can name a program to run; an escaped name (`\A="$x"`), which is a command.
+- `A="$x" : 'why'` is now reported as an inert string, like `A=1 : 'why'`. A command made only of assignments empties `$_`, so an earlier `: 'why'` is reported even when `$_` is read afterwards.
+- Alternative rejected: skipping every word that holds a variable, because `$n A=1 python3 -` can run something else.
+- Tests: 38 `assign-*` cases in `regression-corpus.json`; the 31 that hold a here-document or a here-string were run by bash 3.2 and 5.2 with the same output. Twenty-four deliberate faults in the change are all detected. The first version accepted `env A=$x cat`, a computed `BASH_ENV` and an escaped name; an independent review found them, then `"${!r}"`, `PS4`, `PYTHONBREAKPOINT` and the reading of `$_` in the correction.
+- Limit: an assignment to an array element (`A[0]="$x" python3 -`) stays `indeterminate`. A computed `PATH`, `PYTHONPATH` or `ENV` before a command is accepted, as it already was on a line of its own: these common names rarely choose a program, and the check trusts the names of commands. Other variables that choose a program may exist.
+- Second review, by an independent Codex on `1b938b2`: in `: "why" || A=1`, the assignment does not run, so `$_` still holds the text, which was wrongly reported. After `||`, the next command, or each command of the next group, may not run: a later `$_` can then hold any of the previous texts, and they go to `inventory`. After `&&` the command is supposed to run. Eleven cases are added, compared with bash.
+- Third review, by Codex on `7d68d0f`: `$_` also survives `|| A=1 | cat`, `|| if true; then A=1; fi` and `; ( A=1 )`. Special cases were replaced by one reading of the control flow, `lib/last.mjs`: at each point it holds the `:` texts that `$_` may contain, through `&&`, `||`, pipelines, subshells, conditions, loops, `case`, background commands and functions that read `$_`.
+  - Bash versions differ: after a pipeline or a simple background command, bash 3.2 empties `$_` and bash 5.2 keeps it. The analyzer keeps the text, because one of the two versions still prints it.
+  - `: "why" && A=1` is still reported: `$_` is empty in both versions.
+  - Tests: 30 more `last-argument-*` cases, run by both versions. Programs generated at random were compared with bash, 3,000 with version 5.2 and 1,500 with version 3.2: no text printed by bash is reported. Twenty deliberate faults are all detected.
+  - Limit: when the analyzer cannot tell whether a command runs, the text stays in `inventory`, so some unread texts are kept.
+- Version: `pdd-analyzers` 0.16.2.
+
+## D30. A program written in a string is read when the file runs it
+
+### Problem
+
+SQL, JavaScript, Python or shell written in a string went to `inventory` and the file was `clean`, whatever comments the program held: `connection.executescript(SCHEMA)`, `subprocess.run(["node", "-e", CODE])`, `python3 -c '...'`. The rule covers the fragments that run.
+
+- Choice: follow the value, not its look. In one file, the analyzer follows a text from the place where it is written to the call that runs it: through names, `+`, `+=`, f-strings and templates, `join`, conditions, loops over literal lists, dictionaries, attributes, returned values and the arguments of local functions. It follows the control flow (branches, loops, `break`, `continue`, `return`, `raise`, `switch`, `try`): a value replaced before the call, or written in a branch that leaves before it, is not examined. Then it reads the program with the analyzer of its language, and reports the comment at its place in the outer file.
+- A comment is a finding only when the call is known to run the text:
+  - SQL: `execute`, `executemany`, `executescript` (Python), `prepare`, `query`, `run`, `get` and similar methods (JavaScript), when the text has the structure of an SQL statement and the object is named like a database (`db`, `cursor`, `conn`, `pool`…). For another object, `execute` and `query` need a statement written in capitals; `psql`, `sqlite3`, `mysql`, `mariadb` and `duckdb`;
+  - `subprocess`, `os.exec*`, `asyncio.create_subprocess_*` and `child_process`, when the command is `python`, `node`, `sh`, `bash` or `dash`, directly, behind `env`, `sudo`, `timeout` and similar, or after `exec … --`; `sys.executable`, `process.execPath` or a name such as `NODE` count as the interpreter; the options are read as for shell scripts (D20), and so is the standard input (`input=`);
+  - `exec`, `eval`, `new Function`, `vm`, `shell=True`, `os.system`, `execSync`, and the methods that run a text in a page (`add_init_script`, and `evaluate` or `execute_script` when the object is named like a page, a frame, a tab or a driver).
+- Only comments, interpreter lines and docstrings of these programs are findings.
+- A program that cannot be read, because an unknown part makes it invalid, its dialect is unclear or the search was cut, is listed in `inventory` as `unread-program`. A comment is listed as `unproven-program` when the text may not be the one that runs: SQL whose reader is not in the file, an attribute of an unknown object, a name with several values set elsewhere, an unknown key, a list or dictionary changed in place, an attribute that a subclass replaces, a list of arguments that no known call launches (an example, an expected value), or an interpreter name that may be a plain argument. Neither changes the verdict.
+- Alternatives rejected:
+  - examining every value a name receives, without order, then taking every list that holds `-c` or `-e` for a launch: independent reviews found that these versions refused texts that are only printed, compared or searched;
+  - deciding from the look of a text: a test sample, a prompt or a sentence such as `Select a model -- then update it` looks like a program too, and D18 already refused verdicts of that kind;
+  - making unread programs `indeterminate`: it would refuse files that hold no comment, for a doubt of the tool;
+  - reading other files to follow imports: a report only covers the files it was given.
+- Tests: `embedded-smoke-test.mjs` runs the 122 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
+- Evidence on real files, read without publishing them: 7400 Python, JavaScript, TypeScript and shell files, compared with the previous version. No finding is lost and no status becomes an error or a doubt. There are 26 new findings, all comments (7 distinct texts, repeated in copies of the same files), 12 `unproven-program` and 91 `unread-program`.
+- When the values cannot be followed at all, the file keeps the result it had without this decision, and one `unread-program` is listed at its first line.
+- Limits:
+  - A program that crosses a file (an imported constant or helper) is not followed. After an unknown command, a text on several lines is read as Python after `-c` and as JavaScript after `-e`, and only listed.
+  - Conditions are not compared: a value set under `if a` is supposed to reach a call under `if not a`. An unknown part of a text is supposed to hold no quote.
+  - Before Python 3.12, texts written inside the braces of an f-string on several lines are not read, because the interpreter gives wrong places for them.
+  - Not followed and not listed: a text built by an unknown function, a tagged template other than `sql`, the values of `items()` or `enumerate()`, a command given to `ssh` or `docker run` as one text, `sql` of DuckDB, `read_sql` of pandas, Ruby, Perl and other languages.
+  - SQL with a backslash or `#` is only listed. Hints (`/*+ */`, `/*!40101 */`) are reported like comments: check their effect before removing them.
+  - After a fixed number of steps for one call, or for the file, the rest is not followed, and a call that surely runs a program is listed as `unread-program`.
+- Consequence for adopters: a file accepted until now can be refused at its next commit because of an old comment in a string. In a database schema, removing it changes the text that SQLite keeps in `sqlite_master`: test the migration first.
+- Second review, by an independent Codex on `56bcecc`: ten defects, all corrected, each with a case that fails without its correction.
+  - Wrong refusals: a name such as `exec`, `eval`, `run` or `spawn` that the file replaces is no longer a certain launch, and its comments are only listed; code after `return`, `raise` or `sys.exit` is not examined, except after a `with` that can stop an exception (`pytest.raises`, `suppress`); a text multiplied by zero does not run, and one multiplied by an unknown number is only listed.
+  - Missed comments: a JavaScript program that holds only a comment; short statements such as `SELECT NULL -- why`, when the object is named like a database; a local function called by another name (`g = f`).
+  - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds. While correcting them, the test of an addition of 2000 texts failed 3 times in 15 on a loaded computer, for lack of stack; the JavaScript file is now read without recursion, and 6000 texts pass.
+  - 2466 real files, one in three of the first measure, were compared with the reviewed version: no finding and no status changes, 21 more `unread-program`.
+- Third review, by Codex on `464daea`: five defects, all corrected.
+  - `exec("… # real")` followed by `exec = print` was only listed, because a replaced name was looked for in the whole file. The analyzer now reads what the name holds when the call runs. A replacement made inside a function can run at any time, so it still counts for the whole file.
+  - `n * "… # real\n"` was neither reported nor listed. A repeated text is now read when the count is a known positive number, listed when the count is unknown, and ignored when it is zero.
+  - `db.execute("Select a model -- then update it")` was reported although `db` is an object of a class of the file that only prints the text. The body of such a class now decides. If its method runs the text, the comment is still reported.
+  - 700 conditions in a row gave a result that depended on the Python version. They are now read in a loop: the result is the same with 3.9, 3.10, 3.11, 3.12, 3.13 and 3.14.
+  - 3614 real files were compared with the reviewed version: no finding and no status changes.
+- Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
+
+## D31. Comments are searched in HTML, CSS, Swift, TOML, Dockerfile and SVG files
+
+### Problem
+
+These files were `uncovered` without being read. A caller that lets uncovered files pass, as a commit hook does, accepted any comment in them.
+
+- Choice: search the comments that are certain, and never declare the file clean. A comment is a finding. Everything else keeps the status `uncovered`, as before. So no file is refused for a new reason other than a real comment, and no file is wrongly `clean`.
+- What is read:
+  - CSS: `/* … */`, outside strings and unquoted `url(…)`;
+  - TOML: `#`, outside the four forms of strings;
+  - Swift: `//`, nested `/* … */` and `#!`, outside strings, interpolations included, and regular expressions. A `/` followed by a blank is a division;
+  - Dockerfile (`Dockerfile`, `Containerfile`, `demo.dockerfile`, and `Dockerfile.gpu` when its first instruction is `FROM` or `ARG`): lines that start with `#`, also between continued lines, and the shell of `RUN`, `CMD` and `ENTRYPOINT`. A `COPY` or `ADD` here-document is data. The shell is not read when `SHELL` or `escape` changes it;
+  - HTML: `<!-- … -->`, scripts, styles, `style` and `on…` attributes. Scripts of a data type (JSON, a template) are data. In a template file (one with a `{% … %}` tag), `{# … #}` is a comment, `{% raw %}` and `{% verbatim %}` are respected, a page that shows template signs in `<code>` or `<pre>` is left alone, and the inserted values are read as names in scripts;
+  - SVG: the same, with XML sections, and a template comment before the root.
+- A script that cannot be read is listed in `inventory` as `unread-program`.
+- Alternatives rejected:
+  - giving `clean` to these files: it needs a full parser of each format, and visible text can still hold an explanation;
+  - reading every `.xml`: a signed document cannot be changed, and its comments are part of the signed file in some cases;
+  - adding a parser as a dependency for each format.
+- Tests: `fixtures/searched-corpus.json` holds 41 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
+- Evidence on real files, read without publishing them, without a single difference: 1178 CSS files (10397 comments) against PostCSS; 738 HTML files against the parser of Python, for `<!-- -->`; 1200 SVG files against expat (only 2 comments); 62 TOML files against `tomli`; 499 Swift files (3045 comments) against SourceKit. No Docker parser was available.
+- Limits: `<! … >`, `<? … ?>` and other malformed HTML comments, SCSS, Less, Vue, JSX in HTML, XML, Makefiles, `.gitignore`, `requirements.txt` and other formats are not read. An attribute that holds `&` is not read, and neither are the other comment forms of templates (`{% comment %}`, `{{!-- --}}`).
+- Consequence for adopters: third-party style sheets with a license notice are now findings, as third-party JavaScript already was. See D32.
+- Second review, by an independent Codex on `e8f84a3`: in a Dockerfile, `RUN echo 'a <<EOF'` opened a here-document that does not exist, and the comment below it was missed. Quotes are now respected. In an SVG, `<!-- -->` written in a string of a CDATA section was reported; it is text, and is now left alone. Five cases are added.
+- Third review, by Codex on `4e9867a`: in an SVG, `</script>` written inside a CDATA section or an XML comment ended the script, so a true comment was missed and a false one was reported. The end of a script or a style is now found as an XML reader does. On 900 valid XML files made at random, the comments found are the same as those of expat. Two cases are added.
+- Version: `pdd-analyzers` 0.18.0, because findings appear in files that had none.
+
+## D32. A finding that a tool or a license needs is named
+
+### Problem
+
+An interpreter line, `# type: ignore`, `# syntax=`, an optimizer hint or a license notice was reported as an ordinary finding, and the write hook only asked for a file "without any finding". An agent could then delete a text that the program, a tool or the license needs.
+
+- Constraint: the rule counts these texts in the zero, "without exception", and forbids exemptions. It also forbids removing them blindly: their effect must first move to a launcher or a configuration file, and be checked. When this is impossible, the file stays refused and unchanged.
+- Choice: nothing becomes accepted. Such a finding carries `needed`: `execution` for an interpreter line or a directive, `license` for a notice. The write hook then says what to do first instead of only asking for its removal.
+- A notice on several lines is named on each line, and so is a block of inline script metadata. Directives are read by language: `# type: LoadBalancer` in YAML is an ordinary comment. The module docstring is named when it holds a notice or when the file reads `__doc__`.
+- Findings that the hook does not show, after the sixtieth, are counted with the number of those that are named.
+- Alternatives rejected: accepting a `#!` on the first line, as another check does. It contradicts the rule, which only its owner can change.
+- An interpreter line inside a text that the program writes to a file is data, and was already accepted.
+- Tests: `needed-smoke-test.mjs`, and three cases in the smoke test of the write hook.
+- Limits: the list of directives is closed; an unknown one is an ordinary finding. A name is a warning, not a verdict.
+- Second review, by an independent Codex on `efa9992`: a directive inside a program held by another file, such as `# shellcheck disable=…` in a workflow `run` block, was not named, because it was read with the language of the outer file. Each finding is now read with the language of its own program.
+- Third review, by Codex on `0dc164f`: `# coding: latin-1` in the Python step of a workflow, and a `# noqa` made of two joined texts, were not named, because they were read in the outer file. Each directive is now read in the text and at the position of its own program, before the position is moved to the outer file. An encoding line is named only where Python reads it: in a file, a step or a here-document, not in a text given to `exec`.
+- Version: `pdd-analyzers` 0.19.0, because the report gains an optional field. Statuses and exit codes are unchanged.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.3).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.19.0).

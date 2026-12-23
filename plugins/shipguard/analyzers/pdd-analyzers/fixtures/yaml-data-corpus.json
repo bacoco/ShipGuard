@@ -1,0 +1,1133 @@
+{
+  "cases": [
+    {
+      "name": "plain text in a list",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  operation: [first fictional choice, second fictional choice",
+        "      and what follows]",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "prose with apostrophes, semicolons and symbols",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: 'l''accord d''un tiers ; 50 % (voir",
+        "    l''annexe) : « oui » — non'",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "sentence with signs of prose",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    the users' choice (see annex) : yes, a = b",
+        "    environ 50 % : l'accord",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "doubled apostrophe",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    l''accord",
+        "    second line",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "literal and folded text",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    first line",
+        "    second line; third",
+        "  other: >-",
+        "    one",
+        "    two",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "text with a web address",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: >",
+        "    see https://demo.test/a/b for",
+        "    details",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "several documents",
+      "file": "templates.yaml",
+      "lines": [
+        "note: first line",
+        "  second line",
+        "---",
+        "note: >",
+        "  one",
+        "  two",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "comment beside data",
+      "file": "templates.yaml",
+      "lines": [
+        "# why",
+        "card:",
+        "  note: first line",
+        "    second line",
+        "  size: 2 # why",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@1:1",
+        "comment@5:11"
+      ]
+    },
+    {
+      "name": "comment on the header line",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: | # why",
+        "    first line",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@2:11"
+      ]
+    },
+    {
+      "name": "possible note: hash",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    first line # why",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: double slash",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    first(); // why",
+        "    second()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: block note",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    first /* why */",
+        "    second",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: double dash",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    select 1 -- why",
+        "    from demo",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: docstring",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    \"\"\"Why.\"\"\"",
+        "    print(1)",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: raw docstring",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    r'why this'",
+        "    x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: inert string",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    'why this'",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: template text",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    `why this`",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a separator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main; : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command in a branch",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    if main",
+        "    then : why this",
+        "    fi",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after an assignment",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    A=1 : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a keyword",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    time : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: escaped null command",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    \\: why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a redirection",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    2>/dev/null : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: note written as an address",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    https://why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: inert string before an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: prefixed string before an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    f'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: string after an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    not'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: string after a number and an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    1or'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after sudo",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    sudo : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a wrapper",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    exec : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command in a case",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    case a in",
+        "    a) : why this ;; esac",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after an escaped blank",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    A=a\\ b : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a spaced redirection",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    > notes : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: string after a loop keyword",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    do'why this'",
+        "    while(main())",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a joined redirection",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    2>& 1 : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a quoted assignment",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    A=a'x y'b : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a quoted wrapper",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    e'xec' : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a substitution",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    > $(main a b) : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: batch note",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    rem why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: line that starts with a semicolon",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    ; why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: line that starts with a percent sign",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    % why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: markup note",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    <!-- why -->",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: functional note",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main (* why *)",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: braced note",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main {- why -}",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: note after a label",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    demo://why",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "executed key: run",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  run: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: script",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  script: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: before_script",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  before_script: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: cmd",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  cmd: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: command",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  command: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: args",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  args: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: ansible.builtin.shell",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  ansible.builtin.shell: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: post-hook",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  post-hook: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: start.command",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  start.command: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key: preCommands",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  preCommands: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "executed key above a list",
+      "file": "templates.yaml",
+      "lines": [
+        "job:",
+        "  script:",
+        "    - |",
+        "      first line",
+        "      second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 3"
+    },
+    {
+      "name": "executed key above a mapping",
+      "file": "templates.yaml",
+      "lines": [
+        "command:",
+        "  text: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "value shared with an executed key",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: &n |",
+        "    first line",
+        "    second line",
+        "job:",
+        "  script: *n",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "mapping shared with an executed key",
+      "file": "templates.yaml",
+      "lines": [
+        "card: &c",
+        "  note: |",
+        "    first line",
+        "    second line",
+        "job:",
+        "  script: *c",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 2"
+    },
+    {
+      "name": "words that only contain an executed name",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  description: |",
+        "    first line",
+        "    second line",
+        "  prescription: |",
+        "    first line",
+        "    second line",
+        "  postscript: |",
+        "    first line",
+        "    second line",
+        "  runtime: |",
+        "    first line",
+        "    second line",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "multi-line key",
+      "file": "templates.yaml",
+      "lines": [
+        "? |",
+        "  first line",
+        "  second line",
+        ": 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1"
+    },
+    {
+      "name": "other keys of a Compose file",
+      "file": "compose.yaml",
+      "lines": [
+        "services:",
+        "  app:",
+        "    labels:",
+        "      note: |",
+        "        first line",
+        "        second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 4"
+    },
+    {
+      "name": "Compose file in several documents",
+      "file": "compose.yaml",
+      "lines": [
+        "a: 1",
+        "---",
+        "note: |",
+        "  first line",
+        "  second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 3"
+    },
+    {
+      "name": "executed key in a second document",
+      "file": "templates.yaml",
+      "lines": [
+        "a: 1",
+        "---",
+        "script: |",
+        "  first line",
+        "  second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 3"
+    },
+    {
+      "name": "data key in a second document",
+      "file": "templates.yaml",
+      "lines": [
+        "a: 1",
+        "---",
+        "note: |",
+        "  first line",
+        "  second line",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "other keys of a workflow",
+      "file": "templates.yaml",
+      "lines": [
+        "on: push",
+        "jobs:",
+        "  a:",
+        "    steps:",
+        "      - uses: demo/a@v1",
+        "        with:",
+        "          note: |",
+        "            first line",
+        "            second line",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 7"
+    },
+    {
+      "name": "string glued to a number and a word",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  0xfor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "string glued to a decimal number",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  1jor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "template string alone on its line",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  t'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after eval",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  eval : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after an option",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  time -p : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after two options",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  command -p -- : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "null command after coproc",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  coproc : why this",
+        "  main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "sentence with an option and a colon elsewhere",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  use -p here",
+        "  then: go on",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "control character before a null command",
+      "file": "templates.yaml",
+      "lines": [
+        "note: \"echo ran\\n\\0: why this",
+        "  again\"",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "string glued to a number with a point",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  1.jor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "string glued to a number with an exponent",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  1.e1jor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "signs after a list dash",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  List",
+        "    - : none",
+        "    - = equal",
+        "    - % of total",
+        "    - ; end",
+        "    - rem",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "colon after an option of a sentence",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  Do it if -x : exists",
+        "  then stop",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    }
+  ]
+}

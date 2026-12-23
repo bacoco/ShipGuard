@@ -29,6 +29,8 @@ def located(lines, rule, node):
 
 PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(PACKAGE, "python_modules"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import programs
 with open(os.path.join(PACKAGE, "parameters.json"), encoding="utf-8") as handle:
     NAMES = json.load(handle)["python"]
 DOC_ATTRIBUTES = tuple(NAMES["documentation_attributes"])
@@ -309,10 +311,176 @@ def python(text):
             inventory.append(located(lines, "literal", node))
     findings.sort(key=lambda entry: (entry["line"], entry["column"]))
     inventory.sort(key=lambda entry: (entry["line"], entry["column"]))
-    return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory}
+    return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory, "programs": programs.read(tree, text)}
 
 
-def yaml_check(text):
+def aligned(text, token):
+    end = token.end_mark.index
+    cursor, block = token.start_mark.index, token.style in ("|", ">")
+    indent = None
+    if block and not token.value:
+        return []
+    if block:
+        header = text[cursor:end].split("\n", 1)[0]
+        body = [line for line in text[cursor:end].split("\n")[1:] if line.strip()]
+        if not body or any(character.isdigit() for character in header.split("#")[0]):
+            return None
+        indent = len(body[0]) - len(body[0].lstrip(" "))
+        cursor += len(header) + 1
+    elif token.style:
+        return None
+
+    def margin(index):
+        stop = index
+        while stop < end and text[stop] in " \t" and (indent is None or (text[stop] == " " and stop - index < indent)):
+            stop += 1
+        return stop
+
+    marks, fresh = [], block
+    cursor = margin(cursor) if block else cursor
+    for character in token.value:
+        while fresh and character != "\n" and cursor < end and text[cursor] == "\n":
+            cursor = margin(cursor + 1)
+        folded = character == " " and not fresh and text[cursor:cursor + 1] == "\n"
+        if cursor >= end or not (folded or text[cursor] == character):
+            return None
+        marks.append(cursor)
+        fresh = text[cursor] == "\n"
+        cursor = margin(cursor + 1) if fresh else cursor + 1
+    return marks
+
+
+NOTABLE = re.compile(
+    r"""[\x00-\x08\x0e-\x1f]|#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`\\]|[$=<>]\(|\besac\b"""
+    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else|do|delete|await|yield|throw|case)'|(?<![\w.])[\d.][\w.]*(and|or|in|is|if|else)'|^[ \t]*t'[^'\n]*'[ \t]*$"""
+    r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][&|]?[ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice|eval|coproc)[ \t])[ \t]*:"""
+    r"""|^[ \t]*(@?rem\b|[;%!=])""",
+    re.IGNORECASE | re.MULTILINE,
+)
+OPTIONS = re.compile(r"\b(time|env|exec|command|builtin|nohup|sudo|doas|nice|eval|coproc)([ \t]+-\S*)+", re.IGNORECASE)
+GLUED = re.compile(r"(?<![^\s'])[^\s']+'")
+EXECUTED = re.compile(r"(?<![a-z])(run|scripts?|cmds?|commands?|args|arguments|entrypoint|exec|shell|eval|program|hooks?)(?![a-z])", re.IGNORECASE)
+HOSTED = re.compile(r"(ubuntu|macos)-(latest|slim|[0-9.]+)(-[a-z0-9]+)*|linux|macos", re.IGNORECASE)
+
+
+def notable(value):
+    bare = value.replace("'", "")
+    for form in (value, bare, OPTIONS.sub(r"\1", bare)):
+        sign = NOTABLE.search(form) or next((run for run in GLUED.finditer(form) if re.search("[=<>]", run[0])), None)
+        if sign:
+            return sign
+    return None
+
+
+def described(yaml, documents):
+    data, executed = set(), set()
+    seen, stack = set(), [(document, False) for document in documents]
+    while stack:
+        node, runs = stack.pop()
+        if (id(node), runs) in seen:
+            continue
+        seen.add((id(node), runs))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                stack.append((key, True))
+                stack.append((value, runs or not isinstance(key, yaml.ScalarNode) or bool(EXECUTED.search(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key.value)))))
+        elif isinstance(node, yaml.SequenceNode):
+            stack.extend((item, runs) for item in node.value)
+        else:
+            (executed if runs else data).add(node.start_mark.index)
+    return data - executed
+
+
+def embedded_commands(yaml, text, document, tokens, at, composed):
+    prefix = "tag:yaml.org,2002:"
+    shared, seen, stack = set(), {id(document)}, [document]
+    while stack:
+        node = stack.pop()
+        children = [child for pair in node.value for child in pair] if isinstance(node, yaml.MappingNode) else node.value if isinstance(node, yaml.SequenceNode) else []
+        for child in children:
+            if id(child) in seen:
+                shared.add(id(child))
+            else:
+                seen.add(id(child))
+                stack.append(child)
+
+    def fields(node):
+        if not isinstance(node, yaml.MappingNode) or node.tag != prefix + "map" or id(node) in shared:
+            return {}
+        names = [key.value for key, _ in node.value]
+        if any(not isinstance(key, yaml.ScalarNode) for key, _ in node.value) or len(set(names)) != len(names):
+            return {}
+        return {key.value: value for key, value in node.value if key.tag == prefix + "str"}
+
+    spans = {token.start_mark.index: token for token in tokens}
+    explained = set()
+
+    def part(node, split):
+        start = node.start_mark.index
+        entry = dict(text=node.value, split=split, marks=None, **at(start))
+        if start in spans:
+            marks = aligned(text, spans[start])
+            if marks is None:
+                return None
+            entry["marks"] = [[place["line"], place["column"]] for place in map(at, marks)]
+        return entry
+
+    def parts(node):
+        if node is None or (isinstance(node, yaml.ScalarNode) and node.tag == prefix + "null"):
+            return []
+        if isinstance(node, yaml.ScalarNode):
+            return [part(node, True)]
+        if isinstance(node, yaml.SequenceNode) and node.tag == prefix + "seq" and id(node) not in shared:
+            return [part(item, False) if isinstance(item, yaml.ScalarNode) else None for item in node.value]
+        return [None]
+
+    commands = []
+
+    def keep(form, items, **extra):
+        if None not in items and any(item["marks"] is not None for item in items):
+            commands.append(dict(form=form, parts=items, **extra))
+            explained.update((item["line"], item["column"]) for item in items if item["marks"] is not None)
+
+    def declared(owner, *path):
+        for name in path:
+            if not isinstance(owner, yaml.MappingNode) or not any(key.value in (name, "<<") for key, _ in owner.value):
+                return None
+            owner = fields(owner).get(name)
+            if owner is None:
+                return ""
+        return owner.value if isinstance(owner, yaml.ScalarNode) and owner.tag == prefix + "str" else ""
+
+    root = fields(document)
+    triggered = any(key.value == "on" for key, _ in document.value) if root else False
+    for job_node in fields(root.get("jobs")).values() if triggered else ():
+        job = fields(job_node)
+        steps, machine = job.get("steps"), job.get("runs-on")
+        labels = machine.value if isinstance(machine, yaml.SequenceNode) else [machine]
+        known = any(isinstance(label, yaml.ScalarNode) and HOSTED.fullmatch(label.value) for label in labels)
+        for step in steps.value if isinstance(steps, yaml.SequenceNode) and id(steps) not in shared else ():
+            block = fields(step).get("run")
+            if isinstance(block, yaml.ScalarNode):
+                chosen = (declared(owner, *path) for owner, path in ((step, ["shell"]), (job_node, ["defaults", "run", "shell"]), (document, ["defaults", "run", "shell"])))
+                shell = next((value for value in chosen if value is not None), "bash" if known else "")
+                keep("workflow", [part(block, False)], shell=shell)
+
+    for name, node in fields(root.get("services")).items() if composed else ():
+        service = fields(node) if name != "<<" else {}
+        keep("exec", parts(service.get("entrypoint")) + parts(service.get("command")))
+        health = fields(service.get("healthcheck"))
+        disabled = health.get("disable")
+        test = health.get("test") if disabled is None or (isinstance(disabled, yaml.ScalarNode) and disabled.value.lower() == "false") else None
+        items = parts(test)
+        if isinstance(test, yaml.ScalarNode):
+            keep("shell", items)
+        elif items and items[0] and items[0]["text"] == "CMD":
+            keep("exec", items[1:])
+        elif len(items) == 2 and items[0] and items[0]["text"] == "CMD-SHELL":
+            keep("shell", items[1:])
+    return commands, explained, composed or (triggered and "jobs" in root)
+
+
+def yaml_check(text, composed):
     try:
         import yaml
     except ImportError:
@@ -359,7 +527,7 @@ def yaml_check(text):
                 index += 1
 
     cursor = 0
-    embedded = []
+    spanning = []
     for token in tokens:
         start = token.start_mark.index
         if start > cursor:
@@ -377,7 +545,7 @@ def yaml_check(text):
                         break
                 gap(header, stop)
             if token.style in ("|", ">") or token.start_mark.line != token.end_mark.line:
-                embedded.append(at(start))
+                spanning.append(token)
             if has_space(token.value):
                 inventory.append(dict(kind="literal", length=token.end_mark.index - start, **at(start)))
     gap(cursor, len(text))
@@ -387,10 +555,20 @@ def yaml_check(text):
     if any(not isinstance(document, (yaml.MappingNode, yaml.SequenceNode)) for document in documents):
         return {"status": "indeterminate", "reason": say("yaml-root"),
                 "findings": findings, "inventory": inventory}
-    if embedded:
-        return {"status": "indeterminate", "findings": findings, "inventory": inventory,
-                "reason": say("multi-line", line=embedded[0]["line"])}
-    return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory}
+    commands, explained, executes = [], set(), composed
+    if spanning and len(documents) == 1:
+        commands, explained, executes = embedded_commands(yaml, text, documents[0], spanning, at, composed)
+    result = {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory, "commands": commands}
+    data = set() if executes or not spanning else described(yaml, documents)
+    for token in spanning:
+        place = at(token.start_mark.index)
+        sign = notable(token.value) if token.start_mark.index in data else None
+        if (place["line"], place["column"]) in explained or (token.start_mark.index in data and not sign):
+            continue
+        reason = say("text-sign", line=place["line"], sign=sign.group(0).strip()[:20]) if sign else say("multi-line", line=place["line"])
+        result.update(status="indeterminate", reason=reason)
+        break
+    return result
 
 
 ACTING = (ast.Call, ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign,
@@ -425,10 +603,16 @@ def main():
             elif request["language"] == "python-program":
                 results.append(python_program(request["text"]))
             else:
-                results.append(yaml_check(request["text"]))
+                results.append(yaml_check(request["text"], request.get("composed", False)))
         except RecursionError:
             results.append({"status": "indeterminate", "reason": say("too-nested")})
-    json.dump(results, sys.stdout)
+    written = []
+    for result in results:
+        try:
+            written.append(json.dumps(result))
+        except RecursionError:
+            written.append(json.dumps(dict(result, programs=programs.LOST)))
+    sys.stdout.write("[" + ",".join(written) + "]")
 
 
 main()

@@ -1764,6 +1764,539 @@
     ]
   },
   {
+    "file": "assign-quoted-variable.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" python3 - <<'PY'",
+      "print(42)",
+      "PY"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-quoted-variable-comment.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-several.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" B=$x C=\"$(echo c)\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-mixed-parts.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=a\"$x\"b'c' python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-append.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A+=\"$x\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-through-env.sh",
+    "lines": [
+      "x=\"a b\"",
+      "env A=\"$x\" python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-shell-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" bash -s <<'SH'",
+      "echo \"$A\" # why",
+      "SH"
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@3"
+    ],
+    "bash": [
+      "a b"
+    ]
+  },
+  {
+    "file": "assign-text-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-read-variable.sh",
+    "lines": [
+      "x=\"a b\"",
+      "IFS=\"$x\" read -r a c <<< '1b2'"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-command-in-variable.sh",
+    "lines": [
+      "x=1",
+      "P=python3",
+      "A=\"$x\" $P - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-name-in-variable.sh",
+    "lines": [
+      "n=",
+      "${n}A=1 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-quoted-name.sh",
+    "lines": [
+      "n=",
+      "\"$n\"A=1 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-variable-before.sh",
+    "lines": [
+      "n=env",
+      "$n A=1 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-equals-in-variable.sh",
+    "lines": [
+      "e==1",
+      "A$e python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-env-split-value.sh",
+    "lines": [
+      "x='1 python3 -'",
+      "env A=$x cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-command.sh",
+    "lines": [
+      "env A=$(echo \"1 python3 -\") cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-backquote.sh",
+    "lines": [
+      "env A=`echo 1 python3 -` cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-arguments.sh",
+    "lines": [
+      "set -- 1 python3 -",
+      "env A=\"$@\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-array.sh",
+    "lines": [
+      "v=(1 python3 -)",
+      "env A=\"${v[@]}\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-quoted-text-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "env A=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-env-quoted-after-split.sh",
+    "lines": [
+      "x=\"a b\"",
+      "echo $x; env A=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "a b",
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-env-split-indirect.sh",
+    "lines": [
+      "v=(1 python3 -)",
+      "r='v[@]'",
+      "env A=\"${!r}\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-address.sh",
+    "lines": [
+      "x=\"a b\"",
+      "env A=\"demo://$x@host\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-environment-name.sh",
+    "lines": [
+      "x=\"a b\"",
+      "ENV=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-trace-prompt.sh",
+    "lines": [
+      "x='$(bash -s >&3)'",
+      "PS4=\"$x\" bash -xc true 3>&1 <<'SH'",
+      "echo hidden # why",
+      "SH"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "hidden"
+    ]
+  },
+  {
+    "file": "assign-breakpoint.sh",
+    "lines": [
+      "x=code.interact",
+      "PYTHONBREAKPOINT=\"$x\" python3 -c \"breakpoint()\" <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      ">>> 42",
+      ">>> "
+    ]
+  },
+  {
+    "file": "assign-only-empties-last.sh",
+    "lines": [
+      "x=1",
+      ": 'why this is here'",
+      "A=\"$x\"",
+      "echo \"[$_]\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ],
+    "bash": [
+      "[]"
+    ]
+  },
+  {
+    "file": "assign-literal-only-empties-last.sh",
+    "lines": [
+      ": 'why this is here'",
+      "A=1",
+      "echo \"[$_]\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ],
+    "bash": [
+      "[]"
+    ]
+  },
+  {
+    "file": "assign-prefix-keeps-last.sh",
+    "lines": [
+      "x=1",
+      ": 'why this is here'",
+      "A=\"$x\" echo \"[$_]\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "[why this is here]"
+    ]
+  },
+  {
+    "file": "assign-empty-line-keeps-last.sh",
+    "lines": [
+      ": 'why this is here'",
+      "",
+      "echo \"[$_]\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "[why this is here]"
+    ]
+  },
+  {
+    "file": "assign-last-in-value.sh",
+    "lines": [
+      ": 'why this is here'",
+      "A=\"$_\"",
+      "echo \"[$A]\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "[why this is here]"
+    ]
+  },
+  {
+    "file": "assign-unquoted-before-command.sh",
+    "lines": [
+      "x='1 python3 -'",
+      "A=$x cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-startup-file.sh",
+    "lines": [
+      "x=/dev/stdin",
+      "BASH_ENV=\"$x\" bash -c \"echo end\" <<'SH'",
+      "echo hidden # why",
+      "SH"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "hidden",
+      "end"
+    ]
+  },
+  {
+    "file": "assign-node-options.sh",
+    "lines": [
+      "x=\"--require /dev/stdin\"",
+      "NODE_OPTIONS=\"$x\" node -p 1 <<'JS'",
+      "console.log(\"hidden\") // why",
+      "JS"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "hidden",
+      "1"
+    ]
+  },
+  {
+    "file": "assign-escaped-name.sh",
+    "lines": [
+      "function A=1 { python3 -; }",
+      "x=1",
+      "\\A=\"$x\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-null-command.sh",
+    "lines": [
+      "x=1",
+      "A=\"$x\" : \"why this\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ],
+    "bash": []
+  },
+  {
+    "file": "assign-null-command-expansion.sh",
+    "lines": [
+      "x=1",
+      "A=\"$x\" : \"${B:=a b}\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": []
+  },
+  {
+    "file": "assign-unknown-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "A=\"$x\" timeout 5 python3 - <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
     "file": "read-declare-redirected.sh",
     "lines": [
       "declare -a >/dev/null -i a",
@@ -1795,6 +2328,120 @@
     ],
     "status": "clean",
     "findings": []
+  },
+  {
+    "file": "last-argument-or.sh",
+    "lines": [
+      ": \"why\" || A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-or-command.sh",
+    "lines": [
+      ": \"why\" || echo no",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and.sh",
+    "lines": [
+      ": \"why\" && A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-group.sh",
+    "lines": [
+      ": \"why\" || { A=1; B=2; }",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-chain.sh",
+    "lines": [
+      ": \"why\" || A=1 || B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-mixed.sh",
+    "lines": [
+      ": \"why\" || A=1 && B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-next-line.sh",
+    "lines": [
+      ": \"why\" ||",
+      "  A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell.sh",
+    "lines": [
+      ": \"why\" || (A=1; B=2)",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-lines.sh",
+    "lines": [
+      ": \"why\" || {",
+      "  echo a",
+      "  exit 1",
+      "}",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-after-group.sh",
+    "lines": [
+      ": \"why\" || { A=1; }; B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-function.sh",
+    "lines": [
+      "f() {",
+      "  echo a",
+      "}",
+      ": \"why\"; { A=1; }",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@4"
+    ]
   },
   {
     "file": "read-attached-local.sh",
@@ -2021,6 +2668,366 @@
       "f() { echo 'declare -i a'; }",
       "trap \"$(f)\" DEBUG",
       "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-pipeline.sh",
+    "lines": [
+      ": \"why\" || A=1 | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-if.sh",
+    "lines": [
+      ": \"why\" || if true; then A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell-assignment.sh",
+    "lines": [
+      ": \"why\"; ( A=1 )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and-assignment.sh",
+    "lines": [
+      ": \"why\" && A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-pipeline.sh",
+    "lines": [
+      "true || true",
+      ": \"why\" | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ]
+  },
+  {
+    "file": "last-argument-and-pipeline.sh",
+    "lines": [
+      ": \"why\" && A=1 | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-function-reads.sh",
+    "lines": [
+      "show() { printf \"<%s>\\n\" \"$_\"; }",
+      ": \"why\"; show"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-function-late.sh",
+    "lines": [
+      "show() {",
+      "  printf \"<%s>\\n\" \"$_\"",
+      "}",
+      ": \"why\"",
+      "A=1",
+      "show"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@4"
+    ]
+  },
+  {
+    "file": "last-argument-definition.sh",
+    "lines": [
+      ": \"why\"",
+      "later() { A=1; }",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-loop-again.sh",
+    "lines": [
+      "for x in p q; do",
+      "printf \"<%s>\\n\" \"$_\"",
+      ": \"why\"",
+      "done"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-loop-done.sh",
+    "lines": [
+      "for x in p q; do",
+      ": \"why\"",
+      "A=1",
+      "done",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ]
+  },
+  {
+    "file": "last-argument-case-none.sh",
+    "lines": [
+      ": \"why\"",
+      "case a in",
+      "b) A=1;;",
+      "esac",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-case-default.sh",
+    "lines": [
+      "case a in",
+      "a) : \"why\";;",
+      "*) A=1;;",
+      "esac",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-while-skipped.sh",
+    "lines": [
+      ": \"why\"",
+      "while (false); do A=1; done",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-test-kept.sh",
+    "lines": [
+      ": \"why\"",
+      "[[ -n a ]] && (( 1 ))",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-nested-subshell-reads.sh",
+    "lines": [
+      ": \"why\"; ( printf \"<%s>\\n\" \"$_\" )",
+      "A=1"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell-own.sh",
+    "lines": [
+      "( : \"why\" )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-else-branch.sh",
+    "lines": [
+      "if true; then : \"why\"; else A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-negated.sh",
+    "lines": [
+      "! : \"why\" && A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-bare-redirection.sh",
+    "lines": [
+      ": \"why\" &&",
+      ">/dev/null",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-unread.sh",
+    "lines": [
+      ": \"why\"",
+      "if true; then A=1; else A=2; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-piped-block.sh",
+    "lines": [
+      ": \"why\"; true | if true; then A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-either-branch.sh",
+    "lines": [
+      "if [ -n \"$HOME\" ]; then : \"one\"; else : \"why\"; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-either-other.sh",
+    "lines": [
+      "if [ -z \"$HOME\" ]; then : \"one\"; else : \"why\"; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-arithmetic.sh",
+    "lines": [
+      ": \"why\" || A=1 || (( 1 ))",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-redirection.sh",
+    "lines": [
+      ": \"why\" || if true; then false && >/dev/null; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-piped-text.sh",
+    "lines": [
+      "true || : \"why\" | cat",
+      "A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-piped-subshells.sh",
+    "lines": [
+      ": \"why\"; ( A=1 ) | ( A=2 )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-background.sh",
+    "lines": [
+      ": \"why\"",
+      "A=1 &",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and-other.sh",
+    "lines": [
+      ": \"why\" && true | cat",
+      "A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-last-stage.sh",
+    "lines": [
+      "shopt -s lastpipe",
+      "true | : \"why\"",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "node-arguments.sh",
+    "lines": [
+      "node -e 'process.stdin.pipe(process.stdout)' -- --eval <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "node-arguments-print.sh",
+    "lines": [
+      "node --eval 'process.stdin.pipe(process.stdout)' -- -p name <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "node-repeated.sh",
+    "lines": [
+      "node -e 'process.stdin.pipe(process.stdout)' --eval 'eval(name)' <<'X'",
+      "# data line",
+      "X"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "node-repeated-arguments.sh",
+    "lines": [
+      "node -e 'process.stdin.pipe(process.stdout)' -e 'eval(name)' -- --eval <<'X'",
+      "# data line",
+      "X"
     ],
     "status": "indeterminate",
     "findings": []

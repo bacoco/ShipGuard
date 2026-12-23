@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.13.3 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.19.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -62,7 +62,7 @@ Output: one JSON object on stdout, schema `shipguard/zero-comment-gate/1`, with 
 `findings`, `inventory`) and `files`, in input order. Each file carries `path` (the argument
 resolved to an absolute path from the current directory, links not followed), `sha256` and `bytes`
 of the analyzed bytes, `language`, `category`, `status`, `findings` (`rule`, `line`, `column`,
-`length`), `inventory` (`kind`, `line`, `column`, `length`), `stale`, its own `exit` and an
+`length`, optional `needed`), `inventory` (`kind`, `line`, `column`, `length`), `stale`, its own `exit` and an
 optional `reason`. A usage error is reported as `{schema, exit: 3, error}`. Positions are 1-based;
 columns and lengths count Unicode code points. No file content is copied into the report.
 
@@ -120,6 +120,8 @@ Precedence when several apply: 2 > 3 > 1 > 0.
 | `inert-string` | Expression statement with no effect that holds text: an expression made only of literals and of operators applied to literals, for example `'a' + 'b'`, `'a', 'b'`, `['a', 'b']`, `'a' == 'b'`, `void 'a'`, `true ? 'a' : 'b'`, `'a' if True else 'b'`, and f-strings and template literals whose interpolations are themselves literals; JS/TS prologue strings that are not a known directive. In shell, the `:` builtin whose arguments are all literal words (no `$`, backquote, backslash inside double quotes or redirection) and `:` fed a here-document whose body cannot expand, unless the file redefines `:` as a function or alias or reads `$_`, the last argument of the previous command. In Rust, a string literal that is a whole statement, between `{`, `;` or `}` and `;`, outside the input of a macro (`name! { … }`, `macro_rules! name { … }`), where it stays in `inventory`. A name, a call, an attribute access, a subscript, or JS `in` and `instanceof` anywhere in the statement makes it not inert, and its texts stay in `inventory`: an operator, a condition or an interpolation applied to a name can run user code (`__add__`, `__lshift__`, `__format__`, `valueOf`, a global getter). Dict and object literals are not reported either: their texts stay in `inventory` |
 | `doc-reinjection` | Python: `__doc__` as a name, an attribute, or any string the analyzer can compute from literals (`'__do' + 'c__'`, `'_' * 2 + 'doc__'`, constant f-strings, `str.join` of literals), except a string that is itself an operand of a comparison, used in place (no `:=`, not in a `lambda`, `return`, `yield` or assignment), in a file with no unresolved dynamic consumer of attribute names (`dir`, `vars`, `__dict__`, `globals`, the `eval`/`exec`/`compile` builtins but not `re.compile`, comparison methods, or `getattr`/`setattr`/`hasattr`/`delattr` whose name is not a safe literal or the target of a simple single-generator comprehension over safe literals, with the call as its element; a `for` loop never proves a name), when no other operand is reused or bound with other values (decision D23); `getdoc` or `getcomments` as a name, attribute or import. Rust: `doc = ...`, `doc(...)` or `#[doc]` inside an attribute, `cfg_attr` included; `#[cfg(doc)]` is clean |
 
+A finding carries `needed` when its text has an effect or a legal value: `execution` for an interpreter line or a directive (`# type: ignore`, `# syntax=`, `/*+ hint */`), `license` for a license or author notice. It is still a finding. Do not only remove it: first move its effect to a launcher or a configuration file and check the same run, or keep the notice where the license requires it. When that is impossible, leave the file as it is and report it (decision D32).
+
 `inventory` lists literals that contain whitespace, here-documents that feed no interpreter, and JS
 directives, with their positions. Known directives (`parameters.json`): `use strict`, `use asm`,
 `use client`, `use server`, `use cache`, `use memo`, `use no memo`.
@@ -139,10 +141,15 @@ its consumers.
 | JSON | `.json` | `JSON.parse` and string scan |
 | Markdown | `.md`, `.markdown` | `markdown-it` CommonMark token stream, embedded blocks analyzed as above |
 
-Everything else is `uncovered` (exit 3), including HTML (`.html`, `.htm`), other mixed formats
-(Vue, MDX, notebooks), JSONC, plain text, Makefiles, zsh and files that are not UTF-8. HTML is
-refused rather than analyzed: its script, style, event-handler and comment regions would need a
-full HTML tokenizer, which this package does not provide. Dialect-dependent constructs are
+Everything else is `uncovered` (exit 3), including mixed formats (Vue, MDX, notebooks), JSONC, plain
+text, Makefiles, zsh and files that are not UTF-8.
+
+HTML (`.html`, `.htm`), SVG, CSS, Swift, TOML and Dockerfiles are `uncovered` too, but their comments
+are searched, with those of their scripts, styles and shell commands (decision D31). A comment is a
+finding; without one, the file is still not declared clean. A caller that lets `uncovered` files pass
+must read `findings` too.
+
+ Dialect-dependent constructs are
 `indeterminate`: `#` or a backslash in a standard SQL string, nested SQL block comments, a `case`
 statement inside a nested shell command, `#` at a word start inside `(( ))`, command
 substitutions containing `#` inside an expanding here-document, and a single quote inside a
@@ -162,6 +169,20 @@ the outer file, up to four levels deep:
 | SQL `AS $$...$$`, `DO $$...$$` or `DO LANGUAGE name $$...$$`, the name plain or as a lower-case quoted identifier (`"plpgsql"`) | `sql`/`plpgsql` as SQL, `plpython3u` as Python, `plv8` as JavaScript (`DO` defaults to `plpgsql`) | Other languages, no declared language, a body written as a quoted string |
 | Markdown fence in a covered language, front matter | That language | See Categories |
 
+### Programs written in strings
+
+A text that the same file runs is read in its own language, and its comments, interpreter lines and docstrings are findings at their place in the outer file (decision D30). The text is followed through names, concatenations, f-strings and templates, `join`, conditions, literal lists and dictionaries, attributes, returned values and the arguments of functions of the file.
+
+| Where the text is run | Read as |
+|---|---|
+| Python: `execute`, `executemany`, `executescript`; JavaScript: `prepare`, `query`, `run` and similar methods of an object named like a database; `psql`, `sqlite3`, `mysql`, `mariadb`, `duckdb` as the command of a launch or of a shell file | SQL, when the text has the structure of an SQL statement |
+| A launch (`subprocess`, `child_process`) of an interpreter (`["node", "-e", CODE]`, `[sys.executable, "-c", CODE]`), its standard input, or `python3 -c`, `node -e`, `bash -c` in a shell file | Python, JavaScript or shell |
+| Python `exec` and `eval`; JavaScript `eval`, `new Function` and `vm` | Same language |
+| `shell=True`, `os.system`, `execSync` | Shell |
+| `add_init_script`, `$eval`, and `evaluate` or `execute_script` of an object named like a page | JavaScript |
+
+Two `inventory` kinds never change the verdict: `unread-program`, a program that cannot be read (for example an unknown part makes it invalid), and `unproven-program`, a comment of a text that may not be the one that runs (for example SQL whose reader is not in the file, or a call to `exec` in a file that replaces this name). Each needs a review.
+
 Other here-documents are data and go to `inventory`: the program given to `-c`, `-e`, `-p`, `--eval` or `--print` when it holds none of the forms above that may run its input, a regular file or `/dev/null` given to `cat` without standard input, or a script operand (`node app.js`), reads the body as its input; `eval`, `:`, `true`, `false`, `echo` and `printf` ignore it; a stage whose standard output is redirected (`> notes.txt`) or that ends the pipeline keeps it.
 
 A here-string (`<<<`) follows the same readers, but its code is never analyzed: read by an interpreter, it is `indeterminate`. Given to the `read` builtin it is an assignment, so it is data, when every argument is a literal word, every target is a plain variable name (no subscript, and none of `OPTIND`, `HISTCMD`, `RANDOM`, `SRANDOM`, `SECONDS`, `LINENO`, `BASHPID`), and the file neither redefines nor aliases `read`, `command` or `builtin`, nor uses `enable`, nor gives an integer attribute or a name reference (`-i` or `-n` with `declare`, `typeset`, `local`). Otherwise, and for a here-document given to `read`, the file is `indeterminate` (decision D25).
@@ -174,8 +195,71 @@ never relaxes the exit code: `clean` still means exit 0 and `violations` exit 1.
 | Category | Formats | Accepted when |
 |---|---|---|
 | `code` | Python, JS/TS, shell, Rust, SQL | No finding |
-| `parameters` | JSON, YAML | Every document is an object/mapping or an array/sequence, no text value spans several lines (block scalars `\|` and `>`, multi-line plain or quoted scalars, JSON strings containing a line break), no comment, no interpreter line, no executable permission |
+| `parameters` | JSON, YAML | Every document is an object/mapping or an array/sequence, no text value spans several lines (block scalars `\|` and `>`, multi-line plain or quoted scalars, JSON strings containing a line break) except the Compose commands, workflow blocks and plain YAML texts described below, no comment, no interpreter line, no executable permission |
 | `documentation` | Markdown | Proven non-executable, see below |
+
+### Compose commands on several lines
+
+In a YAML file whose name holds the word `compose` (`compose.yaml`, `docker-compose.gpu.yml`) and
+whose single document has a `services` mapping, the consumer of three keys is known:
+`services.*.entrypoint`, `services.*.command` and `services.*.healthcheck.test`. A block or plain
+scalar written there on several lines is read as Compose reads it: `$$` becomes `$`, a string is
+split into arguments, and `entrypoint` and `command` are joined.
+
+| What the value holds | Result |
+|---|---|
+| Arguments read as data: a word without a blank (`serve`, `--port`, `page#top`, `'#ffaa00'`), or a JSON object or array. After an interpreter that is not the command word (`timeout 5 sh -c …`), a program holding `#` or `//` is not data | `clean` |
+| The program given to `sh`, `bash`, `dash`, `python` or `node` (`-c`, `-e`), or the text of a `CMD-SHELL` health check | Analyzed in that language; findings are reported at their position in the YAML file |
+| The same programs inside such a shell program, also after a redirection, in `$(…)`, in backquotes or on a continued line | Analyzed too |
+| Inside a shell program, a text with a blank or a comment marker given to an interpreter that cannot be isolated: behind another command (`timeout 5 python3 -c '…'`, `su app -c '…'`), named by a variable (`$PY -c '…'`), or not covered (`psql -c '…'`, `perl -e '…'`) | `indeterminate` |
+| A real YAML comment, before, after or on the header line of the value | `comment` finding, as everywhere |
+| An unterminated quote, an invalid `$` interpolation, a program that does not parse | `invalid` |
+| Any other argument that holds a blank, whatever program receives it (`timeout 5 sh -c "…"`, `ash -c "…"`, `awk '…'`, `--title "two words"`) | `indeterminate` |
+| An argument that starts with `#` (except a color), `//`, `/*`, `*/` or `<!--` | `indeterminate`: Compose passes it to the program, it may be data or a note |
+| An unquoted `;`, `&`, `\|`, `<`, `>`, parenthesis or backquote; a default value holding a blank, a quote or `#`; a Compose variable inside a Python or JavaScript program | `indeterminate` |
+
+Everything else on several lines stays `indeterminate`: other keys (`environment`, `labels`,
+`configs`), multi-line quoted scalars, a value or a service shared through an
+anchor, `!reset` and `!override`, duplicate keys, a disabled health check, CRLF line ends.
+
+### Workflow `run` blocks on several lines
+
+A YAML file is read as a GitHub Actions workflow when its single document has an `on` key and a
+`jobs` mapping. The file name is not used: the write hook does not keep the directory. A `run`
+value written on several lines in `jobs.*.steps[]` is a program for the shell of that step.
+
+| Shell of the step | Result |
+|---|---|
+| `shell: bash`, `sh` or `python`, on the step, else in the `defaults.run` of the job, else in that of the workflow | Analyzed in that language, at its position in the YAML file |
+| A template that gives the file to `bash`, `sh`, `dash`, `python` or `node` (`bash -e {0}`) | Same |
+| No `shell`, and `runs-on` names a Linux or macOS runner: a hosted label (`ubuntu-24.04`, `macos-latest`), or a list that holds `linux` or `macos` | Analyzed as shell: GitHub uses `bash -e {0}`, or `sh` when `bash` is missing |
+| No `shell`, and any other runner: `windows-*`, `self-hosted` alone, an expression | `indeterminate`: the default is PowerShell on Windows. `shell: bash -e {0}` states the Linux and macOS default without changing it |
+| `pwsh`, `powershell`, `cmd`, another program, an expression | `indeterminate` |
+
+Programs nested in a shell block follow the same rules as in Compose. A `${{ … }}` expression stands
+for a value inserted before the program runs. It is `indeterminate` when one of its string literals
+is not a plain word, when `#` follows it directly, or when the program is Python or JavaScript run by
+the step itself or given with `-c` or `-e`. In a here-document read by Python or JavaScript, it is read
+as a name that starts with `$`: accepted inside a string, but `invalid` in Python elsewhere, even if the
+inserted value would make the program valid. An expression that is not closed is `invalid`.
+
+### Texts on several lines in other YAML files
+
+In a YAML file that is neither a Compose file (by its name) nor a workflow, a text written on several lines is
+accepted when nothing in it can be a comment or a text without effect in a covered language (decision D27). A web address is
+the exception: it is read as data, although JavaScript reads `https://demo.test/a` as a label and a comment. All of these
+must hold; otherwise the file is `indeterminate`:
+
+- The text holds no `#`, `//`, `/*`, `--`, `(*`, `{-`, double quote, backquote, backslash, `$(`, `=(`, `<(`, `>(` or `esac`, and no
+  apostrophe that opens a quoted text: one after a letter is accepted (`l'accord`), except after a Python prefix or an operator such as `not`. `http://` and `https://` followed by a domain
+  name are accepted.
+- No line starts with `;`, `%`, `!`, `=` or `rem`, and no `:` stands where a shell reads it as a command
+  (at the start of a line, after `;`, `&`, `|`, `(`, `{`, a keyword, `exec`, `sudo` or another wrapper, an assignment or a redirection).
+- No key above it names something that is run: `run`, `script`, `cmd`, `command`, `args`, `arguments`, `entrypoint`,
+  `exec`, `shell`, `eval`, `program` or `hook`, alone or as a part of the key (`before_script`, `preCommands`).
+- It has no anchor and no tag, and it is not itself a key.
+
+Real YAML comments are reported as everywhere. There is nothing to declare, and no exemption by path or name.
 
 A Markdown file is `documentation` and `clean` only when all of these hold:
 
@@ -198,13 +282,16 @@ listed.
 What the gate cannot decide is either refused or listed here.
 
 - Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
-- Code passed as an argument (`python3 -c`, `node -e`, `bash -c`), stored in a variable then run by `eval`, or written to a file executed later is a literal: it goes to `inventory`, it is not analyzed.
+- A program given by another file, written to a file executed later, built by an unknown function, or stored in a shell variable is a literal: it goes to `inventory`, it is not analyzed.
 - A here-document read by a command outside the lists above is `indeterminate`, whatever its body holds, including plain data such as a mail body.
-- A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
+- A `:` text stays in `inventory` when `$_` may still hold it where the file reads `$_`. A command that surely runs in between replaces `$_`, and the `:` text is reported; a command that may not run (after `||`, in a condition or a loop), a subshell, a pipeline or a background command does not replace it. A `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
 - A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`. A string statement inside a group nested in a macro invocation (`say! { { "…"; } }`, `wrap! { fn main() { "…"; } }`) makes the file `indeterminate`: the macro may consume the group or emit it as code.
-- A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused.
+- A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the workflow blocks and the Compose commands described above.
+- In a Compose command, a sentence written without quotes (`serve demo this explains the choice`) is a list of plain words: Compose passes each word to the program, and the result is `clean`. An entry point set by the image, by `extends`, by a merge key or by another file is not read. `CMD-SHELL` is read as `sh`, although an image can declare another shell.
+- Inside a Compose shell program, a quoted text given to a command that is not an interpreter (`awk '…'`, `jq '…'`, `demo '…'`) goes to `inventory`, as in a `.sh` file. This includes commands that run it later, such as `eval`, `trap` or `ssh`, and a command whose name and option are both held in variables.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
+- In a shell program written in a Compose file, a program assembled from an array (`python3 "${a[@]}"`), from the positional parameters (`set -- -c '…'; python3 "$@"`), by `eval` or through a function is not followed, and neither is a text given to a script (`python3 app.py -c '…'`): it goes to `inventory`.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.
 - A string built at run time from values the analyzer cannot compute (variables, calls other than `str.join` of literals) is not folded: `setattr(f, name, text)` with a computed `name` is not a finding.
 - The permission check reads the file that is analyzed: a caller that copies a write to a temporary file must give the copy the captured mode.
