@@ -845,8 +845,42 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
   - Inside a block, a quoted text given to a command that is not an interpreter (`awk '…'`) goes to `inventory`, as in a `.sh` file.
 - Version: `pdd-analyzers` 0.15.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
+## D27. A YAML text on several lines that cannot hold a comment is data
+
+### Problem
+
+D9 made every YAML text on several lines `indeterminate`, because a command stored that way cannot be proven inert. A catalogue of texts, read as data by its application, was therefore refused with "multi-line text value at line 2: whether it is executed depends on its consumer", without any comment to remove. D24 and D26 do not cover it: it is neither a Compose file nor a workflow.
+
+### Cases (fictional content)
+
+| Case | 0.15.0 | Now (0.16.0) |
+|---|---|---|
+| `operation: [first choice, second choice` continued on the next line, plain, quoted, `\|` or `>` | `indeterminate` | `clean` |
+| The same file with `# why` on its own line, after a value or on the header of a block | `indeterminate`, comment found | `comment` found |
+| A text that holds `# why`, `// why`, `-- why`, a docstring, a quoted sentence or `: why` | `indeterminate` | `indeterminate` |
+| A text under `run`, `script`, `command`, `ansible.builtin.shell`, `preCommands`, also through a list or an alias | `indeterminate` | `indeterminate` |
+| Other keys of a Compose file or of a workflow | `indeterminate` | `indeterminate` |
+
+- Choice: the reader of the text stays unknown, so the text must be free of comments for every reader. It is accepted only when it holds no sign that starts a comment, a docstring or an inert string in a covered language, nor the usual signs of others. If a program ran it, there would still be nothing to report.
+- Difference with D18: D18 removed the condition "holds no known marker" for here-documents, because it did not establish what runs. Here the verdict does not claim what runs. A key that names something to run keeps the refusal, so scripts are still sent to a real analyzer.
+- Alternatives rejected:
+  - declaring a file as data, by a list, a path or a line in the file: it is an exemption that also hides real comments, and D9 excludes it;
+  - accepting every text outside Compose files and workflows: a script stored under any key would hide its comments;
+  - accepting quotes and double dashes in sentences: a docstring, an inert string or an SQL comment starts the same way.
+- Evidence:
+  - `fixtures/yaml-data-corpus.json` holds 52 cases, checked by `compose-smoke-test.mjs`. Each of 36 changes to the rule, made in a throwaway copy, makes that test fail.
+  - 6427 texts, random or built from known forms, were written both in a YAML block and as Python, JavaScript, TypeScript, shell, SQL and Rust files. In 1035 of them an analyzer reported a finding; none of these YAML files is `clean`. A first version accepted 74, such as `A=1 : why` and `https://why`.
+  - The blocked catalogue (1.9 MB, 4313 texts on several lines), read without publishing its content, holds 11 real comments. They are reported at their lines. Without these lines it is `clean`, with the same YAML data.
+  - On 665 files of another private project, no verdict changes compared with 0.15.0.
+- Limits:
+  - A text that holds a quote, a double dash or `#` stays `indeterminate`, even if it is only a sentence. So does a text with an anchor or a tag.
+  - A comment of a language that is not covered, with a sign absent from the list, is not seen.
+  - A text on one line is unchanged: it goes to `inventory`.
+  - JSON strings with a line break are unchanged.
+- Version: `pdd-analyzers` 0.16.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.15.0).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.16.0).
