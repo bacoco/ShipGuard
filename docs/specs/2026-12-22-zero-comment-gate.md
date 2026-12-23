@@ -920,8 +920,64 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
 - Limit: an assignment to an array element (`A[0]="$x" python3 -`) stays `indeterminate`. A computed `PATH`, `PYTHONPATH` or `ENV` before a command is accepted, as it already was on a line of its own: these common names rarely choose a program, and the check trusts the names of commands. Other variables that choose a program may exist.
 - Version: `pdd-analyzers` 0.16.2.
 
+## D30. A program written in a string is read when the file runs it
+
+### Problem
+
+SQL, JavaScript, Python or shell written in a string went to `inventory` and the file was `clean`, whatever comments the program held: `connection.executescript(SCHEMA)`, `subprocess.run(["node", "-e", CODE])`, `python3 -c '...'`. The rule covers the fragments that run.
+
+- Choice: follow the value, not its look. In one file, the analyzer follows a text from the place where it is written to the call that runs it: through names, `+`, `+=`, f-strings and templates, `join`, conditions, loops over literal lists, dictionaries, attributes, returned values and the arguments of local functions. It follows the control flow (branches, loops, `break`, `continue`, `return`, `raise`, `switch`, `try`): a value replaced before the call, or written in a branch that leaves before it, is not examined. Then it reads the program with the analyzer of its language, and reports the comment at its place in the outer file.
+- A comment is a finding only when the call is known to run the text:
+  - SQL: `execute`, `executemany`, `executescript` (Python), `prepare`, `query`, `run`, `get` and similar methods (JavaScript), when the text has the structure of an SQL statement and the object is named like a database (`db`, `cursor`, `conn`, `pool`…). For another object, `execute` and `query` need a statement written in capitals; `psql`, `sqlite3`, `mysql`, `mariadb` and `duckdb`;
+  - `subprocess`, `os.exec*`, `asyncio.create_subprocess_*` and `child_process`, when the command is `python`, `node`, `sh`, `bash` or `dash`, directly, behind `env`, `sudo`, `timeout` and similar, or after `exec … --`; `sys.executable`, `process.execPath` or a name such as `NODE` count as the interpreter; the options are read as for shell scripts (D20), and so is the standard input (`input=`);
+  - `exec`, `eval`, `new Function`, `vm`, `shell=True`, `os.system`, `execSync`, and the methods that run a text in a page (`add_init_script`, and `evaluate` or `execute_script` when the object is named like a page, a frame, a tab or a driver).
+- Only comments, interpreter lines and docstrings of these programs are findings.
+- A program that cannot be read, because an unknown part makes it invalid, its dialect is unclear or the search was cut, is listed in `inventory` as `unread-program`. A comment is listed as `unproven-program` when the text may not be the one that runs: SQL whose reader is not in the file, an attribute of an unknown object, a name with several values set elsewhere, an unknown key, a list or dictionary changed in place, an attribute that a subclass replaces, a list of arguments that no known call launches (an example, an expected value), or an interpreter name that may be a plain argument. Neither changes the verdict.
+- Alternatives rejected:
+  - examining every value a name receives, without order, then taking every list that holds `-c` or `-e` for a launch: independent reviews found that these versions refused texts that are only printed, compared or searched;
+  - deciding from the look of a text: a test sample, a prompt or a sentence such as `Select a model -- then update it` looks like a program too, and D18 already refused verdicts of that kind;
+  - making unread programs `indeterminate`: it would refuse files that hold no comment, for a doubt of the tool;
+  - reading other files to follow imports: a report only covers the files it was given.
+- Tests: `embedded-smoke-test.mjs` runs the 100 cases of `fixtures/embedded-corpus.json`, and 18 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
+- Evidence on real files, read without publishing them: 7400 Python, JavaScript, TypeScript and shell files, compared with the previous version. No finding is lost and no status becomes an error or a doubt. There are 26 new findings, all comments (7 distinct texts, repeated in copies of the same files), 12 `unproven-program` and 91 `unread-program`.
+- When the values cannot be followed at all, the file keeps the result it had without this decision, and one `unread-program` is listed at its first line.
+- Limits:
+  - A program that crosses a file (an imported constant or helper) is not followed. After an unknown command, a text on several lines is read as Python after `-c` and as JavaScript after `-e`, and only listed.
+  - Conditions are not compared: a value set under `if a` is supposed to reach a call under `if not a`. An unknown part of a text is supposed to hold no quote.
+  - Before Python 3.12, texts written inside the braces of an f-string on several lines are not read, because the interpreter gives wrong places for them.
+  - Not followed and not listed: a text built by an unknown function, a tagged template other than `sql`, the values of `items()` or `enumerate()`, a command given to `ssh` or `docker run` as one text, `sql` of DuckDB, `read_sql` of pandas, Ruby, Perl and other languages.
+  - SQL with a backslash or `#` is only listed. Hints (`/*+ */`, `/*!40101 */`) are reported like comments: check their effect before removing them.
+  - After a fixed number of steps for one call, or for the file, the rest is not followed, and a call that surely runs a program is listed as `unread-program`.
+- Consequence for adopters: a file accepted until now can be refused at its next commit because of an old comment in a string. In a database schema, removing it changes the text that SQLite keeps in `sqlite_master`: test the migration first.
+- Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
+
+## D31. Comments are searched in HTML, CSS, Swift, TOML, Dockerfile and SVG files
+
+### Problem
+
+These files were `uncovered` without being read. A caller that lets uncovered files pass, as a commit hook does, accepted any comment in them.
+
+- Choice: search the comments that are certain, and never declare the file clean. A comment is a finding. Everything else keeps the status `uncovered`, as before. So no file is refused for a new reason other than a real comment, and no file is wrongly `clean`.
+- What is read:
+  - CSS: `/* … */`, outside strings and unquoted `url(…)`;
+  - TOML: `#`, outside the four forms of strings;
+  - Swift: `//`, nested `/* … */` and `#!`, outside strings, interpolations included, and regular expressions. A `/` followed by a blank is a division;
+  - Dockerfile (`Dockerfile`, `Containerfile`, `demo.dockerfile`, and `Dockerfile.gpu` when its first instruction is `FROM` or `ARG`): lines that start with `#`, also between continued lines, and the shell of `RUN`, `CMD` and `ENTRYPOINT`. A `COPY` or `ADD` here-document is data. The shell is not read when `SHELL` or `escape` changes it;
+  - HTML: `<!-- … -->`, scripts, styles, `style` and `on…` attributes. Scripts of a data type (JSON, a template) are data. In a template file (one with a `{% … %}` tag), `{# … #}` is a comment, `{% raw %}` and `{% verbatim %}` are respected, a page that shows template signs in `<code>` or `<pre>` is left alone, and the inserted values are read as names in scripts;
+  - SVG: the same, with XML sections, and a template comment before the root.
+- A script that cannot be read is listed in `inventory` as `unread-program`.
+- Alternatives rejected:
+  - giving `clean` to these files: it needs a full parser of each format, and visible text can still hold an explanation;
+  - reading every `.xml`: a signed document cannot be changed, and its comments are part of the signed file in some cases;
+  - adding a parser as a dependency for each format.
+- Tests: `fixtures/searched-corpus.json` holds 34 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
+- Evidence on real files, read without publishing them, without a single difference: 1178 CSS files (10397 comments) against PostCSS; 738 HTML files against the parser of Python, for `<!-- -->`; 1200 SVG files against expat (only 2 comments); 62 TOML files against `tomli`; 499 Swift files (3045 comments) against SourceKit. No Docker parser was available.
+- Limits: `<! … >`, `<? … ?>` and other malformed HTML comments, SCSS, Less, Vue, JSX in HTML, XML, Makefiles, `.gitignore`, `requirements.txt` and other formats are not read. An attribute that holds `&` is not read, and neither are the other comment forms of templates (`{% comment %}`, `{{!-- --}}`).
+- Consequence for adopters: third-party style sheets with a license notice are now findings, as third-party JavaScript already was. See D32.
+- Version: `pdd-analyzers` 0.18.0, because findings appear in files that had none.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.16.2).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.18.0).

@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.16.2 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.18.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -139,10 +139,15 @@ its consumers.
 | JSON | `.json` | `JSON.parse` and string scan |
 | Markdown | `.md`, `.markdown` | `markdown-it` CommonMark token stream, embedded blocks analyzed as above |
 
-Everything else is `uncovered` (exit 3), including HTML (`.html`, `.htm`), other mixed formats
-(Vue, MDX, notebooks), JSONC, plain text, Makefiles, zsh and files that are not UTF-8. HTML is
-refused rather than analyzed: its script, style, event-handler and comment regions would need a
-full HTML tokenizer, which this package does not provide. Dialect-dependent constructs are
+Everything else is `uncovered` (exit 3), including mixed formats (Vue, MDX, notebooks), JSONC, plain
+text, Makefiles, zsh and files that are not UTF-8.
+
+HTML (`.html`, `.htm`), SVG, CSS, Swift, TOML and Dockerfiles are `uncovered` too, but their comments
+are searched, with those of their scripts, styles and shell commands (decision D31). A comment is a
+finding; without one, the file is still not declared clean. A caller that lets `uncovered` files pass
+must read `findings` too.
+
+ Dialect-dependent constructs are
 `indeterminate`: `#` or a backslash in a standard SQL string, nested SQL block comments, a `case`
 statement inside a nested shell command, `#` at a word start inside `(( ))`, command
 substitutions containing `#` inside an expanding here-document, and a single quote inside a
@@ -161,6 +166,20 @@ the outer file, up to four levels deep:
 | Shell here-document, read on the standard input of its pipeline stage. Each stage is split into its command word and its arguments; quotes are removed from literal words, and a word holding `$` or a backquote is dynamic. Keywords, assignments, `time`, and `env` (with `-i`, `-`, `--` and assignments), `exec`, `command`, `builtin`, `nohup`, `sudo`, `doas` and `nice` followed by a literal command word are skipped | Code in that language, when the delimiter is quoted or the body has no `$`, backquote or backslash: `python*`/`pypy*` or `node`/`nodejs` with no operand, or with `-`, `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0` as operand; `bash`, `sh` or `dash` with no operand, one of those operands or `-s`; `source` of `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0`. Every option before the operand must be recognized, alone or combined (`-uc`, `-sc`, `-eo pipefail`, `-X utf8`, `-W ignore`), with its value when it takes one. Followed unchanged through `cat` and `tee` when every operand is standard input and every option keeps the bytes (`cat -u`, `tee -a`), to the next stage when standard output is not redirected; `cat other.txt` without a standard-input operand ignores the body | A dynamic command word; a wrapper followed by an option or a dynamic word (`sudo -u bob`, `nice -n 5`); code reached through a transforming reader (`sort`, `grep`, `sed`, `awk` and the others in the analyzer list); `ruby`, `perl`, `php`, `lua`, `Rscript`, `osascript`, `psql`, `sqlite3`, `mysql`, `deno`, `bun`, `tsx`, `ts-node`, `zsh`, `ksh`, `fish`, `pwsh`, `tclsh`, `expect`; an expanding body read as code; an option the analyzer does not recognize (`bash -Q`, `python3 --help-env`); a relay that changes the bytes (`cat -n`) or mixes a file with standard input (`cat other.txt -`); a stage with more than one standard input (`python3 < other.txt <<'X'`, two here-documents, or a here-document piped into a stage that also redirects `<`); a path that may be standard input without being `/dev/stdin`, `/dev/fd/0` or `/proc/self/fd/0` once `.`, `..` and repeated `/` are resolved (only the bare word `-` means standard input; `./-` is a file named `-`) (any other path under `/dev` or `/proc`, a relative path through `..`); a stage with no command word (`(python3)`, `{ python3; }`); a `-c`, `-e` or `--eval` program that may run its input (`exec`, `eval`, `compile`, `runpy`, `source`, `.`, `$(cat`, `Function`, `vm`, `import(`, `require(`); `python -m`; `tee` to a device path; a command the analyzer does not know (`timeout`, `ssh`, `xargs`, `mail`), whatever the body holds |
 | SQL `AS $$...$$`, `DO $$...$$` or `DO LANGUAGE name $$...$$`, the name plain or as a lower-case quoted identifier (`"plpgsql"`) | `sql`/`plpgsql` as SQL, `plpython3u` as Python, `plv8` as JavaScript (`DO` defaults to `plpgsql`) | Other languages, no declared language, a body written as a quoted string |
 | Markdown fence in a covered language, front matter | That language | See Categories |
+
+### Programs written in strings
+
+A text that the same file runs is read in its own language, and its comments, interpreter lines and docstrings are findings at their place in the outer file (decision D30). The text is followed through names, concatenations, f-strings and templates, `join`, conditions, literal lists and dictionaries, attributes, returned values and the arguments of functions of the file.
+
+| Where the text is run | Read as |
+|---|---|
+| Python: `execute`, `executemany`, `executescript`; JavaScript: `prepare`, `query`, `run` and similar methods of an object named like a database; `psql`, `sqlite3`, `mysql`, `mariadb`, `duckdb` as the command of a launch or of a shell file | SQL, when the text has the structure of an SQL statement |
+| A launch (`subprocess`, `child_process`) of an interpreter (`["node", "-e", CODE]`, `[sys.executable, "-c", CODE]`), its standard input, or `python3 -c`, `node -e`, `bash -c` in a shell file | Python, JavaScript or shell |
+| Python `exec` and `eval`; JavaScript `eval`, `new Function` and `vm` | Same language |
+| `shell=True`, `os.system`, `execSync` | Shell |
+| `add_init_script`, `$eval`, and `evaluate` or `execute_script` of an object named like a page | JavaScript |
+
+Two `inventory` kinds never change the verdict: `unread-program`, a program that cannot be read (for example an unknown part makes it invalid), and `unproven-program`, a comment of a text that may not be the one that runs (for example SQL whose reader is not in the file). Each needs a review.
 
 Other here-documents are data and go to `inventory`: the program given to `-c`, `-e`, `-p`, `--eval` or `--print` when it holds none of the forms above that may run its input, a regular file or `/dev/null` given to `cat` without standard input, or a script operand (`node app.js`), reads the body as its input; `eval`, `:`, `true`, `false`, `echo` and `printf` ignore it; a stage whose standard output is redirected (`> notes.txt`) or that ends the pipeline keeps it.
 
@@ -261,7 +280,7 @@ listed.
 What the gate cannot decide is either refused or listed here.
 
 - Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
-- Code passed as an argument (`python3 -c`, `node -e`, `bash -c`), stored in a variable then run by `eval`, or written to a file executed later is a literal: it goes to `inventory`, it is not analyzed.
+- A program given by another file, written to a file executed later, built by an unknown function, or stored in a shell variable is a literal: it goes to `inventory`, it is not analyzed.
 - A here-document read by a command outside the lists above is `indeterminate`, whatever its body holds, including plain data such as a mail body.
 - A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
