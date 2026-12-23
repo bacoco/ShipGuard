@@ -15,6 +15,7 @@ const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
 const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice']);
 const integerNames = new Set(['OPTIND', 'HISTCMD', 'RANDOM', 'SRANDOM', 'SECONDS', 'LINENO', 'BASHPID']);
 const readChanges = [
+  /\0/,
   /(^|[\s;&|({])(function\s+(read|command|builtin)\b|(read|command|builtin)\s*\(\s*\))/m,
   /(^|[;&|({])[ \t]*((if|then|elif|else|do|while|until|!|time|command|builtin|\w+=\S*)[ \t]+)*enable\s|BASH_ALIASES/m,
   /(?<![\w./-])enable([ \t]+-\w*[nfd$`{]|[,}])/,
