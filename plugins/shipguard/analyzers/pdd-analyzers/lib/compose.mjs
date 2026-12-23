@@ -1,6 +1,6 @@
 import { keywords, language, extensionOf, others, base, resolve, locateProgram } from './shell.mjs';
 import * as json from './json.mjs';
-import { isSql } from './embedded.mjs';
+import { clients, isSql, signs } from './embedded.mjs';
 import { say } from './position.mjs';
 
 class Stop extends Error {
@@ -315,6 +315,7 @@ function inspect(all, out) {
     if (found.item.cells.some(cell => cell.opaque)) unclear('compose-nested', { line: found.item.line });
     program(found.kind, found.item.cells.slice(found.from), out);
   }
+  if (out.lenient) return found;
   const hidden = words.findIndex((item, k) => item !== found?.item && hides(words, k, found));
   if (hidden >= 0) unclear('compose-nested', { line: words[hidden].line });
   return found;
@@ -362,6 +363,7 @@ export function read(commands) {
 }
 
 export function programs(text) {
+  if (!signs.shell.test(text)) return [];
   let line = 1, column = 0;
   const all = [...text].map(character => {
     column++;
@@ -369,10 +371,10 @@ export function programs(text) {
     if (character === '\n') { line++; column = 0; }
     return cell;
   });
-  const out = { regions: [] };
+  const out = { regions: [], lenient: true };
   for (const words of shellCommands(all, 1) ?? []) {
     try { inspect(words, out); } catch (error) { if (!(error instanceof Stop)) throw error; }
-    const client = words.findIndex(item => ['psql', 'sqlite3', 'mysql', 'mariadb', 'duckdb'].includes(base(item.value)));
+    const client = words.findIndex(item => clients.has(base(item.value)));
     for (const item of client < 0 ? [] : words.slice(client + 1)) if (/--|\/\*/.test(item.own) && isSql(item.value)) region('sql', item.cells, out);
   }
   return out.regions.map(item => [item]);

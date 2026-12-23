@@ -219,7 +219,7 @@ function follow(pipeline, index, via = null, entry = index) {
   return follow(pipeline, index + 1, via ?? (use.exact ? null : command.name), entry);
 }
 
-export function analyze(text) {
+export function analyze(text, embedded = false) {
   const at = locator(text);
   const findings = [], inventory = [], pending = [], regions = [];
   const n = text.length;
@@ -559,6 +559,7 @@ export function analyze(text) {
     if (error instanceof Broken) return { status: 'invalid', reason: say('shell-reason', { reason: error.message }) };
     throw error;
   }
+  if (embedded && !regions.length && !findings.some(item => item.rule === 'comment' || item.rule === 'shebang')) return { status: 'clean', findings, inventory };
   const check = spawnSync('bash', ['-n'], { input: text, encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C' }, timeout: 10000 });
   if (check.error?.code === 'ENOENT') return { status: 'unavailable', reason: say('bash-missing'), findings, inventory };
   if (check.error) return { status: 'failed', reason: say('bash-reason', { error: check.error.message }), findings, inventory };

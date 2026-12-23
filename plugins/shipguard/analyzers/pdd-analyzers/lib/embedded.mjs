@@ -1,92 +1,44 @@
+import { follow } from './follow.mjs';
 import { base, extensionOf, language, locateProgram } from './shell.mjs';
 
-const LIMIT = 32;
-const WIDTH = 400;
-const DEPTH = 24;
-const STEPS = 20000;
-const TOTAL = 400000;
 const extensions = { ...extensionOf, sql: '.sql' };
-const databases = new Set(['psql', 'sqlite3', 'mysql', 'mariadb', 'duckdb']);
-const signs = { sql: /--|\/\*/, javascript: /\/\/|\/\*|^#!|["'`]/, python: /#|["']/, shell: /#|<<|["']/ };
-const fillers = [' $x ', '', ';'];
+export const clients = new Set(['psql', 'sqlite3', 'mysql', 'mariadb', 'duckdb']);
+const launchers = new Set(['env', 'exec', 'command', 'nohup', 'sudo', 'doas', 'nice', 'ionice', 'time', 'timeout', 'stdbuf', 'setsid', 'xargs']);
+export const signs = { sql: /--|\/\*/, javascript: /\/\/|\/\*|^#!/, python: /#|["']/, shell: /#|<<|\/\/|\/\*|--/ };
+const fillers = { sql: ['$x'], shell: ['$x'], python: ['x', '', ';'], javascript: [' $x ', '', ';'] };
 const guessable = /\n[\s\S]*[=(]|[=(][\s\S]*\n/;
+const words = /[A-Za-z_][\w$]*|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\s+|[\s\S]/g;
+const reserved = new Set(`ABORT ACTION ADD AFTER ALL ALTER ALWAYS ANALYZE AND ANY ARRAY AS ASC AUTOINCREMENT BEFORE BEGIN BETWEEN BY CASCADE CASE CAST CHECK COLLATE COLUMN COMMIT CONCURRENTLY CONFLICT CONSTRAINT CREATE CROSS CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER
+CURSOR DATABASE DEFAULT DEFERRABLE DEFERRED DELETE DESC DISTINCT DO DROP EACH ELSE END ESCAPE EXCEPT EXCLUDE EXCLUSIVE EXISTS EXPLAIN FETCH FILTER FIRST FOLLOWING FOR FOREIGN FROM FULL FUNCTION GENERATED GROUP HAVING IF IGNORE IMMEDIATE IMMUTABLE IN INDEX
+INHERITS INITIALLY INNER INSERT INSTEAD INTERSECT INTERVAL INTO IS ISNULL JOIN KEY LANGUAGE LAST LATERAL LEFT LIKE ILIKE LIMIT LOCK MATCH MATERIALIZED MERGE NATURAL NO NOT NOTHING NOTNULL NOWAIT NULL NULLS OF OFFSET ON ONLY OR ORDER OUTER OVER PARTITION PERSISTENT PLAN
+PRAGMA PRECEDING PRECISION PRIMARY PROCEDURE QUERY RECURSIVE REFERENCES REINDEX RELEASE RENAME REPLACE RESTRICT RETURNING RETURNS RIGHT ROLLBACK ROW ROWS SAVEPOINT SCHEMA SELECT SEQUENCE SET SHARE SKIP LOCKED STORED STRICT TABLE TEMP TEMPORARY THEN TIES TIME TIMESTAMP TO TRANSACTION TRIGGER
+TRUNCATE TYPE UNBOUNDED UNION UNIQUE UNLOGGED UPDATE USING VACUUM VALUES VIEW VIRTUAL VOLATILE WHEN WHERE WINDOW WITH WITHOUT ZONE`.split(/\s+/));
+const name = '["`\\[]?[\\w$]+["`\\]]?(\\s*\\.\\s*["`\\[]?[\\w$]+["`\\]]?)*';
 const structure = new RegExp([
-  '^[\\s;(]*(SELECT\\s[^;]*\\sFROM\\s|SELECT\\s+(DISTINCT\\s+)?[^\\s,;]+(\\s*,\\s*[^\\s,;]+|\\s+AS\\s+\\w+)*\\s*(;|$)|INSERT\\s+(OR\\s+\\w+\\s+)?INTO\\s|REPLACE\\s+INTO\\s|UPDATE\\s[^;]*\\sSET\\s|DELETE\\s+FROM\\s|MERGE\\s+INTO\\s|VALUES\\s*\\(',
-  'WITH\\s[^;]*\\sAS\\s|TRUNCATE\\s+TABLE\\s|PRAGMA\\s+\\w|EXPLAIN\\s+(QUERY|ANALYZE|SELECT)\\s|(BEGIN|COMMIT|ROLLBACK)(\\s+(TRANSACTION|IMMEDIATE|EXCLUSIVE|DEFERRED))?\\s*(;|$)',
-  '(CREATE|ALTER|DROP)\\s+((OR\\s+REPLACE|TEMP|TEMPORARY|UNIQUE|VIRTUAL|MATERIALIZED|UNLOGGED)\\s+)*(TABLE|INDEX|VIEW|TRIGGER|FUNCTION|PROCEDURE|SCHEMA|TYPE|SEQUENCE|EXTENSION|DATABASE|ROLE|USER|POLICY|DOMAIN)\\s)',
+  `^[\\s;(]*(SELECT\\s[\\s\\S]*\\sFROM\\s+[("\`\\[\\w$%{:@]`, `SELECT\\s+(DISTINCT\\s+)?(\\d[\\w.]*|''|\\*|\\$\\w+|\\w+\\s*\\([^;]*\\))\\s*(AS\\s+\\w+\\s*)?($|[,;)+*/<>=|-]|WHERE\\s|UNION\\s|LIMIT\\s)`,
+  `INSERT\\s+(OR\\s+\\w+\\s+)?INTO\\s+${name}\\s*(\\(|AS\\s|VALUES\\s*\\(|SELECT\\s|DEFAULT\\s+VALUES)`, `REPLACE\\s+INTO\\s+${name}\\s*(\\(|VALUES|SELECT)`,
+  `UPDATE\\s+(OR\\s+\\w+\\s+|ONLY\\s+)?${name}\\s+((AS\\s+)?\\w+\\s+)?SET\\s+[(]?${name}[^=]*=`, `DELETE\\s+FROM\\s+(ONLY\\s+)?${name}\\s*((AS\\s+)?\\w+\\s*)?(;|$|WHERE\\s|USING\\s|RETURNING\\s)`,
+  'MERGE\\s+INTO\\s', 'VALUES\\s*\\(', `WITH\\s+(RECURSIVE\\s+)?${name}\\s*(\\([^)]*\\)\\s*)?AS\\s+((NOT\\s+)?MATERIALIZED\\s*)?\\(`, `TRUNCATE\\s+TABLE\\s+${name}\\s*(;|$|CASCADE)`,
+  `PRAGMA\\s+${name}\\s*(;|$|=|\\()`, 'EXPLAIN\\s+(QUERY\\s+PLAN\\s+|ANALYZE\\s+)?SELECT\\s', '(BEGIN|COMMIT|ROLLBACK)(\\s+(TRANSACTION|IMMEDIATE|EXCLUSIVE|DEFERRED))?\\s*;',
+  `CREATE\\s+((OR\\s+REPLACE|TEMP|TEMPORARY|UNLOGGED|VIRTUAL)\\s+)*TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${name}\\s*(\\(|AS\\s|USING\\s|PARTITION\\s)`,
+  `CREATE\\s+(UNIQUE\\s+)?INDEX\\s[\\s\\S]*\\sON\\s+${name}\\s*(\\(|USING\\s)`, `CREATE\\s+((OR\\s+REPLACE|TEMP|TEMPORARY|MATERIALIZED)\\s+)*VIEW\\s[\\s\\S]*\\sAS\\s`,
+  'CREATE\\s+((OR\\s+REPLACE|TEMP|TEMPORARY|CONSTRAINT)\\s+)*TRIGGER\\s[\\s\\S]*\\sON\\s', 'CREATE\\s+(OR\\s+REPLACE\\s+)?(FUNCTION|PROCEDURE)\\s[^(]*\\(',
+  `CREATE\\s+(SCHEMA|TYPE|SEQUENCE|EXTENSION|DOMAIN)\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${name}\\s*(;|$|AS\\s|WITH\\s|START\\s)`,
+  `ALTER\\s+TABLE\\s+(IF\\s+EXISTS\\s+|ONLY\\s+)*${name}\\s+(ADD|DROP|RENAME|ALTER|SET|OWNER|ENABLE|DISABLE|ATTACH|DETACH)\\s`,
+  `DROP\\s+(TABLE|INDEX|VIEW|TRIGGER|FUNCTION|SCHEMA|TYPE|SEQUENCE)\\s+(IF\\s+EXISTS\\s+)?${name}\\s*(;|$|,|\\(|CASCADE))`,
 ].join('|'), 'i');
 
-export const isSql = text => structure.test(`${text.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ')} `);
-
-function follow({ scopes, attributes, returns, calls }) {
-  const active = new Set();
-  let steps = 0, total = 0, cut = false;
-  const within = list => { cut ||= list.length > WIDTH; return list.slice(0, WIDTH); };
-  const spent = (size = 1) => {
-    steps += size;
-    total += size;
-    const over = steps > STEPS || total > TOTAL;
-    cut ||= over;
-    return over;
-  };
-  const once = (key, depth, compute) => {
-    if (active.has(key) || depth > DEPTH) return [];
-    active.add(key);
-    try { return compute(); } finally { active.delete(key); }
-  };
-  const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : []);
-  const bound = (name, scope) => {
-    for (let id = scope; id !== null; id = scopes[id].parent) if (Object.hasOwn(scopes[id].names, name)) return scopes[id].names[name];
-    return [];
-  };
-  const targets = (node, depth) => {
-    if (node.ref !== undefined) return once(`${node.scope}:${node.ref}`, depth, () => bound(node.ref, node.scope).flatMap(item => settle(item, depth + 1)));
-    if (node.attr !== undefined) return once(`.${node.attr}`, depth, () => own(attributes, node.attr).flatMap(item => settle(item, depth + 1)));
-    if (node.call !== undefined) return once(`${node.call}()`, depth, () => own(returns, node.call).flatMap(item => settle(item, depth + 1)));
-    if (node.param !== undefined) {
-      return once(`${node.param}(${node.name})`, depth, () => own(calls, node.param).flatMap(({ args, named }) => {
-        const given = Object.hasOwn(named, node.name) ? named[node.name] : node.index >= 0 ? args[node.index] : undefined;
-        return given === undefined ? [] : settle(given, depth + 1);
-      }));
-    }
-    if (node.item !== undefined) return settle(node.item, depth + 1).flatMap(item => (item?.list ? elements(item, depth + 1).flatMap(entry => settle(entry, depth + 1)) : [null]));
-    return node.any.flatMap(item => settle(item, depth + 1));
-  };
-  const settle = (node, depth) => {
-    if (!node || node.text !== undefined || node.list || node.cat || node.join !== undefined) return [node];
-    if (node.spread !== undefined || spent()) return [null];
-    const found = within(targets(node, depth));
-    return found.length ? found : [null];
-  };
-  const elements = (node, depth) => node.list.flatMap(item => (item?.spread === undefined ? [item] : lists(item.spread, depth + 1)[0] ?? [null]));
-  const lists = (node, depth) => {
-    if (depth > DEPTH) return [];
-    return settle(node, depth).flatMap(item => {
-      if (item?.list) return [elements(item, depth)];
-      if (!item?.cat) return [];
-      const parts = item.cat.map(part => lists(part, depth + 1)[0]);
-      return parts.some(Boolean) ? [parts.flatMap(part => part ?? [null])] : [];
-    });
-  };
-  const chain = (parts, depth) => parts.reduce((done, part) => {
-    const next = texts(part, depth + 1);
-    if (spent(Math.max(done.length, next.length) * (done[0].length + 1))) return [[...done[0], ...next[0]]];
-    if (done.length * next.length <= LIMIT) return done.flatMap(left => next.map(right => [...left, ...right]));
-    return Array.from({ length: Math.max(done.length, next.length) }, (_, k) => [...done[k % done.length], ...next[k % next.length]]);
-  }, [[]]);
-  const texts = (node, depth = 0) => {
-    if (depth > DEPTH || spent()) return [[null]];
-    return within(settle(node, depth).flatMap(item => {
-      if (item?.text !== undefined) return [[item]];
-      if (item?.cat) return chain(item.cat, depth);
-      const joined = item?.join === undefined ? [] : lists(item.of, depth + 1).flatMap(list => chain(list.flatMap((entry, k) => (k ? [item.join, entry] : [entry])), depth));
-      return joined.length ? joined : [[null]];
-    }));
-  };
-  return { texts, lists, restart: () => { steps = 0; cut = false; }, isCut: () => cut };
+export function isSql(text) {
+  const bare = text.replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, all => (all[0] === "'" ? "''" : ' '));
+  if (!structure.test(bare)) return false;
+  let row = 0;
+  for (const [word] of bare.matchAll(words)) {
+    if (/^\s/.test(word)) continue;
+    row = /^[A-Za-z_]/.test(word) && !reserved.has(word.toUpperCase()) ? row + 1 : 0;
+    if (row > 2) return false;
+  }
+  return true;
 }
-
-const plain = chunks => (chunks.every(Boolean) ? chunks.map(chunk => chunk.text).join('') : null);
 
 function region(kind, chunks, from, filler) {
   const own = [];
@@ -95,64 +47,93 @@ function region(kind, chunks, from, filler) {
     if (chunk) own.push({ start: text.length, chunk });
     text += chunk ? chunk.text : filler;
   }
-  const starts = [0];
-  for (let i = from; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1 - from);
+  let map = null;
   const at = (line, column) => {
-    const begin = from + starts[line - 1];
+    if (!map) {
+      map = { starts: [from], places: [] };
+      for (let i = from; i < text.length; i++) if (text[i] === '\n') map.starts.push(i + 1);
+      for (const { start, chunk } of own) {
+        let index = start, points = 0, run = 0;
+        for (const character of chunk.text) {
+          while (run + 1 < chunk.runs.length && chunk.runs[run + 1][0] <= points) run++;
+          const [first, row, col, exact] = chunk.runs[run];
+          map.places[index] = [row, col + (exact ? points - first : 0)];
+          index += character.length;
+          points++;
+        }
+      }
+    }
+    const begin = map.starts[line - 1];
     const index = begin + [...text.slice(begin, begin + (column - 1) * 2)].slice(0, column - 1).join('').length;
-    const { start, chunk } = own.findLast(item => item.start <= index) ?? own[0];
-    const offset = index - start;
-    const points = [...chunk.text.slice(0, offset)].length;
-    const [at, row, col, exact] = chunk.runs.findLast(run => run[0] <= points) ?? chunk.runs[0];
-    return { line: row, column: col + (exact ? points - at : 0) };
+    const [row, col] = map.places[index] ?? own.findLast(item => item.start <= index)?.chunk.runs.at(-1).slice(1) ?? own[0].chunk.runs[0].slice(1);
+    return { line: row, column: col };
   };
   return { language: kind, extension: extensions[kind], text: text.slice(from), line: own[0].chunk.runs[0][1], at };
 }
 
+const plain = ({ chunks }) => (chunks.every(Boolean) ? chunks.map(chunk => chunk.text).join('') : null);
+
+const unread = (line, column) => [{ language: 'none', text: '', line, at: () => ({ line, column }) }];
+
 export function read(tables) {
+  if (tables.lost) return [unread(1, 1)];
   const { texts, lists, restart, isCut } = follow(tables);
   const programs = [], known = new Set();
-  const add = (kind, chunks, from = 0, mark = {}) => {
-    const text = chunks.map(chunk => chunk?.text ?? ' x ').join('');
+  const add = (kind, { chunks, doubt }, from = 0, mark = {}) => {
+    const text = chunks.map(chunk => chunk?.text ?? 'x').join('');
     if (!signs[kind].test(text) || (kind === 'sql' && !isSql(text)) || (mark.guessed && !guessable.test(text))) return;
-    const key = JSON.stringify([kind, from, mark, chunks.map(chunk => chunk && [chunk.runs[0], chunk.text.length])]);
+    if (kind === 'javascript' && !/\S/.test(text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''))) return;
+    const marks = { ...mark, ...(doubt && { unproven: true }) };
+    const key = JSON.stringify([kind, from, marks, chunks.map(chunk => chunk && [chunk.runs[0], chunk.text.length])]);
     if (known.has(key)) return;
     known.add(key);
-    const pieces = kind === 'javascript' && !chunks.every(Boolean) ? chunks.filter(chunk => chunk && signs[kind].test(chunk.text) && guessable.test(chunk.text)) : [];
+    const whole = chunks.every(Boolean);
+    const pieces = kind === 'javascript' && !whole ? chunks.filter(chunk => chunk && signs[kind].test(chunk.text) && guessable.test(chunk.text)) : [];
     programs.push([
-      ...(chunks.every(Boolean) ? [''] : fillers).map(filler => ({ ...region(kind, chunks, from, filler), ...mark })),
-      ...pieces.map(chunk => ({ ...region(kind, [chunk], 0, ''), ...mark, piece: true })),
+      ...(whole ? [''] : fillers[kind]).map(filler => ({ ...region(kind, chunks, from, filler), ...marks })),
+      ...pieces.map(chunk => ({ ...region(kind, [chunk], 0, ''), ...marks, piece: true })),
     ]);
   };
-  const each = (kind, node, mark) => { for (const chunks of texts(node)) add(kind, chunks, 0, mark); };
+  const each = (kind, node, mark, doubt = false) => { for (const item of texts(node)) add(kind, doubt ? { ...item, doubt } : item, 0, mark); };
   const examine = ({ language: kind, of: node, argv, input, unproven, value }) => {
     if (kind) { each(kind, node, { ...(unproven && { unproven }), ...(value && { value }) }); return; }
-    const words = argv.flatMap(item => (item?.spread !== undefined ? (item.spread && lists(item.spread, 0)[0]) ?? [item.spread] : [item]));
-    const values = words.map(item => texts(item));
-    const names = values.map(list => [...new Set(list.map(plain).filter(value => value !== null && !/\s/.test(value)).map(base))]);
+    let unsure = false;
+    const parts = argv.flatMap(item => {
+      if (item?.spread === undefined) return [item];
+      const [list] = lists(item.spread, 0);
+      unsure ||= Boolean(list?.doubt);
+      return list?.items ?? [item.spread];
+    });
+    const values = parts.map(item => texts(item));
+    const names = values.map(list => [...new Set(list.map(plain).filter(word => word !== null && !/\s/.test(word)).map(base))]);
     const literals = values.map(list => (list.length === 1 ? plain(list[0]) : null));
-    const k = names.findIndex(list => list.some(name => language(name) || databases.has(name)));
+    const k = names.findIndex(list => list.some(word => language(word) || clients.has(word)));
     if (k < 0) {
-      const flag = literals.findIndex(value => /^(-[ce]|--eval)$/.test(value));
-      if (flag > 0 && names[flag - 1].length === 0) for (const chunks of values[flag + 1] ?? []) add(literals[flag] === '-c' ? 'python' : 'javascript', chunks, 0, { guessed: true });
+      const flag = literals.findIndex(word => /^(-[ce]|--eval)$/.test(word));
+      if (flag > 0 && names[flag - 1].length === 0) for (const item of values[flag + 1] ?? []) add(literals[flag] === '-c' ? 'python' : 'javascript', item, 0, { guessed: true });
       return;
     }
-    for (const name of names[k].filter(item => language(item) || databases.has(item))) {
-      if (databases.has(name)) {
-        for (const word of [...words.slice(k + 1), input]) if (word) each('sql', word);
+    const before = names.slice(0, k);
+    unsure ||= !(before.every(list => list.length === 0) || literals[k - 1] === '--' || before[0].some(word => launchers.has(word)));
+    for (const word of names[k].filter(item => language(item) || clients.has(item))) {
+      if (clients.has(word)) {
+        for (const item of [...parts.slice(k + 1), input]) if (item) each('sql', item, {}, unsure);
         continue;
       }
-      const args = literals.slice(k + 1).map(value => ({ value: value ?? '$', literal: value !== null }));
-      const { role, index, from } = locateProgram(language(name), name, args);
-      if (role === 'program' && values[k + 1 + index]) for (const chunks of values[k + 1 + index]) add(language(name), chunks, from);
-      if (role === 'code' && input) each(language(name), input);
+      const args = literals.slice(k + 1).map(item => ({ value: item ?? '$', literal: item !== null }));
+      const { role, index, from } = locateProgram(language(word), word, args);
+      if (role === 'program') for (const item of values[k + 1 + index] ?? []) add(language(word), unsure ? { ...item, doubt: true } : item, from);
+      if (role === 'code' && input) each(language(word), input, {}, unsure);
     }
   };
   for (const sink of tables.sinks) {
     restart();
-    const before = programs.length;
-    examine(sink);
-    if (isCut() && programs.length > before) programs.push(programs.at(-1).map(variant => ({ ...variant, language: 'none' })));
+    let lost = false;
+    try { examine(sink); } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      lost = true;
+    }
+    if (lost || isCut()) programs.push(unread(...sink.at));
   }
   return programs;
 }
