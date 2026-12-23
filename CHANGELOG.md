@@ -3,10 +3,20 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..dccc9337b0cde9c45aba77f8c98454fb7c7a2af2`.
+covering `v2.19.0..0c608659a6787160f8d41043fe3c773e2bbeea10`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.15.0 (`0c60865`)
+- Extend the 2.19.1 entries through 7d3881a (`ccf37af`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`7d3881a`)
+- Extend the 2.19.1 entries through 7c63dc8 (`4671e2f`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`7c63dc8`)
+- Record the third review of D25 (`efce2cf`)
+- Ignore texts that a file only prints when it looks for declarations (`018e0a6`)
+- Restore a case overwritten by a new one of the same name (`820abc9`)
+- Read redirections of declarations with the words of the command (`cd92beb`)
+- Extend the 2.19.1 entries through dccc933 (`31fd5da`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`dccc933`)
 - Record the second review of this decision (`957cfea`)
 - Extend the 2.19.1 entries through adf8e2c (`da99397`)
