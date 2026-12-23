@@ -1392,7 +1392,8 @@ const COPY_FILES = COPY_GROUPS.flatMap(group => [...group.required, ...group.opt
 const STAGING_NAME = /^\.copies-refresh-(\d+)-\w{6}$/;
 const STAGING_LIFETIME = 3600000;
 const GITHUB_HOST = '(?:[^/:@]*[.-])?github(?:[.-][^/:@]*)?';
-const GITHUB_REMOTE = new RegExp(`^(?:(?:https?|ssh|git|git\\+ssh)://(?:[^/@]*@)?${GITHUB_HOST}[/:]|(?:[^/:@]*@)?${GITHUB_HOST}:(?!//))`, 'i');
+const GITHUB_REMOTE = new RegExp(`^(?:(?:https?|ssh|git|git\\+ssh)://${GITHUB_HOST}[/:]|${GITHUB_HOST}:(?!//))`, 'i');
+const onGitHub = url => GITHUB_REMOTE.test(url.replace(/^([a-z+]+:\/\/)[^/]*@|^[^/:]*@/i, '$1'));
 function readGit(folder, ...args) {
   const run = spawnSync('git', ['-C', folder, ...args], {
     encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_NO_LAZY_FETCH: '1' },
@@ -1401,8 +1402,9 @@ function readGit(folder, ...args) {
 }
 function publishedCommit(folder, file, blob) {
   const remotes = readGit(folder, 'remote').map(name => {
-    const urls = [[], ['--push']].flatMap(kind => readGit(folder, 'remote', 'get-url', '--all', ...kind, name));
-    return { name, github: urls.length > 0 && urls.every(url => GITHUB_REMOTE.test(url)) };
+    const fetched = readGit(folder, 'remote', 'get-url', '--all', name);
+    const pushed = readGit(folder, 'remote', 'get-url', '--push', '--all', name).filter(url => /[/:]/.test(url));
+    return { name, github: fetched.length > 0 && [...fetched, ...pushed].every(onGitHub) };
   });
   const others = remotes.filter(remote => !remote.github).map(remote => `--exclude=${remote.name}/*`);
   const refs = remotes.filter(remote => remote.github).flatMap(remote => [...others, `--remotes=${remote.name}`]);
@@ -1413,15 +1415,15 @@ function publishedCommit(folder, file, blob) {
 function recoveryOf(root, source, { skill, file, previous }) {
   const text = previous.toString('latin1');
   const forms = [{ bytes: previous, note: '' }];
-  if (text.includes('\r\n') && !/(?<!\r)\n/.test(text)) forms.push({ bytes: Buffer.from(text.replaceAll('\r\n', '\n'), 'latin1'), note: ' (this copy had CRLF line ends)' });
+  if (text.includes('\r\n') && !/(?<!\r)\n/.test(text)) forms.push({ bytes: Buffer.from(text.replaceAll('\r\n', '\n'), 'latin1'), note: ' with LF line ends' });
   let versions = {};
   try { versions = JSON.parse(readFileSync(join(source, 'cli', 'published-copies.json'), 'utf8'))[`${skill}/${file}`] ?? {}; } catch { versions = {}; }
   for (const { bytes, note } of forms) {
     const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-    if (versions[blob]) return `https://raw.githubusercontent.com/bacoco/ShipGuard/${versions[blob]}/plugins/shipguard/skills/${skill}/${file}${note}`;
-    for (const folder of [join(root, 'visual-tests'), join(source, 'skills', skill)]) {
-      const commit = publishedCommit(folder, file, blob);
-      if (commit) return `git -C ${shellQuote(folder)} show ${commit}:./${file}${note}`;
+    if (versions[blob]) return `previous version${note}: https://raw.githubusercontent.com/bacoco/ShipGuard/${versions[blob]}/plugins/shipguard/skills/${skill}/${file}`;
+    for (const [folder, path] of [[join(root, 'visual-tests'), file], [root, `visual-tests/${file}`], [join(source, 'skills', skill), file]]) {
+      const commit = publishedCommit(folder, path, blob);
+      if (commit) return `previous version${note}: git -C ${shellQuote(folder)} show ${commit}:./${path}`;
     }
   }
   return null;
@@ -1455,7 +1457,7 @@ function refreshProjectCopies(root, flags) {
   for (const name of readdirSync(tools)) {
     const owner = Number(STAGING_NAME.exec(name)?.[1] ?? 0);
     const folder = join(tools, name);
-    if (!owner || (owner !== process.pid && pidAlive(owner) && Date.now() - copyStat(folder).mtimeMs < STAGING_LIFETIME)) continue;
+    if (!owner || (owner !== process.pid && pidAlive(owner) && Date.now() - (copyStat(folder)?.mtimeMs ?? 0) < STAGING_LIFETIME)) continue;
     try { releaseStaging(folder); } catch (e) { console.warn(`WARN: interrupted refresh not released: ${folder}: ${e.message}`); }
   }
   if (!different.length) { console.log('copies: already match the source'); return EXIT.CLEAN; }
@@ -1467,7 +1469,7 @@ function refreshProjectCopies(root, flags) {
   if (local.length && !readGit(tools, 'rev-parse', '--git-dir').length) console.warn(`copies: git cannot read a repository at ${tools}; run git status there to see why`);
   if (local.length) console.warn(`copies: ${[...held].join(', ')} not refreshed. To keep these versions, commit and push them to GitHub, then run this command again.`);
   if (!changes.length) return EXIT.CONFIG;
-  for (const change of changes) console.log(`copies: replacing ${change.file}; previous version: ${change.recovery}`);
+  for (const change of changes) console.log(`copies: replacing ${change.file}; ${change.recovery}`);
   const staging = mkdtempSync(join(tools, `.copies-refresh-${process.pid}-`));
   const written = [];
   const stage = (change, bytes) => {
@@ -1497,7 +1499,7 @@ function refreshProjectCopies(root, flags) {
         if (change.previous === null) unlinkSync(change.target);
         else renameSync(stage(change, change.previous), change.target);
         if (!same(current(change.target), change.previous)) throw new Error('not the previous content');
-      } catch (rollback) { errors.push(`${change.file}: ${rollback.message}; previous version: ${change.recovery}`); }
+      } catch (rollback) { errors.push(`${change.file}: ${rollback.message}; ${change.recovery}`); }
     }
     throw new Error(`copy refresh failed: ${e.message}; ${errors.length ? `not restored: ${errors.join('; ')}` : 'previous copies restored'}`);
   } finally {

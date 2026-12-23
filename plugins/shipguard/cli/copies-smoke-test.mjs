@@ -202,7 +202,8 @@ try {
   console.log('PASS an edit that is not on GitHub stays in place with its tool');
 
   for (const [remote, status] of [['git@github.com:example/project.git', 0], ['ssh://git@github.com/example/project.git', 0], ['https://github.example.org/example/project.git', 0], ['github-work:example/project.git', 0], ['https://user:key@github.com/example/project.git', 0],
-    ['/backup/github/project.git', 3], ['https://example.org/github/project.git', 3], ['github-backup/project.git', 3], ['file://github/project.git', 3], ['github@example.org:project.git', 3], ['https://github-ci@example.org/project.git', 3], ['https://notgithub.example.org/project.git', 3]]) {
+    ['/backup/github/project.git', 3], ['https://example.org/github/project.git', 3], ['github-backup/project.git', 3], ['file://github/project.git', 3], ['github@example.org:project.git', 3], ['https://github-ci@example.org/project.git', 3], ['https://notgithub.example.org/project.git', 3],
+    ['https://github-ci:key@example.org/project.git', 3], ['ssh://github:key@example.org/project.git', 3], ['git@example.org:a@github.com:b', 3]]) {
     const elsewhere = fixture(`remote ${status} ${groups['sg-record'].length} ${remote.replace(/\W/g, '-')}`);
     put(join(elsewhere, 'visual-tests', '_review-template.html'), 'customized');
     publish(elsewhere, remote);
@@ -229,6 +230,8 @@ try {
     return [done.status, done.stdout, copy];
   };
   assert.equal(customized('another push address', folder => { publish(folder); git(folder, 'remote', 'set-url', '--push', 'origin', '/backup/project.git'); })[0], 3);
+  assert.equal(customized('push disabled', folder => { publish(folder); git(folder, 'remote', 'set-url', '--push', 'origin', 'no_push'); })[0], 0);
+  assert.equal(customized('empty inner repository', folder => { publish(folder); git(join(folder, 'visual-tests'), 'init', '-q'); })[0], 0);
   assert.equal(customized('nested remote name', folder => {
     const sha = commit(folder);
     git(folder, 'remote', 'add', 'origin/nas', '/backup/project.git');
@@ -250,7 +253,8 @@ try {
   assert.match(mergedOutput, /show [0-9a-f]{40}:/);
   const [converted, convertedOutput] = customized('line ends', (folder, copy) => { publish(folder); put(copy, 'customized\r\nline\r\n'); });
   assert.equal(converted, 0, 'line ends converted by git are the published version');
-  assert.match(convertedOutput, /CRLF line ends/);
+  const convertedBack = convertedOutput.match(/previous version with LF line ends: (.+)/)?.[1];
+  assert.equal(spawnSync('/bin/sh', ['-c', convertedBack], { encoding: 'utf8' }).stdout, 'customized\nline\n');
   assert.equal(customized('mixed line ends', (folder, copy) => { publish(folder); put(copy, 'customized\r\nline\n'); })[0], 3);
   assert.equal(customized('own repository', folder => publish(join(folder, 'visual-tests')))[0], 0);
   console.log('PASS other addresses are refused; merges, converted line ends and a separate repository are recognized');
