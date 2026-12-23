@@ -964,5 +964,246 @@
     "bash": [
       "42"
     ]
+  },
+  {
+    "file": "read-variable.sh",
+    "lines": [
+      "s=\"ready green 30\"",
+      "read -r a b c <<< \"$s\"",
+      "echo \"$a,$b,$c\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "ready,green,30"
+    ]
+  },
+  {
+    "file": "read-in-function.sh",
+    "lines": [
+      "step() {",
+      "  local a b c",
+      "  a=\"ready green 30\"",
+      "  while :; do",
+      "    read -r a b c <<< \"$a\" || return 1",
+      "    break",
+      "  done",
+      "  echo \"$a,$b,$c\"",
+      "}",
+      "step"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "ready,green,30"
+    ]
+  },
+  {
+    "file": "read-split.sh",
+    "lines": [
+      "csv='x,y z'",
+      "IFS=, read -ra parts <<< \"$csv\"",
+      "echo \"${parts[1]}\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "y z"
+    ]
+  },
+  {
+    "file": "read-substitution.sh",
+    "lines": [
+      "read -r a b <<< \"$(printf '%s\\n' 'p q')\"",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-after-option.sh",
+    "lines": [
+      "step() {",
+      "  local -r found=$(printf \"%s\\n\" \"Ready green\" | grep -i ready)",
+      "  local a b",
+      "  read -r a b <<< \"$found\"",
+      "  echo \"$a,$b\"",
+      "}",
+      "step"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "Ready,green"
+    ]
+  },
+  {
+    "file": "read-literal-text.sh",
+    "lines": [
+      "read -r a <<< '$(echo RAN) # kept'",
+      "echo \"$a\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "$(echo RAN) # kept"
+    ]
+  },
+  {
+    "file": "read-then-comment.sh",
+    "lines": [
+      "s='p q'",
+      "read -r a b <<< \"$s\" # note",
+      "echo \"$a,$b\""
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-integer.sh",
+    "lines": [
+      "declare -i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-local.sh",
+    "lines": [
+      "step() {",
+      "  local -r b=1",
+      "  local -ai a",
+      "  read -r a <<< 'a[$(echo RAN >&2)]'",
+      "}",
+      "step"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-continued.sh",
+    "lines": [
+      "declare -\\",
+      "i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-dynamic.sh",
+    "lines": [
+      "flag=-i",
+      "declare \"$flag\" a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-special.sh",
+    "lines": [
+      "read -r OPTIND <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-dynamic-name.sh",
+    "lines": [
+      "name=OPTIND",
+      "read -r \"$name\" <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-function.sh",
+    "lines": [
+      "read() { bash; }",
+      "read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-function-keyword.sh",
+    "lines": [
+      "function read { bash; }",
+      "read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias read='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-group.sh",
+    "lines": [
+      "{ read -r a; bash; } <<< $'first\\necho RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-here-document.sh",
+    "lines": [
+      "read -r -d '' a <<'X'",
+      "echo RAN # note",
+      "X",
+      "eval \"$a\""
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
   }
 ]

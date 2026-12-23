@@ -13,6 +13,8 @@ const passing = new Set(['tee']);
 const transforming = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'base64', 'rev', 'fold', 'nl', 'expand', 'unexpand', 'iconv']);
 const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
 const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice']);
+const integerNames = /OPTIND|HISTCMD|RANDOM|SECONDS|LINENO|BASHPID/;
+const readEvaluates = /(^|[\s;&|({])(function\s+read\b|read\s*\(\s*\)|["']?read=)|\b(declare|typeset|local)\s+([-+"'\\][-+"'\\\w]*\s+)*["'\\]*([$`]|-["'\\A-Za-z]*[i$`])/m;
 const standardInput = new Set(['-', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
 
 const base = value => value.slice(value.lastIndexOf('/') + 1);
@@ -156,6 +158,7 @@ function stdin(name, args) {
   }
   if (name === 'eval' || ignoring.has(name)) return { role: 'data' };
   if (others.has(name)) return { role: 'other', interpreter: name };
+  if (name === 'read') return { role: 'unknown', reason: name, assigns: args.every(item => item.literal && !integerNames.test(item.value)) };
   if (name === 'cat' || passing.has(name)) return relay(name, args);
   if (transforming.has(name)) return { role: 'pass', exact: false };
   return { role: 'unknown', reason: name };
@@ -208,7 +211,7 @@ export function analyze(text) {
       if (use.role === 'end') use = outlet(frame, parent, use);
       if (use.role === 'code') unclear(say('herestring-reader', { command: use.language }), opened);
       if (use.role === 'other') unclear(say('heredoc-other', { interpreters: use.interpreter }), opened);
-      if (use.role === 'unknown') unclear(say(use.unresolved ? 'heredoc-unknown' : 'heredoc-reader', { command: use.reason }), opened);
+      if (use.role === 'unknown' && !(use.assigns && !readEvaluates.test(text.replaceAll('\\\n', '')))) unclear(say(use.unresolved ? 'heredoc-unknown' : 'heredoc-reader', { command: use.reason }), opened);
       return;
     }
     if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);

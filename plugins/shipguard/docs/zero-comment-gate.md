@@ -164,6 +164,8 @@ the outer file, up to four levels deep:
 
 Other here-documents are data and go to `inventory`: the program given to `-c`, `-e`, `-p`, `--eval` or `--print` when it holds none of the forms above that may run its input, a regular file or `/dev/null` given to `cat` without standard input, or a script operand (`node app.js`), reads the body as its input; `eval`, `:`, `true`, `false`, `echo` and `printf` ignore it; a stage whose standard output is redirected (`> notes.txt`) or that ends the pipeline keeps it.
 
+A here-string (`<<<`) follows the same readers, but its code is never analyzed: read by an interpreter, it is `indeterminate`. Given to the `read` builtin it is an assignment, so it is data, when every argument of `read` is a literal word, none names an integer variable of `bash` (`OPTIND`, `HISTCMD`, `RANDOM`, `SECONDS`, `LINENO`, `BASHPID`), and the file neither redefines `read` nor uses the integer attribute (`declare -i`, `typeset -i`, `local -i`). Otherwise, and for a here-document given to `read`, the file is `indeterminate` (decision D25).
+
 ### Categories
 
 Every covered file gets a `category`; uncovered, missing or unreadable files get `null`. The category

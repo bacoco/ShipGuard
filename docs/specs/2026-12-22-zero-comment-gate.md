@@ -721,6 +721,40 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 - **Six-module table:** now native `###` sections with the same text.
 - **`audit-results.toon` sample:** shown as three lines of inline code separated by Markdown hard line breaks, each line identical byte for byte. A fenced block cannot be used: an unlabeled, `text` or `console` block is probed as shell, and its `# bugs[…]` header reads as a comment, which leaves the file indeterminate. The `#` header is required data per `sg-code-audit/references/output-schema.md`.
 
+## D25. A here-string given to `read` is an assignment
+
+### Problem
+
+`read -r state health period <<< "$state"` made a script `indeterminate` in 0.13.2 with "here-document read through read, which may run it". The analyzer did not know the `read` builtin, so it used the answer for unknown commands. The builtin splits its input into variables and does not run it: the refusal was a false positive.
+
+### Cases (fictional content, run by `bash` 3.2; "runs" means that the input printed `RAN`)
+
+| Case; real behavior | 0.13.2 | Now |
+|---|---|---|
+| `read -r a b c <<< "$s"`, `IFS=, read -ra parts <<< "$csv"`, `read -r a b <<< "$(…)"`; assigned | `indeterminate` | `clean` |
+| `read -r a <<< '$(echo RAN) # kept'`; prints the text unchanged | `indeterminate` | `clean`, in inventory |
+| `read -r a b <<< "$s" # note` | `indeterminate` | `comment` found |
+| `declare -i a` (also `local -ai`, a flag in a variable, a continued line), then `read -r a <<< 'a[$(…)]'`; runs | `indeterminate` | `indeterminate` |
+| `read -r OPTIND <<< 'a[$(…)]'`, the same through `"$name"`; runs | `indeterminate` | `indeterminate` |
+| `read() { bash; }`, `function read { …; }`, `alias read='bash -s'`; runs | `indeterminate` | `indeterminate` |
+| `{ read -r a; bash; } <<< …`; the rest of the input runs | `indeterminate` | `indeterminate` |
+| `read -r -d '' a <<'X'` then `eval "$a"`; runs | `indeterminate` | `indeterminate` |
+
+- Choice: a here-string whose reader is `read` is data, like `a=text`, when three facts hold in the file. Every argument of `read` is a literal word. None names a variable that `bash` treats as an integer (`OPTIND`, `HISTCMD`, `RANDOM`, `SECONDS`, `LINENO`, `BASHPID`). The file does not define `read`, and does not give the integer attribute with `declare`, `typeset` or `local`, because an assignment to an integer variable evaluates its text and can run a command. Otherwise the refusal stays, with the same reason.
+- Choice: a here-document given to `read` stays `indeterminate`. It is the usual way to load a multi-line program into a variable, and accepting it would let comments through that are refused today.
+- Alternatives rejected:
+  - adding `read` to the commands that ignore their input: the integer, redefinition and here-document cases above would become `clean`;
+  - accepting a here-string only when it holds no `#`: D18 removed marker conditions because they do not establish what runs;
+  - an exemption by path, file name or project: it would hide real comments.
+- Not a false positive: the `#!` line. The rule counts it "without exception", so `shebang` is unchanged. A script without it is started as `bash script`. Started directly, it runs in `/bin/sh` from zsh, and a direct `execve` fails with `ENOEXEC`.
+- Tests: 18 executed witnesses are added to `fixtures/regression-corpus.json`, each with its `bash` output. The first one fails on 0.13.2. Each of 11 changes made in a throwaway copy makes the smoke test fail: `read` unknown again; dynamic arguments accepted; integer names ignored; all redefinitions, the `function` form or the `read=` form ignored; the integer attribute, a dynamic flag or a continued line ignored; a here-document read as data; any unknown reader read as data.
+- Limits:
+  - a loop fed by a here-string (`while read …; do …; done <<< "$x"`) stays `indeterminate`: its body can read the same input;
+  - text stored by `read` and run later by `eval` is in `inventory`, like any text stored in a variable;
+  - a function, alias or integer attribute set by another sourced file is not seen;
+  - the integer variable names were checked on `bash` 3.2 only for `OPTIND` and `HISTCMD`, which run their input; the four others did not and are refused because later versions may differ.
+- Version: not changed in this commit. The next `pdd-analyzers` version must be raised, because statuses change.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
