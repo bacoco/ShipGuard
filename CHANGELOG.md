@@ -3,10 +3,17 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..382861ac156a001e2dc4643a9a9b27fa06c04192`.
+covering `v2.19.0..47e4111aeab1af5aa943778e9534fe462e672a7d`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.15.0 (`47e4111`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`d251c6c`)
+- Split shell programs into commands before reading them (D24, second review) (`4ec8513`)
+- Extend the 2.19.1 entries through fb00765 (`76b7ba0`)
+- Pin release inputs to the twice reviewed pdd-analyzers 0.13.3 tree (`fb00765`)
+- Close the read cases found by the second review (D25) (`d2384d4`)
+- Extend the 2.19.1 entries through 382861a (`de6094c`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`382861a`)
 - Read a workflow run block with the shell of its step (D26) (`9ceba9d`)
 - Extend the 2.19.1 entries through ff257d7 (`f6e056b`)
