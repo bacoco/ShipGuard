@@ -104,7 +104,6 @@ function buildPreview(root) {
 function main() {
   const options = parseArgs();
   let root = null;
-  let passed = false;
   try {
     root = createFixture();
     validateFixtureSchemas(root);
@@ -116,11 +115,10 @@ function main() {
     const preview = readFileSync(previewPath, 'utf8');
     assert(preview.includes('Target Files'), 'preview missing target files');
     assert(preview.includes('Proposed Learning'), 'preview missing proposed learning');
-    passed = true;
     console.log('improve dry-run smoke test passed');
     if (options.debug) console.error(`improve dry-run fixture=${root}`);
   } finally {
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`improve dry-run fixture kept: ${root}`);

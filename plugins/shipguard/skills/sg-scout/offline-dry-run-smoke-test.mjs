@@ -116,7 +116,6 @@ function writeReport(root, fixturePath, data) {
 function main() {
   const options = parseArgs();
   let root = null;
-  let passed = false;
   try {
     const fixture = loadFixture(options.from);
     root = mkdtempSync(join(tmpdir(), 'shipguard-scout-smoke-'));
@@ -140,11 +139,10 @@ function main() {
       assert(report.includes(finding.name), `report missing technique name: ${finding.name}`);
     }
 
-    passed = true;
     console.log('scout offline dry-run smoke test passed');
     if (options.debug) console.error(`scout temp dir=${root}`);
   } finally {
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`scout smoke temp dir kept: ${root}`);

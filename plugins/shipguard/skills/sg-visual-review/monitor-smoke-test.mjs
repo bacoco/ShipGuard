@@ -150,7 +150,6 @@ async function main() {
   let port = null;
   let server = null;
   let log = null;
-  let passed = false;
   try {
     root = createFixture();
     port = options.port || DEFAULT_PORT_BASE + Math.floor(Math.random() * 10000);
@@ -300,14 +299,13 @@ async function main() {
     assert(res.json.run_id === currentIdentity.run_id, 'legacy completion changed current run identity');
     assert(res.json.base_sha === currentIdentity.base_sha, 'legacy completion changed current base');
     assert(res.json.agents.z1.bugs_found === 2, 'legacy update was not applied');
-    passed = true;
     console.log('monitor smoke test passed');
     if (options.debug) console.error(log.tail());
   } catch (error) {
     throw new Error(formatFailure(error, root, port, log));
   } finally {
     if (server) server.kill('SIGTERM');
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`monitor smoke test fixture kept: ${root}`);

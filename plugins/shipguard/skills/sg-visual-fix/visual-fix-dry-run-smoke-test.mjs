@@ -224,7 +224,6 @@ function assertPlanMode(plan, testId, mode) {
 function main() {
   const options = parseArgs();
   let root = null;
-  let passed = false;
   try {
     root = createFixture();
 
@@ -257,11 +256,10 @@ function main() {
       assert(plan.includes(join('src', 'pages', page)), `plan missing candidate file for ${page}`);
     }
 
-    passed = true;
     console.log('visual-fix dry-run smoke test passed');
     if (options.debug) console.error(`visual-fix dry-run fixture=${root}`);
   } finally {
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`visual-fix dry-run fixture kept: ${root}`);

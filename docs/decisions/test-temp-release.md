@@ -1,6 +1,6 @@
 # Smoke tests release their own temporary folders
 
-Scope: `plugins/shipguard/cli/test-temp.mjs` and the seven smoke tests that import it. Base: `main` `c754b638`.
+Scope: `plugins/shipguard/cli/test-temp.mjs`, the seven smoke tests that import it, and six other smoke tests that kept their fixture. Base: `main` `c754b638`.
 
 ## Problem
 
@@ -16,9 +16,27 @@ Seven smoke tests created folders with `mkdtempSync` in the shared temporary fol
 | `recorder-host-smoke-test.mjs` | 1 | 0 |
 | `recorder-navigation-smoke-test.mjs` | 1 | 0 |
 
+Six other tests removed their fixture only after a success, although their options `--keep-tmp` and `--debug` already exist to keep it. `review-smoke-test.mjs` also left one folder after each success.
+
+| Test | Left after a success, before | Left after a failure, before | After, both cases |
+|---|---|---|---|
+| `review-smoke-test.mjs` | 1 | 2 | 0 |
+| `monitor-smoke-test.mjs` | 0 | 1 | 0 |
+| `offline-dry-run-smoke-test.mjs` (`sg-scout`) | 0 | 1 | 0 |
+| `improve-dry-run-smoke-test.mjs` | 0 | 1 | 0 |
+| `improve-rollback-smoke-test.mjs` | 0 | 2 | 0 |
+| `visual-fix-dry-run-smoke-test.mjs` | 0 | 1 | 0 |
+
+The failure was produced by an added `throw` in a throwaway copy of each test.
+
 ## Decision
 
-These tests import `tmpdir` from `test-temp.mjs` instead of `os`. The module creates one private folder for the current run and returns it, so every fixture is inside it. A small shell process, started at the same time, waits on a pipe that only the test holds. The system closes that pipe when the test ends for any reason, and the shell process then removes this single folder.
+The six tests above release their fixture after a success and after a failure. It is kept only when `--keep-tmp` or `--debug` is given. They do not import the module below, because `review-smoke-test.mjs` and `monitor-smoke-test.mjs` are copied alone into projects; a signal can therefore still leave their folder.
+
+For the seven tests of the first table:
+
+
+They import `tmpdir` from `test-temp.mjs` instead of `os`. The module creates one private folder for the current run and returns it, so every fixture is inside it. A small shell process, started at the same time, waits on a pipe that only the test holds. The system closes that pipe when the test ends for any reason, and the shell process then removes this single folder.
 
 - Released: only the folder that the current run created.
 - Kept: folders of other runs, folders that already exist, and reports, which are written elsewhere (`visual-tests/_results/smoke-summary.json` for the suite).
@@ -35,7 +53,7 @@ These tests import `tmpdir` from `test-temp.mjs` instead of `os`. The module cre
 
 ## Effects and limits
 
-- The fixtures of a failed run are no longer available afterwards; the output of the test is unchanged. `recorder-host-smoke-test.mjs` no longer prints the path of its fixture, which would not exist any more.
+- The fixtures of a failed run are no longer available afterwards, unless a test has `--keep-tmp` and it is given; the output of the test is unchanged. `recorder-host-smoke-test.mjs` no longer prints the path of its fixture, which would not exist any more.
 - Folders already accumulated are not removed by this change.
 - The module needs `/bin/sh`.
 - A shutdown of the machine during a test can leave its folder.
@@ -47,3 +65,4 @@ These tests import `tmpdir` from `test-temp.mjs` instead of `os`. The module cre
 | Before (`main` `c754b638`) | After |
 |---|---|
 | ![before](../screenshots/test-temp-before.png) | ![after](../screenshots/test-temp-after.png) |
+| ![before, six tests](../screenshots/test-temp-kept-before.png) | ![after, six tests](../screenshots/test-temp-kept-after.png) |

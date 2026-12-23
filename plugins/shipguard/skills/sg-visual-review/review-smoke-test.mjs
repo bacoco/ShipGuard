@@ -257,6 +257,10 @@ function checkStaticOpenRaces() {
 
 async function checkScopedIpv6Authorities() {
   const root = createFixture();
+  try { await checkScopedIpv6Fixture(root); } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+async function checkScopedIpv6Fixture(root) {
   const preload = join(root, 'scoped-ipv6.cjs');
   writeFileSync(preload, `
 const http = require('node:http');
@@ -318,7 +322,7 @@ require('node:module').syncBuiltinESMExports();
       }
     }
   }
-  console.log(`IPv6 authority regressions passed: scoped address injection returns 403, server survives, loopback/wildcard/POST unchanged. Fixture: ${root}`);
+  console.log(`IPv6 authority regressions passed: scoped address injection returns 403, server survives, loopback/wildcard/POST unchanged.`);
 }
 
 function createFixture() {
@@ -1095,7 +1099,6 @@ async function checkCrawlHistory() {
     assert(rebuilt.status === 0, `review rebuild failed: ${rebuilt.stderr}`);
     return JSON.parse(read('findings.json')).findings.find(f => f.source === 'crawler');
   };
-  let passed = false;
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     writeFileSync(join(visual, '_config.yaml'), `base_url: http://127.0.0.1:${server.address().port}\nprofiles:\n  links:\n    checks: [local-assets]\n`);
@@ -1155,13 +1158,11 @@ async function checkCrawlHistory() {
     assert(JSON.stringify(freshRest) === JSON.stringify(restA), 'fresh crawl evidence changed beyond attribution');
     assert(read('run.json') === runB && read('crawl-results.json') === freshCrawl,
       'fresh review rebuild changed the source crawl or the skipped run');
-    passed = true;
     console.log('crawl history regressions passed: no run, A then B --no-crawl, newer standalone crawl; artifacts and exits preserved');
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    if (passed) rmSync(root, { recursive: true, force: true });
-    else console.error(`crawl history fixture kept: ${root}`);
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -1175,7 +1176,6 @@ async function main() {
   let port = null;
   let server = null;
   let log = null;
-  let passed = false;
   try {
     checkEvidenceLinks();
     checkYamlRegressions();
@@ -1549,14 +1549,13 @@ async function main() {
       { Origin: `http://localhost:${port}` })).status === 200, 'fresh trusted session cannot write');
     await checkStaticConfinement(port, root);
     checkStaticOpenRaces();
-    passed = true;
     console.log('review smoke test passed');
     if (options.debug) console.error(log.tail());
   } catch (error) {
     throw new Error(formatFailure(error, root, port, log));
   } finally {
     if (server) server.kill('SIGTERM');
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`review smoke test fixture kept: ${root}`);

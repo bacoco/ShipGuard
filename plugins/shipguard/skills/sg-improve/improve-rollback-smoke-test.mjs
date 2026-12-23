@@ -119,7 +119,12 @@ function rollbackLatest(sgDir) {
   return latest;
 }
 
-function runExistingCase() {
+function release(fixture, options) {
+  if (options.keepTmp || options.debug) console.error(`improve rollback fixture kept: ${fixture.root}`);
+  else rmSync(fixture.root, { recursive: true, force: true });
+}
+
+function runExistingCase(options) {
   const fixture = createExistingCaseFixture();
   try {
     const rolledBack = rollbackLatest(fixture.sgDir);
@@ -130,12 +135,12 @@ function runExistingCase() {
     assert(readdirSync(join(fixture.sgDir, 'history')).length === 0, 'unexpected snapshot remained');
     return fixture;
   } catch (error) {
-    console.error(`improve rollback fixture kept: ${fixture.root}`);
+    release(fixture, options);
     throw error;
   }
 }
 
-function runFirstRunCase() {
+function runFirstRunCase(options) {
   const fixture = createFirstRunCaseFixture();
   try {
     const rolledBack = rollbackLatest(fixture.sgDir);
@@ -146,7 +151,7 @@ function runFirstRunCase() {
     assert(readdirSync(join(fixture.sgDir, 'history')).length === 0, 'unexpected snapshot remained (first-run case)');
     return fixture;
   } catch (error) {
-    console.error(`improve rollback first-run fixture kept: ${fixture.root}`);
+    release(fixture, options);
     throw error;
   }
 }
@@ -154,15 +159,12 @@ function runFirstRunCase() {
 function main() {
   const options = parseArgs();
   const fixtures = [];
-  fixtures.push(runExistingCase());
-  fixtures.push(runFirstRunCase());
-  console.log('improve rollback smoke test passed (existing + first-run cases)');
-  for (const fixture of fixtures) {
-    if (!options.keepTmp && !options.debug) {
-      rmSync(fixture.root, { recursive: true, force: true });
-    } else {
-      console.error(`improve rollback fixture kept: ${fixture.root}`);
-    }
+  try {
+    fixtures.push(runExistingCase(options));
+    fixtures.push(runFirstRunCase(options));
+    console.log('improve rollback smoke test passed (existing + first-run cases)');
+  } finally {
+    for (const fixture of fixtures) release(fixture, options);
   }
 }
 
