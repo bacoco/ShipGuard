@@ -55,6 +55,8 @@ export function language(name) {
   return null;
 }
 
+const loaders = /^(BASH_ENV|ENV|NODE_OPTIONS|PYTHONSTARTUP|PYTHONINSPECT)\+?=/;
+
 export function resolve(words) {
   let k = 0, external = false;
   while (k < words.length && (words[k].assignment || (words[k].literal && (keywords.has(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))))) k++;
@@ -62,7 +64,7 @@ export function resolve(words) {
     const wrapper = words[k].value;
     external ||= wrapper !== 'command' && wrapper !== 'builtin';
     k++;
-    while (k < words.length && wrapper === 'env' && (words[k].assignment || (words[k].literal && (['-i', '-', '--', '--ignore-environment'].includes(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))))) k++;
+    while (k < words.length && wrapper === 'env' && ((words[k].assignment && !words[k].splits) || (words[k].literal && (['-i', '-', '--', '--ignore-environment'].includes(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))))) k++;
     if (k < words.length && (!words[k].literal || /^[-+]/.test(words[k].value))) return { unresolved: wrapper };
   }
   if (k >= words.length) return { name: null, args: [] };
@@ -380,7 +382,7 @@ export function analyze(text) {
   }
 
   function scope(i, terminator, frame) {
-    let wordStart = true, depth = 0, word = '', value = '', literalWord = true, fresh = true, target = false, piped = false;
+    let wordStart = true, depth = 0, word = '', value = '', literalWord = true, splits = false, fresh = true, target = false, piped = false;
     const newStage = () => ({ words: [], stdout: true, redirect: false, inputs: 0 });
     const newPipeline = () => ({ stages: [newStage()] });
     let pipeline = newPipeline();
@@ -399,8 +401,9 @@ export function analyze(text) {
         target = false;
         if (colon) colon.literal = false;
       } else {
-        current().words.push({ value, literal: literalWord, assignment: /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word) });
-        if (fresh && !(literalWord && (keywords.has(value) || wrappers.has(value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)))) {
+        const assignment = /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word) && (literalWord || !loaders.test(word));
+        current().words.push({ value, literal: literalWord, assignment, splits });
+        if (fresh && !assignment && !(literalWord && (keywords.has(value) || wrappers.has(value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(value)))) {
           fresh = false;
           if (!nesting) sequence++;
           if (literalWord && value === ':') colon = { literal: true, text: -1, end: i, mark: inventory.length, step: sequence };
@@ -414,6 +417,7 @@ export function analyze(text) {
       word = '';
       value = '';
       literalWord = true;
+      splits = false;
     };
     const settleAll = () => waiting.splice(0).forEach(settle);
     while (i < n) {
@@ -481,7 +485,7 @@ export function analyze(text) {
       }
       if (wordStart && !(c === '\\' && text[i + 1] === '\n')) begin = i;
       if (c === '\\') {
-        if (text[i + 1] !== '\n') { wordStart = false; word += text[i + 1] ?? ''; value += text[i + 1] ?? ''; }
+        if (text[i + 1] !== '\n') { wordStart = false; word += `\0${text[i + 1] ?? ''}`; value += text[i + 1] ?? ''; }
         i += 2;
         continue;
       }
@@ -498,12 +502,13 @@ export function analyze(text) {
         i = double(i + 1);
         const inside = text.slice(start + 1, i - 1);
         if (/[$`\\]/.test(inside)) literalWord = false;
+        if (inside.includes('@')) splits = true;
         value += inside;
         word += '\0';
         continue;
       }
-      if (c === '`') { i = command(i + 1, '`', 'command'); word += '\0'; literalWord = false; continue; }
-      if (c === '$') { i = dollar(i); word += '\0'; literalWord = false; continue; }
+      if (c === '`') { i = command(i + 1, '`', 'command'); word += '\0'; literalWord = false; splits = true; continue; }
+      if (c === '$') { i = dollar(i); word += '\0'; literalWord = false; splits = true; continue; }
       word += c;
       value += c;
       i++;

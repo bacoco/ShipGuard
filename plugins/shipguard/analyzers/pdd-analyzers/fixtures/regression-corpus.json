@@ -1963,6 +1963,184 @@
     "bash": []
   },
   {
+    "file": "assign-env-split-value.sh",
+    "lines": [
+      "x='1 python3 -'",
+      "env A=$x cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-command.sh",
+    "lines": [
+      "env A=$(echo \"1 python3 -\") cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-backquote.sh",
+    "lines": [
+      "env A=`echo 1 python3 -` cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-arguments.sh",
+    "lines": [
+      "set -- 1 python3 -",
+      "env A=\"$@\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-split-array.sh",
+    "lines": [
+      "v=(1 python3 -)",
+      "env A=\"${v[@]}\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-quoted-text-reader.sh",
+    "lines": [
+      "x=\"a b\"",
+      "env A=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-env-quoted-after-split.sh",
+    "lines": [
+      "x=\"a b\"",
+      "echo $x; env A=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "a b",
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-unquoted-before-command.sh",
+    "lines": [
+      "x='1 python3 -'",
+      "A=$x cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-startup-file.sh",
+    "lines": [
+      "x=/dev/stdin",
+      "BASH_ENV=\"$x\" bash -c \"echo end\" <<'SH'",
+      "echo hidden # why",
+      "SH"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "hidden",
+      "end"
+    ]
+  },
+  {
+    "file": "assign-node-options.sh",
+    "lines": [
+      "x=\"--require /dev/stdin\"",
+      "NODE_OPTIONS=\"$x\" node -p 1 <<'JS'",
+      "console.log(\"hidden\") // why",
+      "JS"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "hidden",
+      "1"
+    ]
+  },
+  {
+    "file": "assign-escaped-name.sh",
+    "lines": [
+      "function A=1 { python3 -; }",
+      "x=1",
+      "\\A=\"$x\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-null-command.sh",
+    "lines": [
+      "x=1",
+      "A=\"$x\" : \"why this\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ],
+    "bash": []
+  },
+  {
+    "file": "assign-null-command-expansion.sh",
+    "lines": [
+      "x=1",
+      "A=\"$x\" : \"${B:=a b}\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": []
+  },
+  {
     "file": "assign-unknown-reader.sh",
     "lines": [
       "x=\"a b\"",

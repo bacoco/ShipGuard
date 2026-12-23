@@ -909,11 +909,13 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
 
 `ACTION="$action" python3 - <<'PY'` was `indeterminate`: "here-document whose command is not a literal word". The shell reader skipped an assignment only when its whole word was literal, so it took `ACTION="$action"` for an unknown command, although the command is `python3`.
 
-- Choice: a word is an assignment when a name and `=` (or `+=`) are written without quotes at its start, whatever the value holds. It is then skipped before the command and after `env`. The command itself must still be a literal word.
+- Choice: a word is an assignment when a name and `=` (or `+=`) are written without quotes at its start, whatever the value holds. It is then skipped before the command. After `env`, it is an ordinary argument that the shell can split into several words, so it is skipped only when its variables are in double quotes and none is `$@` or `[@]`. The command itself must still be a literal word.
 - Still `indeterminate`: a command in a variable (`A="$x" $P -`), a name or an `=` that comes from a variable (`${n}A=1`, `"$n"A=1`, `A$e`), a variable before the assignment (`$n A=1 python3`, where `n` can be `env`).
+- Also still `indeterminate`: `env A=$x cat`, because `x='1 python3 -'` runs Python; a computed `BASH_ENV`, `ENV`, `NODE_OPTIONS`, `PYTHONSTARTUP` or `PYTHONINSPECT`, which can name a program to run; an escaped name (`\A="$x"`), which is a command.
+- `A="$x" : 'why'` is now reported as an inert string, like `A=1 : 'why'`.
 - Alternative rejected: skipping every word that holds a variable, because `$n A=1 python3 -` can run something else.
-- Tests: 15 `assign-*` cases in `regression-corpus.json`, each run by bash 3.2 and 5.2 with the same output; 9 of them fail without the change. Seven deliberate faults in the change are all detected.
-- Limit: an assignment to an array element (`A[0]="$x" python3 -`) stays `indeterminate`.
+- Tests: 28 `assign-*` cases in `regression-corpus.json`; the 26 that hold a here-document or a here-string were run by bash 3.2 and 5.2 with the same output. Fifteen deliberate faults in the change are all detected. The first version accepted `env A=$x cat`, a computed `BASH_ENV` and an escaped name; an independent review found them.
+- Limit: an assignment to an array element (`A[0]="$x" python3 -`) stays `indeterminate`. A computed `PATH` before a command is accepted, as it already was on a line of its own: the check trusts the names of commands.
 - Version: `pdd-analyzers` 0.16.2.
 
 ## Not changed here
