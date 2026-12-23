@@ -108,7 +108,7 @@ function interpreter(kind, name, args, locating = false) {
       if (word.startsWith('--') || word[0] === '+') return unknown;
       const letters = [...word.slice(1)];
       for (const [index, letter] of letters.entries()) {
-        if (letter === 'm') return locating ? { role: 'data' } : unknown;
+        if (letter === 'm') return unknown;
         if (letter === 'c' && locating) return index + 1 < letters.length ? { role: 'program', index: k, from: index + 2 } : { role: 'program', index: k + 1, from: 0 };
         if (letter === 'c') return program(index + 1 < letters.length ? letters.slice(index + 1).join('') : words[k + 1]);
         if (letter === 'W' || letter === 'X') { if (index === letters.length - 1) k++; break; }

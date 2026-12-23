@@ -187,16 +187,18 @@ split into arguments, and `entrypoint` and `command` are joined.
 
 | What the value holds | Result |
 |---|---|
-| Arguments (`>` with `serve demo`, `--port 8000`, `--color '#ffaa00'`) | Data, `clean` |
+| Arguments proven to be data: a word without a blank (`serve`, `--port`, `page#top`, `'#ffaa00'`), or a JSON object or array | `clean` |
 | The program given to `sh`, `bash`, `dash`, `python` or `node` (`-c`, `-e`), or the text of a `CMD-SHELL` health check | Analyzed in that language; findings are reported at their position in the YAML file |
+| `python3 -c '…'`, `node -e '…'` or `sh -c '…'` inside such a shell program | Analyzed too when it can be isolated, otherwise `indeterminate` |
 | A real YAML comment, before, after or on the header line of the value | `comment` finding, as everywhere |
 | An unterminated quote, an invalid `$` interpolation, a program that does not parse | `invalid` |
-| An unquoted `#` that starts an argument, an unquoted `;`, `&`, `\|`, `<`, `>`, parenthesis or backquote, a program reached through another command (`timeout 5 sh -c`), an interpreter that is not covered, a command word taken from a variable, a default value holding a blank, a quote or `#` | `indeterminate`, with the reason and line |
-| An argument that holds a blank and also reads as code with a comment, or an argument that holds a line break and is not such a program | `indeterminate` |
+| Any other argument that holds a blank, whatever program receives it (`timeout 5 sh -c "…"`, `ash -c "…"`, `awk '…'`, `--title "two words"`) | `indeterminate` |
+| An argument that starts with `#` (except a color), `//`, `/*`, `*/` or `<!--` | `indeterminate`: Compose passes it to the program, it may be data or a note |
+| An unquoted `;`, `&`, `\|`, `<`, `>`, parenthesis or backquote; a default value holding a blank, a quote or `#`; a Compose variable inside a Python or JavaScript program | `indeterminate` |
 
 Everything else on several lines stays `indeterminate`: other keys (`environment`, `labels`,
-`configs`), other files (workflows), multi-line quoted scalars, values shared through an anchor or
-a merge key, `!reset` and `!override`, duplicate keys, a disabled health check.
+`configs`), other files (workflows), multi-line quoted scalars, a value or a service shared through an
+anchor, `!reset` and `!override`, duplicate keys, a disabled health check, CRLF line ends.
 
 A Markdown file is `documentation` and `clean` only when all of these hold:
 
@@ -225,7 +227,8 @@ What the gate cannot decide is either refused or listed here.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
 - A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`. A string statement inside a group nested in a macro invocation (`say! { { "…"; } }`, `wrap! { fn main() { "…"; } }`) makes the file `indeterminate`: the macro may consume the group or emit it as code.
 - A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the Compose commands described above.
-- The entry point of an image is not visible in a Compose file. Without `entrypoint`, the command is read as the program itself; an image whose entry point runs its arguments as code is seen only through the argument probe. `CMD-SHELL` is read as `sh`, although an image can declare another shell.
+- In a Compose command, a sentence written without quotes (`serve demo this explains the choice`) is a list of plain words: Compose passes each word to the program, and the result is `clean`. An entry point set by the image, by `extends`, by a merge key or by another file is not read. `CMD-SHELL` is read as `sh`, although an image can declare another shell.
+- Inside a Compose shell program, a quoted text given to a command that is not an interpreter (`awk '…'`, `jq '…'`, `demo '…'`) goes to `inventory`, as in a `.sh` file.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.
 - A string built at run time from values the analyzer cannot compute (variables, calls other than `str.join` of literals) is not folded: `setattr(f, name, text)` with a computed `name` is not a finding.

@@ -735,7 +735,7 @@ Requester's goal: the commit check blocked the migration of a project because tw
 | `entrypoint: [/bin/sh, -c, \|…]` with a guard script | `indeterminate` | `clean` |
 | Same script with `# why` | `indeterminate`, comment not reported | `comment` at its line and column |
 | `command: >` with `sh -lc "demo ci;` … `demo run # why"` | `indeterminate`, comment not reported | `comment` |
-| `python3 -c`, `node -e`, or a here-document inside the shell program, with a comment | `indeterminate`, comment not reported | `comment` |
+| `python3 -c`, `node -e`, with a comment; the same or a here-document inside a shell program | `indeterminate`, comment not reported | `comment` |
 | YAML comments on the header, below and after the value | `comment`, and `indeterminate` | `comment` |
 | `# note` on its own line inside `command: >` | `indeterminate` | `indeterminate`, its own reason: Compose passes it as arguments |
 | `serve demo ;` followed by a sentence, which Compose drops | `indeterminate` | `indeterminate`, its own reason |
@@ -744,13 +744,18 @@ Requester's goal: the commit check blocked the migration of a project because tw
 
 - Choice: Python recognizes the position and maps every character of the value to its place in the file. `lib/compose.mjs` splits the arguments and reuses the interpreter resolution of `lib/shell.mjs` (D17) to find the program. The program goes through the analyzer of its language, and findings are moved back to the YAML file.
 - Choice: both the file name and the structure are required. A name alone would be an exemption by path, and `services.*.command` exists in files that Compose does not read.
-- Choice: an argument with a blank goes through the probe already used for unlabeled Markdown blocks. `--title "part # 2"` given to an unknown program is therefore `indeterminate`: it also reads as code with a comment.
+- Choice: everything that is not a recognized program must be proven to be data. A word without a blank cannot hold a sentence, and a JSON object or array has no comment. Any other text stays `indeterminate`, whatever program receives it. `--title "part # 2"` is therefore refused.
+- Choice: a program inside a shell program is analyzed when its words can be isolated (`demo && python3 -c '…' || exit 1`). When an interpreter is present with `-c` or `-e` and the words cannot be isolated (backslash, here-document, quoted `$(…)`), the file is `indeterminate`.
 - Alternatives rejected:
   - accepting a folded scalar because its value has no line break: a comment written in `sh -c "…"` would pass unseen;
+  - refusing only suspicious arguments. The first version of this change (`c23ac5f`) sent each argument with a blank to the comment probe used for unlabeled Markdown blocks, and refused commands that name an interpreter. An independent review showed real comments passing: `ash -c`, `awk` and `jq` programs, `sh -c` behind a script entry point, and any text the shell reader cannot follow. It also showed `mysqld --datadir /var/lib/mysql` and `uv run python -m app` refused, and a crash on `node --eval=`. Requiring a proof removes the cause of both;
   - accepting values without a known comment marker: D18 removed that condition;
   - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
   - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
-- Evidence: `fixtures/compose-corpus.json` holds the cases, checked by `compose-smoke-test.mjs`. Removing a rule in a throwaway copy makes that test fail (16 mutations). On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed; all 24 are now `clean`, with the same YAML data before and after the removal.
+- Evidence:
+  - `fixtures/compose-corpus.json` holds 70 cases, checked by `compose-smoke-test.mjs`, including those of the review. Each of 21 rules removed in a throwaway copy makes that test fail.
+  - 7552 generated files combine 16 ways to run a program, 5 entry points and 8 notes. In the lists of arguments and folded commands, no shell, Python or other program holding a note written with `#` is `clean`. The remaining `clean` files hold text that is not a comment in the language that runs it, or fall under the limit on quoted texts inside a shell program.
+  - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
 - Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
 - Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 

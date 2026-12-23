@@ -400,7 +400,8 @@ def compose_commands(yaml, text, document, tokens, at):
         service = fields(node) if name != "<<" else {}
         keep("exec", parts(service.get("entrypoint")) + parts(service.get("command")))
         health = fields(service.get("healthcheck"))
-        test = health.get("test") if "disable" not in health else None
+        disabled = health.get("disable")
+        test = health.get("test") if disabled is None or (isinstance(disabled, yaml.ScalarNode) and disabled.value.lower() == "false") else None
         items = parts(test)
         if isinstance(test, yaml.ScalarNode):
             keep("shell", items)

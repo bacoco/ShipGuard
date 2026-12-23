@@ -54,7 +54,7 @@ function inspect(path) {
   const category = categories[language];
   if (category !== 'code' && text.startsWith('#!')) return { ...entry, language, category, status: 'indeterminate', reason: say('interpreter-line', { category }) };
   if (category !== 'code' && mode & 0o111) return { ...entry, language, category, status: 'indeterminate', reason: say('executable', { category }) };
-  const composed = language === 'yaml' && /(^|[._-])compose([._-]|$)/.test(basename(path, extname(path)));
+  const composed = language === 'yaml' && /(^|[._-])compose([._-]|$)/i.test(basename(path, extname(path)));
   return { ...entry, language, category, composed, extension: languages[extension] ? extension : '.js', text };
 }
 
@@ -68,8 +68,8 @@ function python(units) {
   if (run.error || run.status !== 0) return units.map(() => ({ status: 'failed', reason: say('python-failed', { error: (run.error?.message ?? run.stderr).trim().split('\n').pop() }) }));
   return JSON.parse(run.stdout).map(({ commands, ...result }) => {
     if (!commands?.length) return result;
-    const { status, reason, regions, blocks } = compose.read(commands);
-    return { ...result, regions, blocks, ...(rank(status) > rank(result.status) ? { status, reason } : {}) };
+    const { status, reason, regions } = compose.read(commands);
+    return { ...result, regions, ...(rank(status) > rank(result.status) ? { status, reason } : {}) };
   });
 }
 
@@ -151,7 +151,7 @@ async function run(args) {
       } else if (unit.block) {
         const lines = unit.text.split('\n');
         if ((outcome.findings ?? []).some(item => (item.rule === 'comment' || item.rule === 'shebang') && (!unit.spaced || written.test([...lines[item.line - 1] ?? ''].slice(item.column - 1).join(''))))) {
-          merge(unit.entry, { status: 'indeterminate', reason: say(unit.block.label ?? 'unlabeled', { line: unit.block.line, language: unit.language }) }, '');
+          merge(unit.entry, { status: 'indeterminate', reason: say('unlabeled', { line: unit.block.line, language: unit.language }) }, '');
         } else if (['unavailable', 'failed'].includes(outcome.status)) merge(unit.entry, outcome, '');
       } else {
         merge(unit.entry, outcome, say('embedded', { language: unit.language, line: unit.region.line }), unit.region);
