@@ -947,7 +947,7 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - deciding from the look of a text: a test sample, a prompt or a sentence such as `Select a model -- then update it` looks like a program too, and D18 already refused verdicts of that kind;
   - making unread programs `indeterminate`: it would refuse files that hold no comment, for a doubt of the tool;
   - reading other files to follow imports: a report only covers the files it was given.
-- Tests: `embedded-smoke-test.mjs` runs the 111 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
+- Tests: `embedded-smoke-test.mjs` runs the 122 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
 - Evidence on real files, read without publishing them: 7400 Python, JavaScript, TypeScript and shell files, compared with the previous version. No finding is lost and no status becomes an error or a doubt. There are 26 new findings, all comments (7 distinct texts, repeated in copies of the same files), 12 `unproven-program` and 91 `unread-program`.
 - When the values cannot be followed at all, the file keeps the result it had without this decision, and one `unread-program` is listed at its first line.
 - Limits:
@@ -963,6 +963,12 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - Missed comments: a JavaScript program that holds only a comment; short statements such as `SELECT NULL -- why`, when the object is named like a database; a local function called by another name (`g = f`).
   - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds. While correcting them, the test of an addition of 2000 texts failed 3 times in 15 on a loaded computer, for lack of stack; the JavaScript file is now read without recursion, and 6000 texts pass.
   - 2466 real files, one in three of the first measure, were compared with the reviewed version: no finding and no status changes, 21 more `unread-program`.
+- Third review, by Codex on `464daea`: five defects, all corrected.
+  - `exec("… # real")` followed by `exec = print` was only listed, because a replaced name was looked for in the whole file. The analyzer now reads what the name holds when the call runs. A replacement made inside a function can run at any time, so it still counts for the whole file.
+  - `n * "… # real\n"` was neither reported nor listed. A repeated text is now read when the count is a known positive number, listed when the count is unknown, and ignored when it is zero.
+  - `db.execute("Select a model -- then update it")` was reported although `db` is an object of a class of the file that only prints the text. The body of such a class now decides. If its method runs the text, the comment is still reported.
+  - 700 conditions in a row gave a result that depended on the Python version. They are now read in a loop: the result is the same with 3.9, 3.10, 3.11, 3.12, 3.13 and 3.14.
+  - 3614 real files were compared with the reviewed version: no finding and no status changes.
 - Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
 
 ## Not changed here
