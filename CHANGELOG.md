@@ -3,10 +3,25 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..d0d875bced3a38cd692c0b1ba477a21ecd8b4e59`.
+covering `v2.19.0..33cd8c23a96ebd0bd1babbfa45d4abd5ed7b333f`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.17.0 (`33cd8c2`)
+- Read the programs written in strings that a file runs (D30) (`37fbf07`)
+- Keep the earlier result when a value cannot be followed (`977253a`)
+- List a cut search only for calls that run a program (`a6b7cba`)
+- Follow the flow of a program and refuse only certain launches (`da27a46`)
+- Follow executed strings in execution order and list doubtful ones (`50c2b1d`)
+- Read the comments of programs written in executed strings (`df8a5be`)
+- Follow split values, program variables and the last argument exactly (`e601cf5`)
+- State when the private input file can remain (`86d5959`)
+- Read numbers with a point and leave ordinary lists alone (`f86092b`)
+- Show why an equivalence case failed (`183c242`)
+- Refuse a split or program-naming value before a command (`8e0b7d4`)
+- Remove the private input file before Python starts (`5819315`)
+- Read long YAML texts in linear time and refuse more hidden notes (`a6f013e`)
+- Extend the 2.19.1 entries through d0d875b (`38067fd`)
 - Pin release inputs to pdd-analyzers 0.16.2 (`d0d875b`)
 - Accept a computed value in an assignment before a command (D29) (`e43f1fa`)
 - Extend the 2.19.1 entries through 1f94207 (`ada33a2`)
