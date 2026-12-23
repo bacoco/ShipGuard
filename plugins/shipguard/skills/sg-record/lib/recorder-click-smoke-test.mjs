@@ -236,5 +236,5 @@ profiles:
   try { await ab('close'); } catch (error) { console.error(`Browser cleanup: ${error.message}`); failures++; }
   await new Promise((done) => server.close(done));
 }
-console.log(`${failures ? 'FAIL' : 'PASS'} recorder click/replay; evidence retained in ${root}`);
+console.log(`${failures ? 'FAIL' : 'PASS'} recorder click/replay`);
 process.exitCode = failures ? 1 : 0;

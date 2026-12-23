@@ -255,9 +255,14 @@ function checkStaticOpenRaces() {
   console.log('Static open races passed: realpath escape, final-link swap and directory swap refused without reading data.');
 }
 
-async function checkScopedIpv6Authorities() {
+function release(root, options) {
+  if (options.keepTmp || options.debug) console.error(`review smoke test fixture kept: ${root}`);
+  else rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+}
+
+async function checkScopedIpv6Authorities(options) {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
-  try { createFixture(root); await checkScopedIpv6Fixture(root); } finally { rmSync(root, { recursive: true, force: true }); }
+  try { createFixture(root); await checkScopedIpv6Fixture(root); } finally { release(root, options); }
 }
 
 async function checkScopedIpv6Fixture(root) {
@@ -1067,7 +1072,7 @@ async function checkPidRegressions() {
   console.log(`PID regressions passed: ${checked} cases, signal spies only`);
 }
 
-async function checkCrawlHistory() {
+async function checkCrawlHistory(options) {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-review-crawl-history-'));
   const visual = join(root, 'visual-tests');
   const results = join(visual, '_results');
@@ -1160,16 +1165,16 @@ async function checkCrawlHistory() {
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    rmSync(root, { recursive: true, force: true });
+    release(root, options);
   }
 }
 
 async function main() {
   const options = parseArgs();
-  if (options.ipv6Only) return checkScopedIpv6Authorities();
+  if (options.ipv6Only) return checkScopedIpv6Authorities(options);
   await checkPidRegressions();
   if (options.pidOnly) return;
-  await checkScopedIpv6Authorities();
+  await checkScopedIpv6Authorities(options);
   let root = null;
   let port = null;
   let server = null;
@@ -1180,7 +1185,7 @@ async function main() {
     checkManifestDiscovery();
     checkLastRunBanner();
     checkAuditRegressions();
-    await checkCrawlHistory();
+    await checkCrawlHistory(options);
     root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
     createFixture(root);
     const producerDoc = JSON.parse(readFileSync(join(root, '_results', 'visual-results.json'), 'utf8'));
@@ -1554,11 +1559,7 @@ async function main() {
     throw new Error(formatFailure(error, options.keepTmp || options.debug ? root : null, port, log));
   } finally {
     if (server) server.kill('SIGTERM');
-    if (root && !options.keepTmp && !options.debug) {
-      rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-    } else if (root) {
-      console.error(`review smoke test fixture kept: ${root}`);
-    }
+    if (root) release(root, options);
   }
 }
 
