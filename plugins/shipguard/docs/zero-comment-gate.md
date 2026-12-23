@@ -179,7 +179,7 @@ A text that the same file runs is read in its own language, and its comments, in
 | `shell=True`, `os.system`, `execSync` | Shell |
 | `add_init_script`, `$eval`, and `evaluate` or `execute_script` of an object named like a page | JavaScript |
 
-Two `inventory` kinds never change the verdict: `unread-program`, a program that cannot be read (for example an unknown part makes it invalid), and `unproven-program`, a comment of a text that may not be the one that runs (for example SQL whose reader is not in the file). Each needs a review.
+Two `inventory` kinds never change the verdict: `unread-program`, a program that cannot be read (for example an unknown part makes it invalid), and `unproven-program`, a comment of a text that may not be the one that runs (for example SQL whose reader is not in the file, or a call to `exec` in a file that replaces this name). Each needs a review.
 
 Other here-documents are data and go to `inventory`: the program given to `-c`, `-e`, `-p`, `--eval` or `--print` when it holds none of the forms above that may run its input, a regular file or `/dev/null` given to `cat` without standard input, or a script operand (`node app.js`), reads the body as its input; `eval`, `:`, `true`, `false`, `echo` and `printf` ignore it; a stage whose standard output is redirected (`> notes.txt`) or that ends the pipeline keeps it.
 
@@ -282,7 +282,7 @@ What the gate cannot decide is either refused or listed here.
 - Shell commands cannot be told apart from prose: a shell script saved as `.md` without a `#!` line or executable bit is accepted as documentation.
 - A program given by another file, written to a file executed later, built by an unknown function, or stored in a shell variable is a literal: it goes to `inventory`, it is not analyzed.
 - A here-document read by a command outside the lists above is `indeterminate`, whatever its body holds, including plain data such as a mail body.
-- A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
+- A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported, unless the command between them follows `||` and may not run; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
 - A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`. A string statement inside a group nested in a macro invocation (`say! { { "…"; } }`, `wrap! { fn main() { "…"; } }`) makes the file `indeterminate`: the macro may consume the group or emit it as code.
 - A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the workflow blocks and the Compose commands described above.
