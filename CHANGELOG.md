@@ -3,10 +3,40 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..5d1379584fb747c158cf386525fda08d4d9a4b67`.
+covering `v2.19.0..2bab45ef728779ae0b289e43673ff1afb584d2e8`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.19.0 (`2bab45e`)
+- Extend the 2.19.1 entries through fbf81f3 (`8a11cd7`)
+- Pin release inputs to pdd-analyzers 0.18.0 (`fbf81f3`)
+- Extend the 2.19.1 entries through 6c51c9f (`6716aac`)
+- Pin release inputs to pdd-analyzers 0.17.0 (`6c51c9f`)
+- Extend the 2.19.1 entries through b5a9b04 (`a7d9119`)
+- Pin release inputs to pdd-analyzers 0.16.2 (`b5a9b04`)
+- Extend the 2.19.1 entries through 2e67248 (`38a4cdc`)
+- Pin release inputs to pdd-analyzers 0.16.1 (`2e67248`)
+- Extend the 2.19.1 entries through bc00204 (`407b2d9`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`bc00204`)
+- Extend the 2.19.1 entries through 0c60865 (`a919830`)
+- Pin release inputs to pdd-analyzers 0.15.0 (`0c60865`)
+- Extend the 2.19.1 entries through 7d3881a (`ccf37af`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`7d3881a`)
+- Extend the 2.19.1 entries through 7c63dc8 (`4671e2f`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`7c63dc8`)
+- Record the third review of this decision (`852a209`)
+- Record the third review of this decision (`d894291`)
+- Record the third review of this decision (`576e09f`)
+- Name a directive where its own program holds it (`5647d34`)
+- Find the end of a script in SVG as an XML reader does (`d08500e`)
+- Read who runs a text at the moment it runs (`f7cce28`)
+- Follow the last argument through the control flow of the shell (`02a40e4`)
+- Record the third review of D25 (`efce2cf`)
+- Ignore texts that a file only prints when it looks for declarations (`018e0a6`)
+- Restore a case overwritten by a new one of the same name (`820abc9`)
+- Read redirections of declarations with the words of the command (`cd92beb`)
+- Show the cases of the second review before and after (`0dc164f`)
+- Extend the 2.19.1 entries through 5d13795 (`981b8f1`)
 - Pin release inputs to pdd-analyzers 0.19.0 (`5d13795`)
 - Extend the 2.19.1 entries through 6eb1e88 (`4e9867a`)
 - Pin release inputs to pdd-analyzers 0.18.0 (`6eb1e88`)
