@@ -13,8 +13,13 @@ const passing = new Set(['tee']);
 const transforming = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'base64', 'rev', 'fold', 'nl', 'expand', 'unexpand', 'iconv']);
 const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
 const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice']);
-const integerNames = /OPTIND|HISTCMD|RANDOM|SECONDS|LINENO|BASHPID/;
-const readEvaluates = /(^|[\s;&|({])(function\s+read\b|read\s*\(\s*\)|["']?read=)|\b(declare|typeset|local)\s+([-+"'\\][-+"'\\\w]*\s+)*["'\\]*([$`]|-["'\\A-Za-z]*[i$`])/m;
+const integerNames = new Set(['OPTIND', 'HISTCMD', 'RANDOM', 'SECONDS', 'LINENO', 'BASHPID']);
+const readChanges = [
+  /(^|[\s;&|({])(function\s+read\b|read\s*\(\s*\)|read=)/m,
+  /(?<![\w./-])(alias\s+[$`]|enable[^\n;]*\bread\b)|BASH_ALIASES/,
+  /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`]|-\w*([in]|[$`]))/,
+  /(?<![\w./-])(declare|typeset)(?![\w./-]|[ \t]+[-+\w])/,
+];
 const standardInput = new Set(['-', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
 
 export const base = value => value.slice(value.lastIndexOf('/') + 1);
@@ -42,17 +47,18 @@ export function language(name) {
 }
 
 export function resolve(words) {
-  let k = 0;
+  let k = 0, external = false;
   while (k < words.length && words[k].literal && (keywords.has(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))) k++;
   while (k < words.length && words[k].literal && wrappers.has(words[k].value)) {
     const wrapper = words[k].value;
+    external ||= wrapper !== 'command' && wrapper !== 'builtin';
     k++;
     while (k < words.length && wrapper === 'env' && words[k].literal && (['-i', '-', '--', '--ignore-environment'].includes(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))) k++;
     if (k < words.length && (!words[k].literal || /^[-+]/.test(words[k].value))) return { unresolved: wrapper };
   }
   if (k >= words.length) return { name: null, args: [] };
   if (!words[k].literal) return { unresolved: 'dynamic' };
-  return { name: base(words[k].value), args: words.slice(k + 1) };
+  return { name: base(words[k].value), args: words.slice(k + 1), builtin: !external && !words[k].value.includes('/') };
 }
 
 const pythonFlags = new Set([...'bBdEhiIOPqsSuvVxR']);
@@ -164,10 +170,23 @@ function stdin(name, args) {
   }
   if (name === 'eval' || ignoring.has(name)) return { role: 'data' };
   if (others.has(name)) return { role: 'other', interpreter: name };
-  if (name === 'read') return { role: 'unknown', reason: name, assigns: args.every(item => item.literal && !integerNames.test(item.value)) };
   if (name === 'cat' || passing.has(name)) return relay(name, args);
   if (transforming.has(name)) return { role: 'pass', exact: false };
   return { role: 'unknown', reason: name };
+}
+
+function assigns({ name, args, builtin }) {
+  if (name !== 'read' || !builtin || !args.every(item => item.literal)) return false;
+  const words = args.map(item => item.value);
+  const targets = [];
+  while (/^-./.test(words[0] ?? '')) {
+    const [, valued, attached] = /^-[ers]*(?:([adinNptu])([^]*))?$/.exec(words.shift()) ?? [null, 'unknown'];
+    if (valued === 'unknown') return false;
+    if (!valued) continue;
+    const value = attached || words.shift();
+    if (valued === 'a') targets.push(value ?? '');
+  }
+  return [...targets, ...words].every(target => /^[A-Za-z_][A-Za-z0-9_]*$/.test(target) && !integerNames.has(target));
 }
 
 function follow(pipeline, index, via = null, entry = index) {
@@ -177,6 +196,7 @@ function follow(pipeline, index, via = null, entry = index) {
   if (command.unresolved) return { role: 'unknown', reason: command.unresolved, unresolved: true };
   if (!command.name) return { role: 'unknown', reason: 'a stage without a command word', unresolved: true };
   const use = stdin(command.name, command.args);
+  if (use.role === 'unknown' && assigns(command)) return { ...use, assigns: true };
   if (use.role === 'code' && via) return { role: 'unknown', reason: `${via} | ${command.name}` };
   if (use.role !== 'pass') return use;
   if (!stage.stdout) return { role: 'data' };
@@ -189,6 +209,14 @@ export function analyze(text) {
   const findings = [], inventory = [], pending = [], regions = [];
   const n = text.length;
   const redefined = /(^|[\s;&|(])(function[ \t]+:|:[ \t]*\(\s*\)|alias[ \t]+:=)/m.test(text);
+  let kept;
+  const readKept = () => {
+    if (kept === undefined) {
+      const bare = text.replaceAll('\\\n', '').replace(/\$?["']|\\/g, '');
+      kept = !readChanges.some(change => change.test(bare));
+    }
+    return kept;
+  };
   const notes = [], reads = [], frames = [];
   let sequence = 0, completed = 0, nesting = 0;
   const readLast = () => reads.push(nesting ? null : completed);
@@ -217,7 +245,7 @@ export function analyze(text) {
       if (use.role === 'end') use = outlet(frame, parent, use);
       if (use.role === 'code') unclear(say('herestring-reader', { command: use.language }), opened);
       if (use.role === 'other') unclear(say('heredoc-other', { interpreters: use.interpreter }), opened);
-      if (use.role === 'unknown' && !(use.assigns && !readEvaluates.test(text.replaceAll('\\\n', '')))) unclear(say(use.unresolved ? 'heredoc-unknown' : 'heredoc-reader', { command: use.reason }), opened);
+      if (use.role === 'unknown' && !(use.assigns && readKept())) unclear(say(use.unresolved ? 'heredoc-unknown' : 'heredoc-reader', { command: use.reason }), opened);
       return;
     }
     if (expand && /\$\(|`/.test(content) && content.includes('#')) unclear(say('heredoc-substitution'), opened);
