@@ -130,7 +130,7 @@ function dockerfile(text, add, run) {
     for (const [, strip, ...words] of marks) {
       const word = words.find(Boolean);
       const last = lines.findIndex((line, index) => index > k && (strip ? line.text.replace(/^\t+/, '') : line.text) === word);
-      if (last < 0) return;
+      if (last < 0) continue;
       k = last;
     }
     if (!readable || !['RUN', 'CMD', 'ENTRYPOINT'].includes(name) || /^\s*\[/.test(command)) continue;

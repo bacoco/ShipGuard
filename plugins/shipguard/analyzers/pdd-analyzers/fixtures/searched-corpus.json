@@ -562,8 +562,9 @@
     "# two",
     "RUN echo $((1<<2))",
     "# three",
-    "RUN ls <<missing",
-    "# kept",
+    "RUN echo $((1 <<4))",
+    "RUN grep \"a <<b\" file",
+    "# four",
     ""
    ],
    "status": "uncovered",
@@ -581,6 +582,11 @@
     [
      "comment",
      21,
+     1
+    ],
+    [
+     "comment",
+     24,
      1
     ]
    ],
