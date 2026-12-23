@@ -18,6 +18,9 @@ const plainInsert = /^(?:[^\s#"'`\\;&|<>(){}$]|\$\{[A-Za-z_][A-Za-z0-9_]*\})*$/;
 const marker = /^(#|\/\/|\/\*|\*\/|<!--)/;
 const address = /^[\p{L}\p{N}_./:@%+=,~?&-]+(#[\p{L}\p{N}_./:@%+=,~?&-]*)?$/u;
 const color = /^#[0-9A-Fa-f]{3,8}$/;
+const expression = /(\$\{\{(?:(?!\$\{\{)[^'}]|'[^']*'|\}(?!\}))*\}\})/u;
+const plainLiteral = /^[\w./:@%+=,~*{}()-]*$/;
+const template = /^(\S+)((?: (?:-[abd-z]+|--noprofile|--norc|--login|pipefail))*) \{0\}$/;
 const inlineOption = /^(-[A-Za-z0-9]*[cepEr][A-Za-z0-9]*|--(eval|print|command|execute))$/;
 const inlineText = /^(-[A-Za-z0-9]*[cepEr]|--(eval|print|command|execute)=)/;
 const noted = /\s|#|(?<!:)\/\/|\/\*.*\*\/|[^\s-]--/s;
@@ -55,6 +58,27 @@ function cells({ text, marks, line, column }) {
     while (i < end) add(i++, true, 'x');
   }
   return out;
+}
+
+function expanded({ text, marks }) {
+  const out = [];
+  for (const [index, piece] of text.split(expression).entries()) {
+    const inserted = index % 2 === 1;
+    const [line] = marks[out.length] ?? marks.at(-1) ?? [];
+    if (!inserted && piece.includes('${{')) invalid('workflow-expression', { line });
+    if (inserted && piece.match(/'(?:[^']|'')*'/g)?.some(item => !plainLiteral.test(item.slice(1, -1)))) unclear('workflow-insert', { line });
+    for (const [offset, character] of [...piece].entries()) {
+      out.push({ character: !inserted ? character : offset ? 'x' : '$', inserted, at: marks[out.length] });
+    }
+  }
+  return out;
+}
+
+function runner(shell) {
+  if (['bash', 'sh', 'python'].includes(shell)) return language(shell);
+  const [, name, options] = template.exec(shell) ?? [];
+  const kind = name && language(base(name));
+  return kind === 'javascript' && options ? null : kind;
 }
 
 function word(list, marked, line) {
@@ -326,9 +350,10 @@ function command(parts, out) {
 
 export function read(commands) {
   const out = { status: 'clean', regions: [] };
-  for (const { form, parts } of commands) {
+  for (const { form, parts, shell } of commands) {
     try {
       if (form === 'shell') program('shell', cells(parts[0]), out);
+      else if (form === 'workflow') program(runner(shell) ?? unclear('workflow-shell', { line: parts[0].line }), expanded(parts[0]), out);
       else command(parts, out);
     } catch (error) {
       if (!(error instanceof Stop)) throw error;

@@ -348,7 +348,10 @@ def aligned(text, token):
     return marks
 
 
-def compose_commands(yaml, text, document, tokens, at):
+HOSTED = re.compile(r"(ubuntu|macos)-(latest|slim|[0-9.]+)(-[a-z0-9]+)*|linux|macos", re.IGNORECASE)
+
+
+def embedded_commands(yaml, text, document, tokens, at, composed):
     prefix = "tag:yaml.org,2002:"
     shared, seen, stack = set(), {id(document)}, [document]
     while stack:
@@ -393,12 +396,35 @@ def compose_commands(yaml, text, document, tokens, at):
 
     commands = []
 
-    def keep(form, items):
+    def keep(form, items, **extra):
         if None not in items and any(item["marks"] is not None for item in items):
-            commands.append(dict(form=form, parts=items))
+            commands.append(dict(form=form, parts=items, **extra))
             explained.update((item["line"], item["column"]) for item in items if item["marks"] is not None)
 
-    for name, node in fields(fields(document).get("services")).items():
+    def declared(owner, *path):
+        for name in path:
+            if not isinstance(owner, yaml.MappingNode) or not any(key.value in (name, "<<") for key, _ in owner.value):
+                return None
+            owner = fields(owner).get(name)
+            if owner is None:
+                return ""
+        return owner.value if isinstance(owner, yaml.ScalarNode) and owner.tag == prefix + "str" else ""
+
+    root = fields(document)
+    triggered = any(key.value == "on" for key, _ in document.value) if root else False
+    for job_node in fields(root.get("jobs")).values() if triggered else ():
+        job = fields(job_node)
+        steps, machine = job.get("steps"), job.get("runs-on")
+        labels = machine.value if isinstance(machine, yaml.SequenceNode) else [machine]
+        known = any(isinstance(label, yaml.ScalarNode) and HOSTED.fullmatch(label.value) for label in labels)
+        for step in steps.value if isinstance(steps, yaml.SequenceNode) and id(steps) not in shared else ():
+            block = fields(step).get("run")
+            if isinstance(block, yaml.ScalarNode):
+                chosen = (declared(owner, *path) for owner, path in ((step, ["shell"]), (job_node, ["defaults", "run", "shell"]), (document, ["defaults", "run", "shell"])))
+                shell = next((value for value in chosen if value is not None), "bash" if known else "")
+                keep("workflow", [part(block, False)], shell=shell)
+
+    for name, node in fields(root.get("services")).items() if composed else ():
         service = fields(node) if name != "<<" else {}
         keep("exec", parts(service.get("entrypoint")) + parts(service.get("command")))
         health = fields(service.get("healthcheck"))
@@ -492,8 +518,8 @@ def yaml_check(text, composed):
         return {"status": "indeterminate", "reason": say("yaml-root"),
                 "findings": findings, "inventory": inventory}
     commands, explained = [], set()
-    if composed and embedded and len(documents) == 1:
-        commands, explained = compose_commands(yaml, text, documents[0], spanning, at)
+    if embedded and len(documents) == 1:
+        commands, explained = embedded_commands(yaml, text, documents[0], spanning, at, composed)
     result = {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory, "commands": commands}
     unread = [place for place in embedded if (place["line"], place["column"]) not in explained]
     if unread:

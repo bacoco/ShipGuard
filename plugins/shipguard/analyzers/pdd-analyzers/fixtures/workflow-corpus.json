@@ -1,0 +1,1412 @@
+{
+  "cases": [
+    {
+      "name": "commands only",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "commands only, beside single-line steps",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "      - run: python3 scripts/scan.py",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "comment line",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          # why",
+        "          make test",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@8:11"
+      ]
+    },
+    {
+      "name": "comment after a command",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          make test # why",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:21"
+      ]
+    },
+    {
+      "name": "comment after an accented letter",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          echo 'é' # why",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:20"
+      ]
+    },
+    {
+      "name": "folded block with a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: >",
+        "          make test",
+        "          # why",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:11"
+      ]
+    },
+    {
+      "name": "folded block",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: >-",
+        "          make test",
+        "          --verbose",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "plain value on two lines",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: make test",
+        "          --verbose",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "hash inside a string",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          echo 'part # 2'",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "YAML comment beside a block",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: | # why",
+        "          make test",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@7:16"
+      ]
+    },
+    {
+      "name": "Python given to -c, with a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 -c 'print(1) # why'",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:32"
+      ]
+    },
+    {
+      "name": "Python in a substitution",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          value=$(python3 -c 'import json; print(json.load(open(\"a.json\"))[\"b\"])')",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "Python in a substitution, with a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          value=$(python3 -c 'print(1) # why')",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:40"
+      ]
+    },
+    {
+      "name": "Python here-document, with a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python3 - <<'EOF'",
+        "          print(1) # why",
+        "          EOF",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:20"
+      ]
+    },
+    {
+      "name": "Python here-document",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python3 - <<'EOF'",
+        "          print(1)",
+        "          EOF",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "program that cannot be isolated",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          su app -c 'make test # why'",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "command continued on the next line",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python scripts/run.py --min 2 -- \\",
+        "            -q -p no:cache tests/one.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "Python given to -c on a continued line, with a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python3 \\",
+        "            -c 'print(1) # why'",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:26"
+      ]
+    },
+    {
+      "name": "program that cannot be isolated on a continued line",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          su app \\",
+        "            -c 'make test # why'",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "escaped backslash at the end of a line",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          echo a \\\\",
+        "          python3 -c 'print(1) # why'",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:32"
+      ]
+    },
+    {
+      "name": "shell comment beside a nested program",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          make test # why",
+        "          python3 -c 'print(1) # note'",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@8:21",
+        "comment@9:32"
+      ]
+    },
+    {
+      "name": "syntax error",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          if true; then echo a",
+        ""
+      ],
+      "status": "invalid",
+      "findings": [],
+      "reason": "bash -n"
+    },
+    {
+      "name": "interpreter line in a block",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          #!/bin/bash",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "shebang@9:11"
+      ]
+    },
+    {
+      "name": "expression in a word",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          echo \"${{ github.sha }}\" ${{ matrix.name }}",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "expression with a literal",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          test '${{ inputs.mode || 'full' }}' = full",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "expression with a file pattern",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          echo ${{ hashFiles('**/package-lock.json') }}",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "comment after an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          echo ${{ github.sha }} # why",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@9:34"
+      ]
+    },
+    {
+      "name": "expression that inserts a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          make test ${{ '# why' }}",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "not a plain word"
+    },
+    {
+      "name": "hash glued to an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          make test ${{ matrix.name }}#why",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "by a workflow expression"
+    },
+    {
+      "name": "unterminated expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          echo ${{ github.sha",
+        ""
+      ],
+      "status": "invalid",
+      "findings": [],
+      "reason": "unterminated"
+    },
+    {
+      "name": "unterminated expression inside quotes",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          echo '${{ github.sha'",
+        ""
+      ],
+      "status": "invalid",
+      "findings": [],
+      "reason": "unterminated"
+    },
+    {
+      "name": "Python shell",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: python",
+        "        run: |",
+        "          print(1)",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "Python shell with a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: python",
+        "        run: |",
+        "          print(1) # why",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@10:20"
+      ]
+    },
+    {
+      "name": "Python shell with a docstring",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - shell: python",
+        "        run: |",
+        "          def f():",
+        "              \"\"\"Why.\"\"\"",
+        "              return 1",
+        "          f()",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "docstring@10:15"
+      ]
+    },
+    {
+      "name": "expression in a Python shell",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: python",
+        "        run: |",
+        "          print(${{ matrix.n }})",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "is not analyzed"
+    },
+    {
+      "name": "PowerShell",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: pwsh",
+        "        run: |",
+        "          Write-Output 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "Perl template",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: perl {0}",
+        "        run: |",
+        "          print 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "shell chosen by an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: ${{ matrix.shell }}",
+        "        run: |",
+        "          make test",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "Windows runner",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: windows-latest",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "Windows runner, bash named",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: windows-latest",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: bash",
+        "        run: |",
+        "          make test",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "Windows runner, bash named, with a comment",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: windows-latest",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: bash",
+        "        run: |",
+        "          make test # why",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        "comment@10:21"
+      ]
+    },
+    {
+      "name": "own runner without a system",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: self-hosted",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "own runner without a system, default template written",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: self-hosted",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: bash -e {0}",
+        "        run: |",
+        "          make test",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "own runner without a system, template with options",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: self-hosted",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: bash --noprofile --norc -eo pipefail {0}",
+        "        run: |",
+        "          make test",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "own runner, Linux label",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: [self-hosted, Linux, build]",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "own runner, Windows label",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: [self-hosted, Windows]",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "macOS runner",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: macos-14",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "runner chosen by an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ${{ matrix.os }}",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "runner name that only starts like a hosted one",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-like-windows",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "own runner name that only starts like a system",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: linux-like-windows",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "no runner",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "job default shell",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    defaults:",
+        "      run:",
+        "        shell: pwsh",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "workflow default shell",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "defaults:",
+        "  run:",
+        "    shell: pwsh",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "step shell before the defaults",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "defaults:",
+        "  run:",
+        "    shell: pwsh",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: bash",
+        "        run: |",
+        "          make test",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "job default before the workflow default",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "defaults:",
+        "  run:",
+        "    shell: pwsh",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    defaults:",
+        "      run:",
+        "        shell: sh",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "defaults without a shell",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    defaults:",
+        "      run:",
+        "        working-directory: app",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "shared default shell",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "defaults: &d",
+        "  run:",
+        "    shell: pwsh",
+        "x-copy: *d",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "template with a program option",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: bash -c {0}",
+        "        run: |",
+        "          make test",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "node template with an option",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        shell: node -e {0}",
+        "        run: |",
+        "          main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "block outside run",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - uses: demo/script@v1",
+        "        with:",
+        "          script: |",
+        "            main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 9"
+    },
+    {
+      "name": "anchored block",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: &r |",
+        "          make test",
+        "      - run: *r",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "duplicate shell key",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - shell: bash",
+        "        shell: pwsh",
+        "        run: |",
+        "          make test",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "triggers in a list",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: [push, pull_request]",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "quoted trigger key",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "\"on\":",
+        "  push:",
+        "",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "same structure without a trigger",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "version: 1",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "second block unread",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - name: Tests",
+        "        run: |",
+        "          python3 tests/one.py",
+        "          PYTHONPATH=. python3 tests/two.py",
+        "      - name: Tests",
+        "        shell: pwsh",
+        "        run: |",
+        "          Write-Output 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "expression in a string of a here-document",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python3 - <<'PY'",
+        "          print('${{ github.sha }}')",
+        "          PY",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "expression in the code of a here-document",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python3 - <<'PY'",
+        "          print(${{ matrix.n }})",
+        "          PY",
+        ""
+      ],
+      "status": "invalid",
+      "findings": [],
+      "reason": "embedded python block"
+    },
+    {
+      "name": "an apostrophe in a text of an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          echo '${{ 'a''' }} # note'",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "expression"
+    },
+    {
+      "name": "plain and empty texts in an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          echo \"${{ matrix.os == 'a' && 'b' || '' }} # kept\"",
+        "          echo \"${{ github.event.name != '' }}\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "an empty run block",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "      - run: echo a",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    }
+  ]
+}
