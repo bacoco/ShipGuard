@@ -922,6 +922,11 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
 - Tests: 38 `assign-*` cases in `regression-corpus.json`; the 31 that hold a here-document or a here-string were run by bash 3.2 and 5.2 with the same output. Twenty-four deliberate faults in the change are all detected. The first version accepted `env A=$x cat`, a computed `BASH_ENV` and an escaped name; an independent review found them, then `"${!r}"`, `PS4`, `PYTHONBREAKPOINT` and the reading of `$_` in the correction.
 - Limit: an assignment to an array element (`A[0]="$x" python3 -`) stays `indeterminate`. A computed `PATH`, `PYTHONPATH` or `ENV` before a command is accepted, as it already was on a line of its own: these common names rarely choose a program, and the check trusts the names of commands. Other variables that choose a program may exist.
 - Second review, by an independent Codex on `1b938b2`: in `: "why" || A=1`, the assignment does not run, so `$_` still holds the text, which was wrongly reported. After `||`, the next command, or each command of the next group, may not run: a later `$_` can then hold any of the previous texts, and they go to `inventory`. After `&&` the command is supposed to run. Eleven cases are added, compared with bash.
+- Third review, by Codex on `7d68d0f`: `$_` also survives `|| A=1 | cat`, `|| if true; then A=1; fi` and `; ( A=1 )`. Special cases were replaced by one reading of the control flow, `lib/last.mjs`: at each point it holds the `:` texts that `$_` may contain, through `&&`, `||`, pipelines, subshells, conditions, loops, `case`, background commands and functions that read `$_`.
+  - Bash versions differ: after a pipeline or a simple background command, bash 3.2 empties `$_` and bash 5.2 keeps it. The analyzer keeps the text, because one of the two versions still prints it.
+  - `: "why" && A=1` is still reported: `$_` is empty in both versions.
+  - Tests: 30 more `last-argument-*` cases, run by both versions. Programs generated at random were compared with bash, 3,000 with version 5.2 and 1,500 with version 3.2: no text printed by bash is reported. Twenty deliberate faults are all detected.
+  - Limit: when the analyzer cannot tell whether a command runs, the text stays in `inventory`, so some unread texts are kept.
 - Version: `pdd-analyzers` 0.16.2.
 
 ## Not changed here

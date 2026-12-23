@@ -2671,5 +2671,325 @@
     ],
     "status": "indeterminate",
     "findings": []
+  },
+  {
+    "file": "last-argument-skipped-pipeline.sh",
+    "lines": [
+      ": \"why\" || A=1 | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-if.sh",
+    "lines": [
+      ": \"why\" || if true; then A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell-assignment.sh",
+    "lines": [
+      ": \"why\"; ( A=1 )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and-assignment.sh",
+    "lines": [
+      ": \"why\" && A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-pipeline.sh",
+    "lines": [
+      "true || true",
+      ": \"why\" | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ]
+  },
+  {
+    "file": "last-argument-and-pipeline.sh",
+    "lines": [
+      ": \"why\" && A=1 | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-function-reads.sh",
+    "lines": [
+      "show() { printf \"<%s>\\n\" \"$_\"; }",
+      ": \"why\"; show"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-function-late.sh",
+    "lines": [
+      "show() {",
+      "  printf \"<%s>\\n\" \"$_\"",
+      "}",
+      ": \"why\"",
+      "A=1",
+      "show"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@4"
+    ]
+  },
+  {
+    "file": "last-argument-definition.sh",
+    "lines": [
+      ": \"why\"",
+      "later() { A=1; }",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-loop-again.sh",
+    "lines": [
+      "for x in p q; do",
+      "printf \"<%s>\\n\" \"$_\"",
+      ": \"why\"",
+      "done"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-loop-done.sh",
+    "lines": [
+      "for x in p q; do",
+      ": \"why\"",
+      "A=1",
+      "done",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ]
+  },
+  {
+    "file": "last-argument-case-none.sh",
+    "lines": [
+      ": \"why\"",
+      "case a in",
+      "b) A=1;;",
+      "esac",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-case-default.sh",
+    "lines": [
+      "case a in",
+      "a) : \"why\";;",
+      "*) A=1;;",
+      "esac",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-while-skipped.sh",
+    "lines": [
+      ": \"why\"",
+      "while (false); do A=1; done",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-test-kept.sh",
+    "lines": [
+      ": \"why\"",
+      "[[ -n a ]] && (( 1 ))",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-nested-subshell-reads.sh",
+    "lines": [
+      ": \"why\"; ( printf \"<%s>\\n\" \"$_\" )",
+      "A=1"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell-own.sh",
+    "lines": [
+      "( : \"why\" )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-else-branch.sh",
+    "lines": [
+      "if true; then : \"why\"; else A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-negated.sh",
+    "lines": [
+      "! : \"why\" && A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-bare-redirection.sh",
+    "lines": [
+      ": \"why\" &&",
+      ">/dev/null",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-unread.sh",
+    "lines": [
+      ": \"why\"",
+      "if true; then A=1; else A=2; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-piped-block.sh",
+    "lines": [
+      ": \"why\"; true | if true; then A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-either-branch.sh",
+    "lines": [
+      "if [ -n \"$HOME\" ]; then : \"one\"; else : \"why\"; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-either-other.sh",
+    "lines": [
+      "if [ -z \"$HOME\" ]; then : \"one\"; else : \"why\"; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-arithmetic.sh",
+    "lines": [
+      ": \"why\" || A=1 || (( 1 ))",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-redirection.sh",
+    "lines": [
+      ": \"why\" || if true; then false && >/dev/null; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-piped-text.sh",
+    "lines": [
+      "true || : \"why\" | cat",
+      "A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-piped-subshells.sh",
+    "lines": [
+      ": \"why\"; ( A=1 ) | ( A=2 )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-background.sh",
+    "lines": [
+      ": \"why\"",
+      "A=1 &",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and-other.sh",
+    "lines": [
+      ": \"why\" && true | cat",
+      "A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-last-stage.sh",
+    "lines": [
+      "shopt -s lastpipe",
+      "true | : \"why\"",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
   }
 ]
