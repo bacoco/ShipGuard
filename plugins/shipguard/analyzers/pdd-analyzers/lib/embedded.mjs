@@ -89,7 +89,7 @@ export const unread = (line, column) => [{ language: 'none', text: '', line, at:
 
 export function read(tables) {
   if (tables.lost) return [unread(1, 1)];
-  const { texts, lists, restart, isCut } = follow(tables);
+  const { texts, lists, local, restart, isCut } = follow(tables);
   const programs = [], known = new Map();
   const add = (kind, { chunks, doubt }, from = 0, mark = {}, certain = false) => {
     const text = chunks.map(chunk => chunk?.text ?? 'x').join('');
@@ -107,9 +107,10 @@ export function read(tables) {
     ]);
   };
   const each = (kind, node, mark, doubt = false) => { for (const item of texts(node)) add(kind, doubt ? { ...item, doubt } : item, 0, mark, kind !== 'sql'); };
-  const examine = ({ language: kind, of: node, argv, input, unproven, value, strict, certain }) => {
+  const examine = ({ language: kind, of: node, argv, input, unproven, value, strict, certain, on, method }) => {
     if (kind) {
-      for (const item of texts(node)) add(kind, { ...item, doubt: item.doubt || unproven || (strict && !typed.test(item.chunks.map(chunk => chunk?.text ?? 'x').join(''))) }, 0, value ? { value } : {}, certain);
+      const own = on ? local(on, method) : false;
+      for (const item of texts(node)) add(kind, { ...item, doubt: item.doubt || unproven || own || (strict && !typed.test(item.chunks.map(chunk => chunk?.text ?? 'x').join(''))) }, 0, value ? { value } : {}, certain);
       return;
     }
     let unsure = Boolean(unproven);

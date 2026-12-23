@@ -2907,6 +2907,304 @@
       ],
       "unread": 0,
       "unproven": 0
+    },
+    {
+      "name": "a runner replaced later is still the real one before",
+      "file": "a.py",
+      "lines": [
+        "import subprocess",
+        "from subprocess import run",
+        "exec(\"print(1) # one\")",
+        "exec = print",
+        "exec(\"print(2) # shown\")",
+        "run([\"bash\", \"-c\", \"ls # two\"])",
+        "run = print",
+        "run([\"bash\", \"-c\", \"ls # shown\"])",
+        "subprocess.call([\"bash\", \"-c\", \"ls # three\"])",
+        "subprocess.call = print",
+        "subprocess.call([\"bash\", \"-c\", \"ls # shown\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          16
+        ],
+        [
+          "comment",
+          6,
+          24
+        ],
+        [
+          "comment",
+          9,
+          36
+        ]
+      ],
+      "unread": 0,
+      "unproven": 3
+    },
+    {
+      "name": "a runner replaced from a function",
+      "file": "a.py",
+      "lines": [
+        "import subprocess",
+        "def swap():",
+        "    global exec",
+        "    exec = print",
+        "    subprocess.call = print",
+        "swap()",
+        "exec(\"print(2) # shown\")",
+        "subprocess.call([\"bash\", \"-c\", \"ls # shown\"])",
+        "def later():",
+        "    eval(\"f() # shown\")",
+        "eval = print",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 3
+    },
+    {
+      "name": "a function defined after the call",
+      "file": "a.py",
+      "lines": [
+        "exec(\"print(1) # one\")",
+        "def exec(text):",
+        "    print(text)",
+        "exec(\"print(2) # shown\")",
+        "class Demo:",
+        "    def eval(self, text):",
+        "        print(text)",
+        "eval(\"\"\"f(",
+        ") # two\"\"\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          16
+        ],
+        [
+          "comment",
+          9,
+          3
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a runner replaced later in JavaScript",
+      "file": "a.js",
+      "lines": [
+        "let { execSync } = require('child_process');",
+        "const cp = require('child_process');",
+        "execSync('ls # one');",
+        "execSync = console.log;",
+        "execSync('ls # shown');",
+        "cp.execSync('ls # two');",
+        "cp.execSync = console.log;",
+        "cp.execSync('ls # shown');",
+        "class Demo { eval(text) { console.log(text); } }",
+        "eval('let x = 1; // three');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          14
+        ],
+        [
+          "comment",
+          6,
+          17
+        ],
+        [
+          "comment",
+          10,
+          18
+        ]
+      ],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "a repeated text",
+      "file": "a.py",
+      "lines": [
+        "n = 2",
+        "exec(n * \"print(1) # one\\n\")",
+        "exec(\"print(1) # two\\n\" * n)",
+        "none = 0",
+        "exec(none * \"print(1) # none\\n\")",
+        "exec(unknown * \"print(1) # listed\\n\")",
+        "text = \"print(1) # three\\n\"",
+        "text *= 2",
+        "exec(text)",
+        "w = 3 * 4",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          20
+        ],
+        [
+          "comment",
+          3,
+          16
+        ],
+        [
+          "comment",
+          7,
+          18
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a repeated text in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "const n = 2;",
+        "db.query('SELECT 1; -- one\\n'.repeat(n));",
+        "db.query('SELECT 1; -- none\\n'.repeat(0));",
+        "db.query('SELECT 1; -- listed\\n'.repeat(unknown));",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          21
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a class of the file that only shows its text",
+      "file": "a.py",
+      "lines": [
+        "class Demo:",
+        "    def execute(self, text):",
+        "        print(text)",
+        "class Child(Demo):",
+        "    pass",
+        "db = Demo()",
+        "db.execute(\"Select a model -- then update it\")",
+        "def show(db: Demo):",
+        "    db.execute(\"Select a model -- then update it\")",
+        "with Child() as conn:",
+        "    conn.execute(\"Select a model -- then update it\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a class of the file that runs its text",
+      "file": "a.py",
+      "lines": [
+        "import sqlite3",
+        "class Store:",
+        "    def __init__(self):",
+        "        self.conn = sqlite3.connect(\"a\")",
+        "    def execute(self, text):",
+        "        self.conn.execute(text)",
+        "db = Store()",
+        "db.execute(\"SELECT 1 -- why\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          8,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a class of the file in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "class Demo { query(text) { console.log(text); } }",
+        "class Store { query(text) { return pool.query(text); } }",
+        "const db = new Demo();",
+        "db.query('Select a model -- then update it');",
+        "const pg = { query(text) { console.log(text); } };",
+        "pg.query('Select a model -- then update it');",
+        "const conn = new Store();",
+        "conn.query('SELECT 1 -- why');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          8,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a runner replaced from a function in JavaScript",
+      "file": "a.js",
+      "lines": [
+        "let { execSync } = require('child_process');",
+        "const cp = require('child_process');",
+        "function swap() { execSync = console.log; cp.execSync = console.log; }",
+        "swap();",
+        "execSync('ls # shown');",
+        "cp.execSync('ls # shown');",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "a function of the file named like a runner in JavaScript",
+      "file": "a.js",
+      "lines": [
+        "const { exec } = require('child_process');",
+        "function show() {",
+        "  const eval = text => console.log(text);",
+        "  eval('let x = 1; // shown');",
+        "}",
+        "exec('ls # one');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          6,
+          10
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
     }
   ]
 }
