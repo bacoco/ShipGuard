@@ -83,7 +83,7 @@ async function single(unit) {
     if (unit.language === 'javascript-program') return (await javascript.program(unit.text)) ?? { status: 'unavailable', reason: say('typescript-missing') };
     if (unit.language === 'markdown') return await markdown.analyze(unit.text);
     if (unit.language === 'rust') return rust.analyze(unit.text);
-    if (unit.language === 'shell') return { ...shell.analyze(unit.text), programs: compose.programs(unit.text) };
+    if (unit.language === 'shell') return { ...shell.analyze(unit.text, Boolean(unit.program)), programs: compose.programs(unit.text) };
     if (unit.language === 'sql') return sql.analyze(unit.text);
     if (unit.language === 'json') return json.analyze(unit.text);
     if (searched.formats.includes(unit.language)) return searched.analyze(unit.language, unit.text);
@@ -186,7 +186,7 @@ async function run(args) {
   for (const entry of entries) {
     entry.findings = [...new Map(entry.findings.map(item => [`${item.rule}:${item.line}:${item.column}`, item])).values()];
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
-    entry.inventory = entry.inventory.filter(item => item.kind !== 'unproven-program' || !entry.findings.some(other => other.line === item.line && other.column === item.column));
+    entry.inventory = entry.inventory.filter((item, index, all) => item.kind !== 'unproven-program' || ![...entry.findings, ...all.slice(0, index).filter(other => other.kind === item.kind)].some(other => other.line === item.line && other.column === item.column));
     if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';
   }
   const files = entries.map(({ text, extension, composed, ...entry }) => entry);
