@@ -349,10 +349,10 @@ async function main() {
       const gateRun = { ran_by_verify: false, files: targetFiles.length, gate_cli: null, gate_cli_sha256: null, bundled_gate: false };
       if (runGate) {
         const gateCliPath = resolve(flags['gate-cli'] ?? bundledGatePath);
+        gateRun.gate_cli_sha256 = existsSync(gateCliPath) ? sha256Hex(readFileSync(gateCliPath)) : null;
         const liveReport = targetFiles.length === 0 ? null : runGateCli(gateCliPath, resolve(flags.repo), targetFiles, expectedRuleSha256 ?? state.snapshot?.tool_binding?.rule_sha256);
         gateRun.ran_by_verify = targetFiles.length > 0;
         gateRun.gate_cli = gateCliPath;
-        gateRun.gate_cli_sha256 = existsSync(gateCliPath) ? sha256Hex(readFileSync(gateCliPath)) : null;
         effectiveGateResult = liveReport;
         state.current_snapshot = snapshotFromWorktree({
           repoPath: flags.repo,

@@ -1280,6 +1280,15 @@ try {
   const changedGate = resolve(packageRoot, 'plugins/shipguard/cli/changed-gate.mjs');
   writeFileSync(changedGate, `${readFileSync(resolve(taskReviewDir, '../cli/zero-comment-gate.mjs'), 'utf8')}\n`);
   assert.equal(verifierOf(resolve(packageRoot, 'plugins/shipguard'), changedGate)(packagedAnalyzers), false);
+  const shippedGate = resolve(packageRoot, 'plugins/shipguard/cli/zero-comment-gate.mjs');
+  assert.equal(verifierOf(resolve(packageRoot, 'plugins/shipguard'), changedGate)(packagedAnalyzers, () => writeFileSync(changedGate, [
+    "import { execFileSync } from 'node:child_process';",
+    "import { copyFileSync } from 'node:fs';",
+    `copyFileSync(${JSON.stringify(shippedGate)}, import.meta.filename);`,
+    `process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(shippedGate)}, ...process.argv.slice(2)]));`,
+    '',
+  ].join('\n'))), false);
+  assert.equal(readFileSync(changedGate, 'utf8'), readFileSync(shippedGate, 'utf8'));
   const currentPackage = resolve(fixtureRoot, 'current');
   symlinkSync(packageRoot, currentPackage);
   const verifyCurrent = verifierOf(resolve(currentPackage, 'plugins/shipguard'));
