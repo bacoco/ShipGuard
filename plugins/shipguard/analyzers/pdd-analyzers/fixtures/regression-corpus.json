@@ -2328,5 +2328,119 @@
     ],
     "status": "clean",
     "findings": []
+  },
+  {
+    "file": "last-argument-or.sh",
+    "lines": [
+      ": \"why\" || A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-or-command.sh",
+    "lines": [
+      ": \"why\" || echo no",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and.sh",
+    "lines": [
+      ": \"why\" && A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-group.sh",
+    "lines": [
+      ": \"why\" || { A=1; B=2; }",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-chain.sh",
+    "lines": [
+      ": \"why\" || A=1 || B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-mixed.sh",
+    "lines": [
+      ": \"why\" || A=1 && B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-next-line.sh",
+    "lines": [
+      ": \"why\" ||",
+      "  A=1",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell.sh",
+    "lines": [
+      ": \"why\" || (A=1; B=2)",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-lines.sh",
+    "lines": [
+      ": \"why\" || {",
+      "  echo a",
+      "  exit 1",
+      "}",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-after-group.sh",
+    "lines": [
+      ": \"why\" || { A=1; }; B=2",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-function.sh",
+    "lines": [
+      "f() {",
+      "  echo a",
+      "}",
+      ": \"why\"; { A=1; }",
+      "printf \"<%s>\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@4"
+    ]
   }
 ]
