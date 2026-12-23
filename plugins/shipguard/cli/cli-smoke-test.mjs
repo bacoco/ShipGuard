@@ -831,7 +831,7 @@ assert(runJson.lanes.audit.status === 'not-applicable', 'run: audit lane declare
 const FAKE_F = join(mkdtempSync(join(tmpdir(), 'sg-fbin-')), 'fake-agent-browser');
 wf(FAKE_F, '#!/bin/sh\nif [ -n "$SG_BROWSER_CALLS" ]; then printf \'%s|%s\\n\' "$1" "$AGENT_BROWSER_SESSION" >> "$SG_BROWSER_CALLS"; fi\ncase "$1" in\n  snapshot) printf \'%s\\n\' \'- heading "Ok" @e1\' ;;\n'
   + `  screenshot) if [ "$SG_EMPTY_SHOT" = 1 ]; then : > "$2"; elif [ -n "$SG_SHOT_FILE" ]; then cp "$SG_SHOT_FILE" "$2"; else cp ${goodShotShell} "$2"; fi ;;\n`
-  + '  eval) if [ -n "$SG_PAGES" ]; then page=$(head -n 1 "$SG_PAGES"); sed 1d "$SG_PAGES" > "$SG_PAGES.next"; mv "$SG_PAGES.next" "$SG_PAGES"; if [ "$page" = replaced ]; then echo "CDP error (Runtime.evaluate): Inspected target navigated or closed" >&2; exit 1; fi; echo "$page"; fi ;;\n'
+  + '  eval) if [ -n "$SG_PAGES" ]; then page=$(head -n 1 "$SG_PAGES"); sed 1d "$SG_PAGES" > "$SG_PAGES.next"; mv "$SG_PAGES.next" "$SG_PAGES"; if [ "$page" = replaced ]; then echo "CDP error (Runtime.evaluate): Inspected target navigated or closed" >&2; exit 1; elif [ "$page" = silent ]; then sleep 0.3; echo "Failed to read: Resource temporarily unavailable (the command reached the daemon but no response came back)" >&2; exit 1; fi; echo "$page"; fi ;;\n'
   + '  get) [ "$2" = url ] && printf \'%s\\n\' \'http://127.0.0.1/ok.html\' ;;\nesac\nexit 0\n');
 chmodSync(FAKE_F, 0o755);
 const OK_MANIFEST = 'name: "Ok"\nsteps:\n  - action: open\n    url: "{base_url}/ok.html"\n  - action: assert_text\n    text: "Ok"\n';
@@ -902,6 +902,18 @@ const drawnOrder = rf(drawnCalls, 'utf8').split('\n').map(line => line.split('|'
   .filter(command => ['click', 'eval', 'screenshot'].includes(command)).join(' ');
 assert(fDrawn.code === EXIT.CLEAN && drawnOrder === 'click eval eval eval screenshot',
   'capture: after a click, the screenshot waits until a page answers that is not being replaced');
+for (const [label, pages, timeout, order, code] of [
+  ['a page that answers before the manifest timeout is captured, even after silent answers', ['silent', 'silent', 'true'], '20s', /^click eval eval eval screenshot$/, EXIT.CLEAN],
+  ['a page still silent at the manifest timeout is an ERROR and no screenshot is requested', Array(40).fill('silent'), '3s', /^click( eval)+$/, EXIT.INFRA],
+]) {
+  const calls = join(auditDir, `silent-calls-${timeout}`), answers = join(auditDir, `silent-pages-${timeout}`);
+  wf(answers, `${pages.join('\n')}\n`);
+  const ran = runFixture({ files: { 'pages/ok.yaml': `timeout: ${timeout}\n${OK_MANIFEST}  - action: click\n    target: "Ok"\n` }, flags: ['--no-crawl'],
+    env: { SG_BROWSER_CALLS: calls, SG_PAGES: answers } });
+  const seen = rf(calls, 'utf8').split('\n').map(line => line.split('|')[0]).filter(command => ['click', 'eval', 'screenshot'].includes(command)).join(' ');
+  assert(ran.code === code && order.test(seen) && Boolean(ran.visual?.tests?.[0]?.screenshot) === (code === EXIT.CLEAN),
+    `capture: ${label} (exit ${ran.code}, ${seen}, ${ran.visual?.tests?.[0]?.failure_reason})`);
+}
 const openCalls = join(auditDir, 'open-browser-calls');
 const fOpened = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'], env: { SG_BROWSER_CALLS: openCalls } });
 assert(fOpened.code === EXIT.CLEAN && /^screenshot\|/m.test(rf(openCalls, 'utf8')) && !/^eval\|/m.test(rf(openCalls, 'utf8')),

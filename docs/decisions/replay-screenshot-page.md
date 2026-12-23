@@ -14,17 +14,19 @@ The third result also made `recorder-navigation-smoke-test.mjs` fail in some run
 
 The first screenshot after a step that can change the page (`click`, `fill`, `select`, `upload`, `press`, `back`, `forward`) waits for the page first. `waitForDrawnPage` asks the page to draw two frames. While a new page is on its way, the browser holds the answer until it arrives. When the browser tool answers that the target navigated, the question is asked again to the new page, ten times at most. The screenshot follows.
 
+The browser tool gives up after about 30 s without an answer. With a manifest `timeout`, this silence is not an answer: the question is asked again until the page answers or the `timeout` is reached.
+
 The wait has limits:
 
 - A page that never draws, for example with a replaced `requestAnimationFrame`, answers after 500 ms at most. This limit uses `AbortSignal.timeout`, which still works when the page also replaces `setTimeout`.
 - With a manifest `timeout`, this limit is also at most a quarter of the time that is left, so the screenshot keeps enough time.
 - A page that was only opened is captured without any wait.
 
-With this change, 115 runs out of 115 saved the confirmation page: 65 with a server that answers at once, 50 with one that answers in 0 to 800 ms.
+With this change, 189 runs out of 189 saved the confirmation page: 119 with a server that answers at once, 70 with one that answers in 0 to 800 ms.
 
 ## One result changes
 
-When the manifest declares a `timeout` and the new page arrives after it, the run now ends with `ERROR`, exit code 2 and the reason `manifest timeout exceeded before screenshot`. The screenshot is not requested, so no image is written, even later. Before, the run ended with `PASS` and an image of the wrong page. The requester accepted this change on 2026-12-23.
+When the manifest declares a `timeout` and the new page arrives after it, the run now ends with `ERROR`, exit code 2 and the reason `manifest timeout exceeded before screenshot`. The screenshot is not requested, so no image is written, even later. Before, the run ended with `PASS` and an image of the wrong page. The requester accepted this change in a private message on 2026-12-23.
 
 Measured with a server that answers late:
 
@@ -32,6 +34,8 @@ Measured with a server that answers late:
 |---|---|---|---|
 | 4 s | 2 s | `PASS`, page before the click | `ERROR`, no image |
 | 20 s | 3 s | `PASS`, page before the click | `ERROR`, no image |
+| 42 s | 36 s | `PASS`, page before the click | `ERROR`, no image |
+| 38 s | 50 s | `PASS`, page before the click | `PASS`, page after the click, in about 40 s |
 | 4 s | none | `PASS`, page before the click | `PASS`, page after the click, in about 5 s |
 | 9 s | none | `PASS`, page before the click | `PASS`, page after the click, in about 10 s |
 
@@ -50,15 +54,16 @@ Measured with a server that answers late:
 ## Tests
 
 - `cli-smoke-test.mjs`: the browser tool reports a replaced page twice, then answers. The screenshot comes only after these three answers.
+- `cli-smoke-test.mjs`: with a manifest `timeout`, the question is asked again after a silence of the browser tool. If the page then answers, it is captured. If the `timeout` is reached, the run is an `ERROR` and no screenshot is requested.
 - `cli-smoke-test.mjs`: a page that was only opened is captured without waiting.
 - `cli-smoke-test.mjs`, with a real browser: a page that never draws a frame, with a manifest `timeout`, is still captured.
 - `recorder-navigation-smoke-test.mjs`, with a real browser: the screenshot of the replayed recording has the background color of the confirmation page.
 - `recorder-navigation-smoke-test.mjs`, with a real browser and a server that answers after 4 s: with `timeout: 2s`, `ERROR` and no image on the disk; without `timeout`, the late page is captured.
-- The first and the last two fail with the code of `aa3e7ed6`. The second and the third fail with a wait that has no limit and also runs after `open`.
+- All fail with the code of `aa3e7ed6`, except the page that was only opened and the page that never draws. These two fail with a wait that has no limit and also runs after `open`.
 
 ## Limits
 
-- Without a manifest `timeout`, the browser tool stops waiting after about 30 s. With a server that answers later, here 45 s, the run still ends with `PASS` and the page before the click, as before.
+- Without a manifest `timeout`, the browser tool stops waiting after about 30 s. With a server that answers later, here 38 s and 45 s, the run still ends with `PASS` and the page before the click, as before.
 - A page that changes later, after a timer or a request made by a script, still needs a `wait` step before its screenshot.
 - A click on a page that reloads itself every 150 ms still fails sometimes: 14 runs out of 64 (22 %), against 19 out of 104 (18 %) on `aa3e7ed6`. The difference is too small to say that it is worse or equal.
 - Only screenshots wait. The other steps are unchanged.

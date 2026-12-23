@@ -1058,11 +1058,13 @@ const pageDrawn = limit => `new Promise(done => {
 })`;
 
 function waitForDrawnPage(deadline) {
-  for (let attempt = 0; attempt < PAGE_DRAWN_ATTEMPTS; attempt++) {
+  for (let replaced = 0; replaced < PAGE_DRAWN_ATTEMPTS;) {
     const left = deadline - Date.now();
     if (left < 1) return;
     const drawn = browser(['eval', pageDrawn(Math.min(PAGE_DRAWN_LIMIT_MS, left / 4))], { timeout: Math.min(60000, left) });
-    if (drawn.ok || !/navigated/i.test(drawn.stderr + drawn.stdout)) return;
+    const answer = drawn.stderr + drawn.stdout;
+    if (!drawn.ok && /navigated/i.test(answer)) replaced++;
+    else if (drawn.ok || deadline === Infinity || !/no response came back|Resource temporarily unavailable/.test(answer)) return;
   }
 }
 
