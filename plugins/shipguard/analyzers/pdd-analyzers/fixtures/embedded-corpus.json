@@ -1,2567 +1,2912 @@
 {
- "cases": [
-  {
-   "name": "SQL constant run by executescript",
-   "file": "a.py",
-   "lines": [
-    "import sqlite3",
-    "SCHEMA = \"\"\"",
-    "CREATE TABLE t (",
-    "  id INTEGER, -- why",
-    "  color TEXT DEFAULT '#fff -- kept'",
-    ");",
-    "\"\"\"",
-    "sqlite3.connect(\":memory:\").executescript(SCHEMA)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     4,
-     15
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL written in the call, block comment",
-   "file": "a.py",
-   "lines": [
-    "db.execute(\"SELECT 1 /* why */\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL in an f-string with doubled braces",
-   "file": "a.py",
-   "lines": [
-    "TABLE = f\"\"\"",
-    "CREATE TABLE {NAME} (",
-    "  a TEXT DEFAULT '{{}}', -- why",
-    "  b TEXT",
-    ")",
-    "\"\"\"",
-    "db.execute(TABLE)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     26
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL built in several parts",
-   "file": "a.py",
-   "lines": [
-    "query = \"SELECT a \"",
-    "query += \"-- why\\n\"",
-    "query += \"FROM t WHERE b = '\" + value + \"'\"",
-    "db.execute(query)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     11
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL chosen in a loop and a condition",
-   "file": "a.py",
-   "lines": [
-    "for step in (\"DELETE FROM t -- one\", \"DELETE FROM u\"):",
-    "    db.execute(step)",
-    "db.execute(\"SELECT 1 -- two\" if late else \"SELECT 2\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     29
-    ],
-    [
-     "comment",
-     3,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL kept in a class attribute, a dictionary and a returned value",
-   "file": "a.py",
-   "lines": [
-    "class Store:",
-    "    CREATE = \"CREATE TABLE t (a INTEGER) -- one\"",
-    "    def run(self):",
-    "        self.db.execute(self.CREATE)",
-    "QUERIES = {\"all\": \"SELECT a FROM t -- two\"}",
-    "db.execute(QUERIES[\"all\"])",
-    "def text():",
-    "    return \"SELECT b FROM t -- three\"",
-    "db.execute(text())",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     42
-    ],
-    [
-     "comment",
-     5,
-     36
-    ],
-    [
-     "comment",
-     8,
-     29
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "escaped line breaks keep the positions",
-   "file": "a.py",
-   "lines": [
-    "db.execute(\"SELECT a,\\n\\tb -- why\\n FROM t\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     28
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "adjacent strings and a raw string",
-   "file": "a.py",
-   "lines": [
-    "db.execute(\"SELECT a, \"",
-    "           r\"b -- why\"",
-    "           \"\\n FROM t\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     16
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "JavaScript given to node through a constant",
-   "file": "a.py",
-   "lines": [
-    "import subprocess",
-    "CODE = \"\"\"",
-    "// why",
-    "console.log('https://demo.test/#x')",
-    "\"\"\"",
-    "subprocess.run([\"node\", \"-e\", CODE], check=True)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     1
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "JavaScript given through a function that runs it",
-   "file": "a.py",
-   "lines": [
-    "NODE = shutil.which(\"node\") or \"/opt/demo/node\"",
-    "def play(code):",
-    "    subprocess.run([NODE, \"-e\", \"const a = 1;\\n\" + code])",
-    "play(\"\"\"",
-    "const b = 2; // why",
-    "\"\"\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     5,
-     14
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "JavaScript with an imported interpreter",
-   "file": "a.py",
-   "lines": [
-    "from demo import NODE",
-    "subprocess.run([NODE, \"-e\", \"\"\"",
-    "const b = f(); // why",
-    "\"\"\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     16
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "JavaScript with an unknown part that opens a block is read alone",
-   "file": "a.py",
-   "lines": [
-    "code = prelude.split(\"x\")[0] + \"\"\"",
-    "const b = f(); // why",
-    "\"\"\" + \"})();\"",
-    "subprocess.run([\"node\", \"-e\", code])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     16
-    ]
-   ],
-   "unread": 1,
-   "unproven": 0
-  },
-  {
-   "name": "JavaScript given on the standard input",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"node\", \"-\"], text=True, input=\"f(); // why\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     54
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "JavaScript run in a page",
-   "file": "a.py",
-   "lines": [
-    "page.evaluate(\"() => 1 /* why */\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     24
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "Python given to the interpreter that runs the file",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([sys.executable, \"-I\", \"-c\", \"x = 1 # why\\nprint(x)\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     52
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "Python given to exec, with a docstring",
-   "file": "a.py",
-   "lines": [
-    "exec('''",
-    "def f():",
-    "    \"\"\"why\"\"\"",
-    "    return 1 # why",
-    "''')",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "docstring",
-     3,
-     5
-    ],
-    [
-     "comment",
-     4,
-     14
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "Python among the arguments of another function",
-   "file": "a.py",
-   "lines": [
-    "self.guest(name, \"/usr/bin/python3\", \"-I\", \"-c\", \"x = 1 # why\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "shell text with shell=True and os.system",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run(\"ls # one\", shell=True)",
-    "os.system(\"ls # two\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     20
-    ],
-    [
-     "comment",
-     2,
-     15
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "Python nested in a shell text",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"bash\", \"-c\", \"python3 - <<'PY'\\nx = 1 # why\\nPY\\n\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     56
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "programs in JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "import { execFileSync, execSync, spawnSync } from 'node:child_process';",
-    "const SQL = `",
-    "CREATE TABLE t (a INTEGER) -- one",
-    "`;",
-    "db.exec(SQL);",
-    "execFileSync('python3', ['-c', 'x = 1 # two']);",
-    "spawnSync(process.execPath, ['-e', ['f();', 'g(); // three'].join('\\n')]);",
-    "execSync('ls # four');",
-    "new Function('a', 'return a // five');",
-    "page.evaluate(`f(${name}); // six`);",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     28
-    ],
-    [
-     "comment",
-     6,
-     39
-    ],
-    [
-     "comment",
-     7,
-     51
-    ],
-    [
-     "comment",
-     8,
-     14
-    ],
-    [
-     "comment",
-     9,
-     29
-    ],
-    [
-     "comment",
-     10,
-     28
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "programs in a shell file",
-   "file": "a.sh",
-   "lines": [
-    "python3 -c 'x = 1 # one'",
-    "node -e \"f() // two\"",
-    "sqlite3 demo.db \"SELECT 1 -- three\"",
-    "if true; then bash -c 'ls # four'; fi",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     19
-    ],
-    [
-     "comment",
-     2,
-     14
-    ],
-    [
-     "comment",
-     3,
-     27
-    ],
-    [
-     "comment",
-     4,
-     27
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "programs in a Markdown block",
-   "file": "a.md",
-   "lines": [
-    "# Demo",
-    "",
-    "```python",
-    "db.execute(\"SELECT 1 -- why\")",
-    "```",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     4,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "comment signs inside the strings of the programs are data",
-   "file": "a.py",
-   "lines": [
-    "db.execute(\"SELECT '-- kept', \\\"a--b\\\" FROM t WHERE u = 'https://demo.test/*x*/'\")",
-    "subprocess.run([\"node\", \"-e\", \"console.log('// kept', `https://demo.test/#x`, /\\\\/\\\\//)\"])",
-    "subprocess.run([sys.executable, \"-c\", \"print('# kept')\"])",
-    "subprocess.run([\"bash\", \"-c\", \"echo '# kept' a#b ${#x}\"])",
-    "page.evaluate(\"() => '/* kept */'\")",
-    "exec(\"x = '''# kept'''\")",
-    "eval(\"'a value'\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "texts for other programs are data",
-   "file": "a.py",
-   "lines": [
-    "runner.execute(\"update --all\")",
-    "tool.execute(\"select --all\")",
-    "tool.execute(\"Select a model -- then update it by hand\")",
-    "subprocess.run([\"sed\", \"-e\", \"s//x/\", \"file\"])",
-    "subprocess.run([\"grep\", \"-e\", \"a // b\"])",
-    "subprocess.run([PERL, \"-e\", \"s//x/\"])",
-    "subprocess.run([\"git\", \"-c\", \"a=b # kept\", \"status\"])",
-    "open(\"a.sh\", \"w\").write(\"#!/bin/sh\\n# kept in a file\\n\")",
-    "compile(open(\"a.py\").read() or \"#!/usr/bin/env python3\\nx = 1\", \"a.py\", \"exec\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "texts for other programs are data in JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "/x/.exec('// kept');",
-    "app.get('/a//b', () => `/* kept */`);",
-    "page.evaluate(() => 1);",
-    "new Function('a', 'return \"// kept\"');",
-    "spawnSync('python3', ['-c', 'print(\"# kept\")']);",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "texts for other programs are data in shell",
-   "file": "a.sh",
-   "lines": [
-    "python3 -c 'print(\"# kept\")'",
-    "sqlite3 demo.db \"SELECT '-- kept'\"",
-    "sqlite3 demo.db --version",
-    "echo \"SELECT 1 -- kept\"",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL whose reader is not in the file is only listed",
-   "file": "a.py",
-   "lines": [
-    "SCHEMA = \"\"\"",
-    "CREATE TABLE t (",
-    "  a INTEGER -- why",
-    ")",
-    "\"\"\"",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a program that cannot be read is only listed",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"node\", \"-e\", start + \"// why\\n}\"])",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 1,
-   "unproven": 0
-  },
-  {
-   "name": "unknown values inside a program",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"node\", \"-e\", \"const a = \" + json.dumps(value) + \";\\nf(a); // why\"])",
-    "subprocess.run([\"node\", \"-e\", prelude + \"const b = 1; // why\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     76
-    ],
-    [
-     "comment",
-     2,
-     55
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a program given by name, to a method, or through unpacking",
-   "file": "a.py",
-   "lines": [
-    "class Runner:",
-    "    def play(self, code, name=None):",
-    "        subprocess.run([\"node\", \"-e\", code])",
-    "    def test(self):",
-    "        self.play(\"f(); // one\")",
-    "        self.play(name=\"x\", code=\"f(); // two\")",
-    "        self.play(*self.parts)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     5,
-     25
-    ],
-    [
-     "comment",
-     6,
-     40
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a program glued to its option",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"python3\", \"-cx = 1 # one\"])",
-    "subprocess.run([\"node\", \"--eval=f(); // two\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     37
-    ],
-    [
-     "comment",
-     2,
-     38
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL given to a database client",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"psql\", \"-c\", \"SELECT 1 -- one\"])",
-    "subprocess.run([\"sqlite3\", \"demo.db\"], input=\"SELECT 2 -- two\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     41
-    ],
-    [
-     "comment",
-     2,
-     56
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "joined lines and a compiled program",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"node\", \"-e\", \"\\n\".join([\"f(); // one\", \"g(); // two\"])])",
-    "exec(compile(\"x = 1 # three\", \"a.py\", \"exec\"))",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     48
-    ],
-    [
-     "comment",
-     1,
-     63
-    ],
-    [
-     "comment",
-     2,
-     21
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a raw string keeps its backslashes",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"node\", \"-e\", r\"f('\\n'); // why\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     42
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "one part used by two programs is reported once",
-   "file": "a.py",
-   "lines": [
-    "HEAD = \"const a = 1; // why\\n\"",
-    "subprocess.run([\"node\", \"-e\", HEAD + \"f();\"])",
-    "subprocess.run([\"node\", \"-e\", HEAD + \"g();\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "one unread program used twice is listed once",
-   "file": "a.py",
-   "lines": [
-    "CODE = start + \"// why\\n}\"",
-    "subprocess.run([\"node\", \"-e\", CODE])",
-    "subprocess.run([\"node\", \"-e\", CODE])",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 1,
-   "unproven": 0
-  },
-  {
-   "name": "the interpreter that runs a JavaScript file, and a local function",
-   "file": "a.mjs",
-   "lines": [
-    "spawnSync(process.execPath, ['-e', 'f(); // one']);",
-    "const play = code => execFileSync('node', ['-e', code]);",
-    "play('g(); // two');",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     42
-    ],
-    [
-     "comment",
-     3,
-     12
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a body inside an SQL text whose reader is unknown is not reported",
-   "file": "a.py",
-   "lines": [
-    "BODY = \"\"\"",
-    "CREATE FUNCTION f() RETURNS int AS $$",
-    "return 1 # why",
-    "$$ LANGUAGE plpython3u; -- why",
-    "\"\"\"",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a value replaced before the call is not the one that runs",
-   "file": "a.py",
-   "lines": [
-    "x = \"SELECT a FROM t -- printed\"",
-    "print(x)",
-    "x = \"SELECT a FROM t -- one\"",
-    "db.execute(x)",
-    "x = \"SELECT b FROM t -- two\"",
-    "db.execute(x)",
-    "a, b = \"SELECT 1\", \"SELECT 2 -- printed\"",
-    "db.execute(a)",
-    "D = {\"sql\": \"SELECT a FROM t\", \"help\": \"SELECT b FROM t -- shown\"}",
-    "db.execute(D[\"sql\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     22
-    ],
-    [
-     "comment",
-     5,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "branches: only the values that can arrive",
-   "file": "a.py",
-   "lines": [
-    "def f(c):",
-    "    if c:",
-    "        q = \"SELECT a FROM t -- one\"",
-    "    else:",
-    "        q = \"SELECT b FROM t -- two\"",
-    "    db.execute(q)",
-    "    if c:",
-    "        r = \"SELECT a FROM t -- printed\"",
-    "        print(r)",
-    "    else:",
-    "        r = \"SELECT b FROM t\"",
-    "        db.execute(r)",
-    "    try:",
-    "        s = \"SELECT a FROM t -- three\"",
-    "    except ValueError as error:",
-    "        s = \"SELECT 1\"",
-    "    db.execute(s)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     30
-    ],
-    [
-     "comment",
-     5,
-     30
-    ],
-    [
-     "comment",
-     14,
-     30
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "another object with the same name",
-   "file": "a.py",
-   "lines": [
-    "q = text = \"SELECT a FROM t -- shown\"",
-    "def one(*q, **text):",
-    "    db.execute(q)",
-    "    db.execute(text)",
-    "def two():",
-    "    with opened() as q:",
-    "        db.execute(q)",
-    "    import text",
-    "    db.execute(text)",
-    "def three():",
-    "    try:",
-    "        g()",
-    "    except E as q:",
-    "        db.execute(q)",
-    "    [db.execute(text) for text in rows]",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "methods and attributes of an unknown object are only listed",
-   "file": "a.py",
-   "lines": [
-    "class Db:",
-    "    text = \"SELECT a FROM t\"",
-    "    def write(self, q):",
-    "        self.db.execute(q)",
-    "class Log:",
-    "    text = \"SELECT b FROM t -- shown\"",
-    "def f(log, db):",
-    "    log.write(\"SELECT 1 -- shown\")",
-    "    db.execute(db.text)",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "texts changed before they run",
-   "file": "a.py",
-   "lines": [
-    "db.execute(SQL.replace(\"/*WHERE*/\", condition))",
-    "SQL = \"SELECT a FROM t /*WHERE*/\"",
-    "db.execute(SQL.replace(\"/*WHERE*/\", condition))",
-    "db.execute(\"SELECT a FROM %T% -- one\".replace(\"%T%\", name))",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     4,
-     31
-    ]
-   ],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "sentences and expressions are not programs",
-   "file": "a.py",
-   "lines": [
-    "tool.execute(\"Update the docs -- then set the flag\\nand set the version\")",
-    "tool.execute(\"Select 3 options -- then stop\")",
-    "tool.execute(\"Select a color from the list below -- be brief\")",
-    "tool.execute(\"With this repository -- go.\\nTreat it as read only.\")",
-    "tool.execute(\"Delete from the list below -- then save\")",
-    "tree.evaluate(\"//div\")",
-    "calc.evaluate(\"7 // 2\")",
-    "page.evaluate(\"//div[@id=1]\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "sentences and expressions are not programs in JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "agent.run(\"Select the best answer from the list below -- be concise\");",
-    "llm.query(\"With this repository -- go.\\nTreat it as read only.\");",
-    "document.evaluate(\"//div[@id=1]\", document);",
-    "function exec(prompt) { return llm(prompt); }",
-    "exec(\"Fix issue # 12\");",
-    "/a/.exec(\"ls # b\");",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a number sign after an unknown value",
-   "file": "a.py",
-   "lines": [
-    "os.system(f\"open {url}#section\")",
-    "os.system(\"nix build \" + path + \"#pkg\")",
-    "os.system(f\"echo {a} # why\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a number sign after an unknown value in JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "import { execSync } from 'node:child_process';",
-    "execSync(`npm install ${repo}#${ref}`);",
-    "execSync(`ls ${a} # why`);",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     19
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "an interpreter name that is only an argument",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([\"grep\", \"-rl\", \"node\", \"-e\", \"f(); // TODO\"])",
-    "subprocess.run([\"timeout\", \"5\", \"node\", \"-e\", \"f(); // one\"])",
-    "subprocess.run([tool, \"--\", \"python3\", \"-c\", \"x = 1 # two\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     53
-    ]
-   ],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "positions in f-strings",
-   "file": "a.py",
-   "lines": [
-    "db.execute(f\"SELECT {a}, \\\"b\\\", {x['-- a']} -- one\\n FROM t\")",
-    "db.execute(f\"SELECT {a}, \" f'\"b\" -- two' \"\\n FROM t\")",
-    "db.execute(f\"SELECT {a}, \\",
-    "  b -- three\\n FROM t\")",
-    "db.execute(f\"SELECT '{{}}', \\t{f(')', {1: 2})} -- four\\n FROM t\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     45
-    ],
-    [
-     "comment",
-     2,
-     34
-    ],
-    [
-     "comment",
-     4,
-     5
-    ],
-    [
-     "comment",
-     5,
-     48
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "scopes of JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "const q = 'SELECT a FROM t -- shown';",
-    "if (a) { const q = 'SELECT a FROM t -- printed'; log(q); } else { const q = 'SELECT 1'; db.query(q); }",
-    "const f = ({ q }) => db.query(q);",
-    "try { g(); } catch (q) { db.query(q); }",
-    "const [x, y] = ['SELECT 1', 'SELECT 2 -- printed'];",
-    "db.query(x);",
-    "const { sql, help } = { sql: 'SELECT a FROM t -- one', help: 'SELECT b FROM t -- shown' };",
-    "db.query(sql);",
-    "let z = 'SELECT a FROM t -- printed';",
-    "z = 'SELECT b FROM t -- two';",
-    "db.query(z);",
-    "db.query('SELECT \"a-b\" FROM t' + ' -- three');",
-    "for (const s of ['SELECT a FROM t -- four', 'SELECT 1']) db.query(s);",
-    "class Store {",
-    "  text = 'SELECT a FROM t -- five';",
-    "  run() { db.query(this.text); this.play('SELECT b FROM t -- six'); }",
-    "  play(s) { db.query(s); }",
-    "}",
-    "const args = ['-e', 'f(); // seven'];",
-    "spawnSync('node', args);",
-    "page.$eval('a', 'f() // eight');",
-    "db.query('SELECT a,\\n\\tb -- nine\\n FROM t');",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     7,
-     47
-    ],
-    [
-     "comment",
-     10,
-     22
-    ],
-    [
-     "comment",
-     12,
-     36
-    ],
-    [
-     "comment",
-     13,
-     35
-    ],
-    [
-     "comment",
-     15,
-     27
-    ],
-    [
-     "comment",
-     16,
-     59
-    ],
-    [
-     "comment",
-     19,
-     27
-    ],
-    [
-     "comment",
-     21,
-     22
-    ],
-    [
-     "comment",
-     22,
-     26
-    ]
-   ],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "default values and other ways to run a text",
-   "file": "a.py",
-   "lines": [
-    "def play(code=\"f(); // one\"):",
-    "    subprocess.run([\"node\", \"-e\", code])",
-    "play()",
-    "db.executemany(\"INSERT INTO t (a) VALUES (?) -- two\", rows)",
-    "page.eval_on_selector(\"// kept\", \"f(); // three\")",
-    "asyncio.create_subprocess_shell(\"ls # four\")",
-    "subprocess.run([\"node\", *[\"-e\", \"f(); // five\"]])",
-    "page.add_init_script(script=\"f(); // six\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     21
-    ],
-    [
-     "comment",
-     4,
-     46
-    ],
-    [
-     "comment",
-     5,
-     40
-    ],
-    [
-     "comment",
-     6,
-     37
-    ],
-    [
-     "comment",
-     7,
-     39
-    ],
-    [
-     "comment",
-     8,
-     35
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a local function named exec",
-   "file": "a.py",
-   "lines": [
-    "def exec(prompt):",
-    "    return prompt",
-    "exec(\"x = 1  # kept\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "SQL of ordinary shapes",
-   "file": "a.py",
-   "lines": [
-    "db.execute(\"UPDATE t SET a = 1 -- one\")",
-    "db.execute(\"UPDATE t AS u SET a = 1, b = 2 WHERE c = 3 -- two\")",
-    "db.execute(\"DELETE FROM t WHERE a = 1 -- three\")",
-    "db.execute(\"WITH x AS (SELECT 1) SELECT * FROM x -- four\")",
-    "db.execute(\"INSERT INTO s.t VALUES (1) -- five\")",
-    "db.execute(\"CREATE UNIQUE INDEX i ON t (a) -- six\")",
-    "db.execute(\"ALTER TABLE t ADD COLUMN a INTEGER -- seven\")",
-    "db.execute(\"PRAGMA journal_mode = WAL -- eight\")",
-    "db.execute(\"SELECT count(*) AS n -- nine\")",
-    "db.execute(\"CREATE TRIGGER g AFTER INSERT ON t BEGIN SELECT 1; END -- ten\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     32
-    ],
-    [
-     "comment",
-     2,
-     56
-    ],
-    [
-     "comment",
-     3,
-     39
-    ],
-    [
-     "comment",
-     4,
-     50
-    ],
-    [
-     "comment",
-     5,
-     40
-    ],
-    [
-     "comment",
-     6,
-     44
-    ],
-    [
-     "comment",
-     7,
-     48
-    ],
-    [
-     "comment",
-     8,
-     39
-    ],
-    [
-     "comment",
-     9,
-     34
-    ],
-    [
-     "comment",
-     10,
-     68
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a template literal in a file with CRLF line ends",
-   "file": "a.mjs",
-   "crlf": true,
-   "lines": [
-    "db.query(`SELECT a,",
-    "  b -- why",
-    "FROM t`);",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     5
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a branch that is not taken",
-   "file": "a.py",
-   "lines": [
-    "def f(c, db):",
-    "    q = \"SELECT 1\"",
-    "    if c:",
-    "        q = \"SELECT a FROM t -- printed\"",
-    "        print(q)",
-    "    else:",
-    "        db.execute(q)",
-    "def g(c, db):",
-    "    q = \"SELECT 1\"",
-    "    if c:",
-    "        q = \"SELECT a FROM t -- printed\"",
-    "        print(q)",
-    "        q = \"SELECT b FROM t\"",
-    "    db.execute(q)",
-    "def h(c, db):",
-    "    q = \"SELECT a FROM t -- printed\"",
-    "    print(q)",
-    "    if c:",
-    "        q = \"SELECT 1\"",
-    "        db.execute(q)",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a name with several values elsewhere is only listed",
-   "file": "a.py",
-   "lines": [
-    "def f(db):",
-    "    db.execute(Q)",
-    "Q = \"SELECT a FROM t -- shown\" + tail",
-    "Q = \"SELECT b FROM t\"",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "names of a class body stay in the class",
-   "file": "a.py",
-   "lines": [
-    "class A:",
-    "    q = \"SELECT a FROM t -- shown\"",
-    "    def f(self, db):",
-    "        db.execute(q)",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "an attribute with several values is only listed",
-   "file": "a.py",
-   "lines": [
-    "class A:",
-    "    def g(self):",
-    "        self.text = \"SELECT a FROM t -- shown\"",
-    "        self.text = \"SELECT 1\"",
-    "    def f(self, db):",
-    "        db.execute(self.text)",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "an unknown key is only listed",
-   "file": "a.py",
-   "lines": [
-    "def f(db, k):",
-    "    texts = {\"a\": \"SELECT a FROM t -- shown\", \"b\": \"SELECT 1\"}",
-    "    db.execute(texts[k])",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a known text beside an unknown list",
-   "file": "a.py",
-   "lines": [
-    "db.execute(\"SELECT a -- why\\nFROM t WHERE \" + \" AND \".join(parts))",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "doubt survives a combination",
-   "file": "a.py",
-   "lines": [
-    "class Db:",
-    "    text = \"SELECT a -- shown\\nFROM t\"",
-    "def f(db, c):",
-    "    db.execute(db.text + (\"\" if c else \" LIMIT 1\"))",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "every combination of two choices",
-   "file": "a.py",
-   "lines": [
-    "db.execute((\"SELECT 1 -\" if a else \"SELECT 1 \") + (\"1\" if b else \"- why\"))",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     23
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a list inside a list of arguments",
-   "file": "a.py",
-   "lines": [
-    "code = [\"f(); // why\"]",
-    "rest = [\"-e\", *code]",
-    "subprocess.run([\"node\", *rest])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     15
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "unpacked names",
-   "file": "a.py",
-   "lines": [
-    "def f(db, rows):",
-    "    first, *Q = rows",
-    "    db.execute(Q)",
-    "def g(db):",
-    "    *rest, q = \"SELECT 1\", \"SELECT b FROM t -- printed\", \"SELECT 2\"",
-    "    db.execute(q)",
-    "Q = \"SELECT a FROM t -- shown\"",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a comment between two parts of a text",
-   "file": "a.py",
-   "lines": [
-    "db.execute(\"SELECT 1 \"  # it's \"kept\"",
-    "           \", 2 -- why\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     25
-    ],
-    [
-     "comment",
-     2,
-     17
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a text whose places are unknown is reported at its start",
-   "file": "a.py",
-   "lines": [
-    "db.execute(f\"SELECT {a=}, 1 -- why\\n FROM t\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     12
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "block names and shared names of JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "function f(a) {",
-    "  const q = 'SELECT 1';",
-    "  if (a) { const q = 'SELECT a FROM t -- printed'; log(q); }",
-    "  db.query(q);",
-    "}",
-    "function g(a) {",
-    "  if (a) { var q = 'SELECT a FROM t -- why'; }",
-    "  db.query(q);",
-    "}",
-    "function h(a) {",
-    "  let q = 'SELECT 1';",
-    "  if (a) { q = 'SELECT a FROM t -- printed'; log(q); } else { db.query(q); }",
-    "}",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     7,
-     37
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "calls that run nothing in JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "calc.evaluate('7 // 2');",
-    "db.query('SELECT a FROM t /*WHERE*/'.replace('/*WHERE*/', condition));",
-    "exec('ls # shown');",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "programs nested too deep are listed",
-   "file": "a.py",
-   "lines": [
-    "exec(\"exec(\\\"exec(\\\\\\\"exec(\\\\\\\\\\\\\\\"exec(\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"exec(\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"x = 1  # why\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\")\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\")\\\\\\\\\\\\\\\")\\\\\\\")\\\")\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 1,
-   "unproven": 0
-  },
-  {
-   "name": "a branch that leaves before the call",
-   "file": "a.py",
-   "lines": [
-    "def f(db, dry, rows):",
-    "    q = \"SELECT 1\"",
-    "    if dry:",
-    "        q = \"SELECT a FROM t -- shown\"",
-    "        print(q)",
-    "        return",
-    "    db.execute(q)",
-    "    for row in rows:",
-    "        r = \"SELECT 1\"",
-    "        if row:",
-    "            r = \"SELECT a FROM t -- shown\"",
-    "            print(r)",
-    "            continue",
-    "        elif dry:",
-    "            r = \"SELECT a FROM t -- one\"",
-    "        db.execute(r)",
-    "    while True:",
-    "        s = \"SELECT a FROM t -- shown\"",
-    "        if dry:",
-    "            s = \"SELECT a FROM t -- two\"",
-    "            break",
-    "    db.execute(s)",
-    "    if dry:",
-    "        t = \"SELECT a FROM t -- shown\"",
-    "        raise ValueError(t)",
-    "    else:",
-    "        t = \"SELECT 1\"",
-    "    db.execute(t)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     15,
-     34
-    ],
-    [
-     "comment",
-     20,
-     34
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a value set at the end of a loop",
-   "file": "a.py",
-   "lines": [
-    "def f(db, rows):",
-    "    q = \"SELECT 1\"",
-    "    for row in rows:",
-    "        db.execute(q)",
-    "        q = \"SELECT a FROM t -- one\"",
-    "    try:",
-    "        r = \"SELECT a FROM t -- two\"",
-    "        g()",
-    "        r = \"SELECT 1\"",
-    "    finally:",
-    "        db.execute(r)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     5,
-     30
-    ],
-    [
-     "comment",
-     7,
-     30
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a value replaced by an inner function is only listed",
-   "file": "a.py",
-   "lines": [
-    "def f(db):",
-    "    q = \"SELECT a FROM t -- shown\"",
-    "    def g():",
-    "        nonlocal q",
-    "        q = \"SELECT 1\"",
-    "    g()",
-    "    db.execute(q)",
-    "class S:",
-    "    text = \"SELECT a FROM t -- shown\"",
-    "    def run(self, db):",
-    "        db.execute(self.text)",
-    "S.text = \"SELECT 1\"",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "switch, exits and labels of JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "function f(a) {",
-    "  let q;",
-    "  switch (a) {",
-    "    case 'a': q = 'SELECT a FROM t -- shown'; log(q); break;",
-    "    case 'b': db.query(q); break;",
-    "    case 'c': q = 'SELECT a FROM t -- one';",
-    "    case 'd': db.query(q);",
-    "  }",
-    "  switch (a) {",
-    "    case 'a': q = 'SELECT a FROM t -- two'; break;",
-    "    default: q = 'SELECT a FROM t -- three';",
-    "  }",
-    "  db.query(q);",
-    "}",
-    "function g(a) {",
-    "  let q = 'SELECT 1';",
-    "  if (a) { q = 'SELECT a FROM t -- shown'; log(q); return; }",
-    "  db.query(q);",
-    "  outer: for (const b of a) {",
-    "    q = 'SELECT 1';",
-    "    for (const c of b) { if (c) { q = 'SELECT a FROM t -- shown'; log(q); continue outer; } }",
-    "    db.query(q);",
-    "  }",
-    "  q = 'SELECT 1';",
-    "  do { db.query(q); q = 'SELECT a FROM t -- four'; } while (a);",
-    "  try { q = 'SELECT a FROM t -- shown'; log(q); throw g; } catch { q = 'SELECT 1'; }",
-    "  db.query(q);",
-    "}",
-    "function h() {",
-    "  let q = 'SELECT a FROM t -- shown';",
-    "  const reset = () => { q = 'SELECT 1'; };",
-    "  reset();",
-    "  db.query(q);",
-    "}",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     6,
-     36
-    ],
-    [
-     "comment",
-     10,
-     36
-    ],
-    [
-     "comment",
-     11,
-     35
-    ],
-    [
-     "comment",
-     25,
-     42
-    ]
-   ],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a prompt that looks like SQL is only listed",
-   "file": "a.py",
-   "lines": [
-    "agent.execute(\"Select the first item from the list -- do not scroll\")",
-    "db.execute(\"select a from t -- one\")",
-    "runner.execute(\"SELECT a FROM t -- two\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     29
-    ],
-    [
-     "comment",
-     3,
-     33
-    ]
-   ],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a method that does not name a database",
-   "file": "a.mjs",
-   "lines": [
-    "agent.run('Select the first item from the list -- do not scroll');",
-    "cache.get('SELECT a FROM t -- shown');",
-    "/--.*$/.exec('SELECT a FROM t -- kept');",
-    "this.db.run('SELECT a FROM t -- one');",
-    "pool.query('select a from t -- two');",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     4,
-     30
-    ],
-    [
-     "comment",
-     5,
-     29
-    ]
-   ],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "texts that hold a command without running it are only listed",
-   "file": "a.py",
-   "lines": [
-    "print(\"python3\", \"-c\", \"x = 1 # shown\")",
-    "EXAMPLE = (\"node\", \"-e\", \"f(); // shown\")",
-    "assert args == [\"bash\", \"-c\", \"ls # shown\"]",
-    "subprocess.run([\"sudo\", \"grep\", \"-rl\", \"node\", \"-e\", \"f(); // shown\"])",
-    "subprocess.run([LUA, \"-e\", \"x = 7 // 2\\nprint(x)\"])",
-    "subprocess.run([\"sudo\", \"-n\", \"env\", \"A=1\", \"node\", \"-e\", \"f(); // one\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     6,
-     65
-    ]
-   ],
-   "unread": 0,
-   "unproven": 5
-  },
-  {
-   "name": "an expectation is not a call",
-   "file": "a.mjs",
-   "lines": [
-    "import { spawn } from 'node:child_process';",
-    "expect(spawn).toHaveBeenCalledWith('node', ['-e', 'f(); // shown']);",
-    "spawn('node', ['-e', 'f(); // one']);",
-    "cp.exec('ls # two');",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     28
-    ],
-    [
-     "comment",
-     4,
-     13
-    ]
-   ],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a name that only contains page or handle is only listed",
-   "file": "a.py",
-   "lines": [
-    "table.evaluate(\"total // 100\")",
-    "request_handler.evaluate(\"amount // 100 > 3\")",
-    "sandbox.execute_script(\"half = total // 2\")",
-    "self.page.evaluate(\"f() // one\")",
-    "popup_page.evaluate(\"f() // two\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     4,
-     25
-    ],
-    [
-     "comment",
-     5,
-     26
-    ]
-   ],
-   "unread": 0,
-   "unproven": 3
-  },
-  {
-   "name": "a multi-line f-string",
-   "file": "a.py",
-   "lines": [
-    "HELP = f\"\"\"",
-    "Usage: {'a' if x else 'b'}",
-    "\"\"\"",
-    "db.execute(f\"\"\"SELECT 1, -- one",
-    "{'2'}\"\"\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     4,
-     26
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a multi-line f-string at the end",
-   "file": "a.py",
-   "lines": [
-    "HELP = f\"\"\"",
-    "Usage: {'a' if x else 'b'}",
-    "\"\"\"",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "an indented program",
-   "file": "a.py",
-   "lines": [
-    "import textwrap",
-    "CODE = textwrap.dedent(\"\"\"",
-    "    x = 1  # one",
-    "",
-    "    def f():",
-    "    \\treturn \"é\"  # two",
-    "\"\"\")",
-    "subprocess.run([sys.executable, \"-c\", CODE])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     12
-    ],
-    [
-     "comment",
-     6,
-     19
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a list built step by step",
-   "file": "a.py",
-   "lines": [
-    "def f(db, a):",
-    "    parts = [\"SELECT 1 -- one\"]",
-    "    parts.append(\", 2 -- two\")",
-    "    if a:",
-    "        parts.append(\", 3 -- three\")",
-    "    parts.extend([\", 4 -- four\"])",
-    "    db.execute(\"\\n\".join(parts))",
-    "    subprocess.run([\"bash\"] + [\"-c\", \"ls # five\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     24
-    ],
-    [
-     "comment",
-     3,
-     23
-    ],
-    [
-     "comment",
-     5,
-     27
-    ],
-    [
-     "comment",
-     6,
-     24
-    ],
-    [
-     "comment",
-     8,
-     42
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "strip with characters is only listed",
-   "file": "a.py",
-   "lines": [
-    "exec(\"# x = 1\".lstrip(\"# \"))",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "indexes, keys and other forms of names",
-   "file": "a.py",
-   "lines": [
-    "class A:",
-    "    @staticmethod",
-    "    def play(db, q):",
-    "        db.execute(q)",
-    "    def go(self, db):",
-    "        self.play(db, \"SELECT a FROM t -- one\")",
-    "def f(db):",
-    "    q = (\"SELECT 1\", \"SELECT 2\", \"SELECT a FROM t -- two\")",
-    "    db.execute(q[-1])",
-    "    d = {\"a\": \"SELECT a FROM t -- shown\", \"a\": \"SELECT 1\"}",
-    "    db.execute(d[\"a\"])",
-    "    x = \"é\"; db.execute(\"SELECT a -- three\\nFROM t\")",
-    "    db.execute(f\"SELECT {a:>{b}} -- four\\nFROM t\")",
-    "    del q",
-    "    db.execute(q)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     6,
-     40
-    ],
-    [
-     "comment",
-     8,
-     51
-    ],
-    [
-     "comment",
-     12,
-     35
-    ],
-    [
-     "comment",
-     13,
-     34
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "other forms of names in JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "let q = 'SELECT 1';",
-    "q += ' -- one\\n, 2';",
-    "db.query(q);",
-    "const o = { text: 'SELECT a FROM t -- shown' };",
-    "o.text = 'SELECT 1';",
-    "db.query(o.text);",
-    "function f({ sql }) { db.query(sql); }",
-    "f({ sql: 'SELECT a FROM t -- two', help: 'SELECT a FROM t -- shown' });",
-    "const parts = [];",
-    "parts.push('SELECT 1 -- three');",
-    "db.query(parts.join('\\n'));",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     2,
-     8
-    ],
-    [
-     "comment",
-     8,
-     27
-    ],
-    [
-     "comment",
-     10,
-     22
-    ]
-   ],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "a program given to a container",
-   "file": "a.py",
-   "lines": [
-    "subprocess.run([tool, \"exec\", \"-u\", \"1000\", name, \"--\", \"python3\", \"-c\", \"x = 1 # one\"])",
-    "subprocess.run([\"rg\", \"--\", \"node\", \"-e\", \"f(); // shown\"])",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     1,
-     81
-    ]
-   ],
-   "unread": 0,
-   "unproven": 1
-  },
-  {
-   "name": "client and interpreter names among the arguments of shell commands",
-   "file": "a.sh",
-   "lines": [
-    "echo psql -c \"SELECT 1 -- shown\"",
-    "grep -rn sqlite3 \"SELECT 1 -- shown\"",
-    "git commit -m psql -m \"SELECT 1 -- shown\"",
-    "echo python3 -c 'x = 1 # shown'",
-    "sudo -u bob psql -c \"SELECT 1 -- one\"",
-    "timeout 5 python3 -c 'x = 1 # two'",
-    "sudo -u bob python3 -c 'x = 1 # three'",
-    "cat <<EOF",
-    "$(date)",
-    "EOF",
-    "if A=1 node -e 'f(); // four'; then ls; fi",
-    "python3 -c \"x = '$A' # listed\"",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     5,
-     31
-    ],
-    [
-     "comment",
-     6,
-     29
-    ],
-    [
-     "comment",
-     7,
-     31
-    ],
-    [
-     "comment",
-     11,
-     22
-    ]
-   ],
-   "unread": 1,
-   "unproven": 0
-  },
-  {
-   "name": "a README command that only shows a client",
-   "file": "a.md",
-   "lines": [
-    "# Demo",
-    "",
-    "```sh",
-    "echo psql -c \"SELECT 1 -- shown\"",
-    "```",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a name that receives another object",
-   "file": "a.py",
-   "lines": [
-    "def f(db):",
-    "    q = \"SELECT a FROM t -- shown\"",
-    "    print(q)",
-    "    with opened() as q:",
-    "        db.execute(q)",
-    "    r = \"SELECT a FROM t -- shown\"",
-    "    try:",
-    "        g(r)",
-    "    except ValueError as r:",
-    "        db.execute(r)",
-    "    s = \"SELECT a FROM t -- shown\"",
-    "    print(s)",
-    "    a, *s = rows",
-    "    db.execute(s)",
-    "    t = \"SELECT a FROM t -- shown\"",
-    "    print(t)",
-    "    del t",
-    "    db.execute(t)",
-    "def g(db, *q):",
-    "    db.execute(q)",
-    "g(db, \"SELECT a FROM t -- shown\")",
-    "db.execute(f\"SELECT 1 {'-- shown':.1}\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a key replaced later is only listed",
-   "file": "a.py",
-   "lines": [
-    "def f(db):",
-    "    d = {\"a\": \"SELECT a FROM t -- shown\"}",
-    "    d[\"a\"] = \"SELECT 1\"",
-    "    db.execute(d[\"a\"])",
-    "    runner.run([\"node\", \"-e\", \"f(); // shown\"])",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "continue, finally and dead code",
-   "file": "a.py",
-   "lines": [
-    "def f(db, rows):",
-    "    q = \"SELECT 1\"",
-    "    for row in rows:",
-    "        db.execute(q)",
-    "        if row:",
-    "            q = \"SELECT a FROM t -- one\"",
-    "            continue",
-    "        q = \"SELECT 1\"",
-    "def g(db):",
-    "    q = \"SELECT a FROM t -- shown\"",
-    "    try:",
-    "        return q",
-    "    finally:",
-    "        h()",
-    "    db.execute(q)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     6,
-     34
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "continue, do, finally and dead code of JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "import { execSync } from 'node:child_process';",
-    "function f(rows) {",
-    "  let q = 'SELECT 1';",
-    "  for (const row of rows) {",
-    "    db.query(q);",
-    "    if (row) { q = 'SELECT a FROM t -- one'; continue; }",
-    "    q = 'SELECT 1';",
-    "  }",
-    "}",
-    "function g(a) {",
-    "  let q = 'SELECT a FROM t -- shown';",
-    "  log(q);",
-    "  do { q = 'SELECT a FROM t -- two'; } while (a);",
-    "  db.query(q);",
-    "  q = 'SELECT a FROM t -- shown';",
-    "  log(q);",
-    "  if (a) { q = 'SELECT 1'; } else { q = 'SELECT 2'; }",
-    "  db.query(q);",
-    "  try { q = 'SELECT a FROM t -- three'; h(); q = 'SELECT 1'; } catch { h(); }",
-    "  db.query(q);",
-    "}",
-    "function k() {",
-    "  const q = 'SELECT a FROM t -- shown';",
-    "  try { return q; } finally { h(); }",
-    "  db.query(q);",
-    "}",
-    "const example = ['node', '-e', 'f(); // shown'];",
-    "shell.exec('ls # shown');",
-    "runner.query('select the first item from the list -- shown');",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     6,
-     37
-    ],
-    [
-     "comment",
-     13,
-     29
-    ],
-    [
-     "comment",
-     19,
-     30
-    ]
-   ],
-   "unread": 0,
-   "unproven": 2
-  },
-  {
-   "name": "a jump outside a loop",
-   "file": "a.py",
-   "lines": [
-    "if a:",
-    "    break",
-    "x = 1",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "a jump outside a loop in a document",
-   "file": "a.md",
-   "lines": [
-    "# Demo",
-    "",
-    "```python",
-    "if not rows:",
-    "    continue",
-    "```",
-    "",
-    "```js",
-    "continue;",
-    "```",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "finally and exits",
-   "file": "a.py",
-   "lines": [
-    "def f(db, dry):",
-    "    try:",
-    "        q = \"SELECT a FROM t -- shown\"",
-    "        print(q)",
-    "        q = \"SELECT 1\"",
-    "    finally:",
-    "        r = \"SELECT a FROM t -- one\"",
-    "    db.execute(q)",
-    "    db.execute(r)",
-    "    if dry:",
-    "        q = \"SELECT a FROM t -- shown\"",
-    "        print(q)",
-    "        sys.exit(0)",
-    "    db.execute(q)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     7,
-     30
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "finally and exits of JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "function f(dry) {",
-    "  let q, r;",
-    "  try { q = 'SELECT a FROM t -- shown'; log(q); q = 'SELECT 1'; } finally { r = 'SELECT a FROM t -- one'; }",
-    "  db.query(q);",
-    "  db.query(r);",
-    "  if (dry) { q = 'SELECT a FROM t -- shown'; log(q); process.exit(0); }",
-    "  db.query(q);",
-    "}",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     98
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "an expected call is only listed",
-   "file": "a.py",
-   "lines": [
-    "from unittest.mock import call",
-    "run.assert_called_once_with(\"ls # shown\", shell=True)",
-    "assert m.mock_calls == [call([\"bash\", \"-c\", \"ls # shown\"])]",
-    "session.execute(\"Select the first item from the list -- shown\")",
-    "element.evaluate(\"a//b\")",
-    ""
-   ],
-   "status": "clean",
-   "findings": [],
-   "unread": 0,
-   "unproven": 4
-  },
-  {
-   "name": "imported launchers",
-   "file": "a.py",
-   "lines": [
-    "from subprocess import check_output as out, run",
-    "import subprocess as s",
-    "run([\"bash\", \"-c\", \"ls # one\"])",
-    "out([\"bash\", \"-c\", \"ls # two\"])",
-    "s.run(\"ls # three\", shell=True)",
-    "play = lambda q: db.execute(q)",
-    "play(\"SELECT a FROM t -- four\")",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     3,
-     24
-    ],
-    [
-     "comment",
-     4,
-     24
-    ],
-    [
-     "comment",
-     5,
-     11
-    ],
-    [
-     "comment",
-     7,
-     23
-    ]
-   ],
-   "unread": 0,
-   "unproven": 0
-  },
-  {
-   "name": "lists and dictionaries changed in place are only listed",
-   "file": "a.py",
-   "lines": [
-    "def f(db):",
-    "    a = [\"SELECT a FROM t -- shown\", \"SELECT 1\"]",
-    "    a.pop(0)",
-    "    db.execute(a[0])",
-    "    d = {\"q\": \"SELECT a FROM t -- shown\"}",
-    "    d.update(q=\"SELECT 1\")",
-    "    db.execute(d[\"q\"])",
-    "class A:",
-    "    SQL = \"SELECT a FROM t -- shown\"",
-    "    def run(self, db):",
-    "        db.execute(self.SQL)",
-    "class B(A):",
-    "    pass",
-    "class C(B):",
-    "    SQL = \"SELECT 1\"",
-    "class D:",
-    "    SQL = \"SELECT a FROM t -- one\"",
-    "    def run(self, db):",
-    "        db.execute(self.SQL)",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     17,
-     28
-    ]
-   ],
-   "unread": 0,
-   "unproven": 3
-  },
-  {
-   "name": "lists and objects changed in place are only listed in JavaScript",
-   "file": "a.mjs",
-   "lines": [
-    "const a = ['SELECT a FROM t -- shown', 'SELECT 1'];",
-    "a.shift();",
-    "db.query(a[0]);",
-    "const o = { q: 'SELECT a FROM t -- shown' };",
-    "Object.assign(o, { q: 'SELECT 1' });",
-    "db.query(o.q);",
-    "class A { text = 'SELECT a FROM t -- shown'; run() { db.query(this.text); } }",
-    "class B extends A { text = 'SELECT 1'; }",
-    "require('child_process').execSync('ls # one');",
-    ""
-   ],
-   "status": "violations",
-   "findings": [
-    [
-     "comment",
-     9,
-     39
-    ]
-   ],
-   "unread": 0,
-   "unproven": 3
-  }
- ]
+  "cases": [
+    {
+      "name": "SQL constant run by executescript",
+      "file": "a.py",
+      "lines": [
+        "import sqlite3",
+        "SCHEMA = \"\"\"",
+        "CREATE TABLE t (",
+        "  id INTEGER, -- why",
+        "  color TEXT DEFAULT '#fff -- kept'",
+        ");",
+        "\"\"\"",
+        "sqlite3.connect(\":memory:\").executescript(SCHEMA)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          4,
+          15
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL written in the call, block comment",
+      "file": "a.py",
+      "lines": [
+        "db.execute(\"SELECT 1 /* why */\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL in an f-string with doubled braces",
+      "file": "a.py",
+      "lines": [
+        "TABLE = f\"\"\"",
+        "CREATE TABLE {NAME} (",
+        "  a TEXT DEFAULT '{{}}', -- why",
+        "  b TEXT",
+        ")",
+        "\"\"\"",
+        "db.execute(TABLE)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          26
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL built in several parts",
+      "file": "a.py",
+      "lines": [
+        "query = \"SELECT a \"",
+        "query += \"-- why\\n\"",
+        "query += \"FROM t WHERE b = '\" + value + \"'\"",
+        "db.execute(query)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          11
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL chosen in a loop and a condition",
+      "file": "a.py",
+      "lines": [
+        "for step in (\"DELETE FROM t -- one\", \"DELETE FROM u\"):",
+        "    db.execute(step)",
+        "db.execute(\"SELECT 1 -- two\" if late else \"SELECT 2\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          29
+        ],
+        [
+          "comment",
+          3,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL kept in a class attribute, a dictionary and a returned value",
+      "file": "a.py",
+      "lines": [
+        "class Store:",
+        "    CREATE = \"CREATE TABLE t (a INTEGER) -- one\"",
+        "    def run(self):",
+        "        self.db.execute(self.CREATE)",
+        "QUERIES = {\"all\": \"SELECT a FROM t -- two\"}",
+        "db.execute(QUERIES[\"all\"])",
+        "def text():",
+        "    return \"SELECT b FROM t -- three\"",
+        "db.execute(text())",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          42
+        ],
+        [
+          "comment",
+          5,
+          36
+        ],
+        [
+          "comment",
+          8,
+          29
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "escaped line breaks keep the positions",
+      "file": "a.py",
+      "lines": [
+        "db.execute(\"SELECT a,\\n\\tb -- why\\n FROM t\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          28
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "adjacent strings and a raw string",
+      "file": "a.py",
+      "lines": [
+        "db.execute(\"SELECT a, \"",
+        "           r\"b -- why\"",
+        "           \"\\n FROM t\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          16
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "JavaScript given to node through a constant",
+      "file": "a.py",
+      "lines": [
+        "import subprocess",
+        "CODE = \"\"\"",
+        "// why",
+        "console.log('https://demo.test/#x')",
+        "\"\"\"",
+        "subprocess.run([\"node\", \"-e\", CODE], check=True)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          1
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "JavaScript given through a function that runs it",
+      "file": "a.py",
+      "lines": [
+        "NODE = shutil.which(\"node\") or \"/opt/demo/node\"",
+        "def play(code):",
+        "    subprocess.run([NODE, \"-e\", \"const a = 1;\\n\" + code])",
+        "play(\"\"\"",
+        "const b = 2; // why",
+        "\"\"\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          5,
+          14
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "JavaScript with an imported interpreter",
+      "file": "a.py",
+      "lines": [
+        "from demo import NODE",
+        "subprocess.run([NODE, \"-e\", \"\"\"",
+        "const b = f(); // why",
+        "\"\"\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          16
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "JavaScript with an unknown part that opens a block is read alone",
+      "file": "a.py",
+      "lines": [
+        "code = prelude.split(\"x\")[0] + \"\"\"",
+        "const b = f(); // why",
+        "\"\"\" + \"})();\"",
+        "subprocess.run([\"node\", \"-e\", code])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          16
+        ]
+      ],
+      "unread": 1,
+      "unproven": 0
+    },
+    {
+      "name": "JavaScript given on the standard input",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"node\", \"-\"], text=True, input=\"f(); // why\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          54
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "JavaScript run in a page",
+      "file": "a.py",
+      "lines": [
+        "page.evaluate(\"() => 1 /* why */\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          24
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "Python given to the interpreter that runs the file",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([sys.executable, \"-I\", \"-c\", \"x = 1 # why\\nprint(x)\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          52
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "Python given to exec, with a docstring",
+      "file": "a.py",
+      "lines": [
+        "exec('''",
+        "def f():",
+        "    \"\"\"why\"\"\"",
+        "    return 1 # why",
+        "''')",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "docstring",
+          3,
+          5
+        ],
+        [
+          "comment",
+          4,
+          14
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "Python among the arguments of another function",
+      "file": "a.py",
+      "lines": [
+        "self.guest(name, \"/usr/bin/python3\", \"-I\", \"-c\", \"x = 1 # why\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "shell text with shell=True and os.system",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run(\"ls # one\", shell=True)",
+        "os.system(\"ls # two\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          20
+        ],
+        [
+          "comment",
+          2,
+          15
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "Python nested in a shell text",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"bash\", \"-c\", \"python3 - <<'PY'\\nx = 1 # why\\nPY\\n\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          56
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "programs in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "import { execFileSync, execSync, spawnSync } from 'node:child_process';",
+        "const SQL = `",
+        "CREATE TABLE t (a INTEGER) -- one",
+        "`;",
+        "db.exec(SQL);",
+        "execFileSync('python3', ['-c', 'x = 1 # two']);",
+        "spawnSync(process.execPath, ['-e', ['f();', 'g(); // three'].join('\\n')]);",
+        "execSync('ls # four');",
+        "new Function('a', 'return a // five');",
+        "page.evaluate(`f(${name}); // six`);",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          28
+        ],
+        [
+          "comment",
+          6,
+          39
+        ],
+        [
+          "comment",
+          7,
+          51
+        ],
+        [
+          "comment",
+          8,
+          14
+        ],
+        [
+          "comment",
+          9,
+          29
+        ],
+        [
+          "comment",
+          10,
+          28
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "programs in a shell file",
+      "file": "a.sh",
+      "lines": [
+        "python3 -c 'x = 1 # one'",
+        "node -e \"f() // two\"",
+        "sqlite3 demo.db \"SELECT 1 -- three\"",
+        "if true; then bash -c 'ls # four'; fi",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          19
+        ],
+        [
+          "comment",
+          2,
+          14
+        ],
+        [
+          "comment",
+          3,
+          27
+        ],
+        [
+          "comment",
+          4,
+          27
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "programs in a Markdown block",
+      "file": "a.md",
+      "lines": [
+        "# Demo",
+        "",
+        "```python",
+        "db.execute(\"SELECT 1 -- why\")",
+        "```",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          4,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "comment signs inside the strings of the programs are data",
+      "file": "a.py",
+      "lines": [
+        "db.execute(\"SELECT '-- kept', \\\"a--b\\\" FROM t WHERE u = 'https://demo.test/*x*/'\")",
+        "subprocess.run([\"node\", \"-e\", \"console.log('// kept', `https://demo.test/#x`, /\\\\/\\\\//)\"])",
+        "subprocess.run([sys.executable, \"-c\", \"print('# kept')\"])",
+        "subprocess.run([\"bash\", \"-c\", \"echo '# kept' a#b ${#x}\"])",
+        "page.evaluate(\"() => '/* kept */'\")",
+        "exec(\"x = '''# kept'''\")",
+        "eval(\"'a value'\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "texts for other programs are data",
+      "file": "a.py",
+      "lines": [
+        "runner.execute(\"update --all\")",
+        "tool.execute(\"select --all\")",
+        "tool.execute(\"Select a model -- then update it by hand\")",
+        "subprocess.run([\"sed\", \"-e\", \"s//x/\", \"file\"])",
+        "subprocess.run([\"grep\", \"-e\", \"a // b\"])",
+        "subprocess.run([PERL, \"-e\", \"s//x/\"])",
+        "subprocess.run([\"git\", \"-c\", \"a=b # kept\", \"status\"])",
+        "open(\"a.sh\", \"w\").write(\"#!/bin/sh\\n# kept in a file\\n\")",
+        "compile(open(\"a.py\").read() or \"#!/usr/bin/env python3\\nx = 1\", \"a.py\", \"exec\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "texts for other programs are data in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "/x/.exec('// kept');",
+        "app.get('/a//b', () => `/* kept */`);",
+        "page.evaluate(() => 1);",
+        "new Function('a', 'return \"// kept\"');",
+        "spawnSync('python3', ['-c', 'print(\"# kept\")']);",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "texts for other programs are data in shell",
+      "file": "a.sh",
+      "lines": [
+        "python3 -c 'print(\"# kept\")'",
+        "sqlite3 demo.db \"SELECT '-- kept'\"",
+        "sqlite3 demo.db --version",
+        "echo \"SELECT 1 -- kept\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL whose reader is not in the file is only listed",
+      "file": "a.py",
+      "lines": [
+        "SCHEMA = \"\"\"",
+        "CREATE TABLE t (",
+        "  a INTEGER -- why",
+        ")",
+        "\"\"\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a program that cannot be read is only listed",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"node\", \"-e\", start + \"// why\\n}\"])",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 1,
+      "unproven": 0
+    },
+    {
+      "name": "unknown values inside a program",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"node\", \"-e\", \"const a = \" + json.dumps(value) + \";\\nf(a); // why\"])",
+        "subprocess.run([\"node\", \"-e\", prelude + \"const b = 1; // why\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          76
+        ],
+        [
+          "comment",
+          2,
+          55
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a program given by name, to a method, or through unpacking",
+      "file": "a.py",
+      "lines": [
+        "class Runner:",
+        "    def play(self, code, name=None):",
+        "        subprocess.run([\"node\", \"-e\", code])",
+        "    def test(self):",
+        "        self.play(\"f(); // one\")",
+        "        self.play(name=\"x\", code=\"f(); // two\")",
+        "        self.play(*self.parts)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          5,
+          25
+        ],
+        [
+          "comment",
+          6,
+          40
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a program glued to its option",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"python3\", \"-cx = 1 # one\"])",
+        "subprocess.run([\"node\", \"--eval=f(); // two\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          37
+        ],
+        [
+          "comment",
+          2,
+          38
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL given to a database client",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"psql\", \"-c\", \"SELECT 1 -- one\"])",
+        "subprocess.run([\"sqlite3\", \"demo.db\"], input=\"SELECT 2 -- two\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          41
+        ],
+        [
+          "comment",
+          2,
+          56
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "joined lines and a compiled program",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"node\", \"-e\", \"\\n\".join([\"f(); // one\", \"g(); // two\"])])",
+        "exec(compile(\"x = 1 # three\", \"a.py\", \"exec\"))",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          48
+        ],
+        [
+          "comment",
+          1,
+          63
+        ],
+        [
+          "comment",
+          2,
+          21
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a raw string keeps its backslashes",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"node\", \"-e\", r\"f('\\n'); // why\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          42
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "one part used by two programs is reported once",
+      "file": "a.py",
+      "lines": [
+        "HEAD = \"const a = 1; // why\\n\"",
+        "subprocess.run([\"node\", \"-e\", HEAD + \"f();\"])",
+        "subprocess.run([\"node\", \"-e\", HEAD + \"g();\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "one unread program used twice is listed once",
+      "file": "a.py",
+      "lines": [
+        "CODE = start + \"// why\\n}\"",
+        "subprocess.run([\"node\", \"-e\", CODE])",
+        "subprocess.run([\"node\", \"-e\", CODE])",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 1,
+      "unproven": 0
+    },
+    {
+      "name": "the interpreter that runs a JavaScript file, and a local function",
+      "file": "a.mjs",
+      "lines": [
+        "spawnSync(process.execPath, ['-e', 'f(); // one']);",
+        "const play = code => execFileSync('node', ['-e', code]);",
+        "play('g(); // two');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          42
+        ],
+        [
+          "comment",
+          3,
+          12
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a body inside an SQL text whose reader is unknown is not reported",
+      "file": "a.py",
+      "lines": [
+        "BODY = \"\"\"",
+        "CREATE FUNCTION f() RETURNS int AS $$",
+        "return 1 # why",
+        "$$ LANGUAGE plpython3u; -- why",
+        "\"\"\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a value replaced before the call is not the one that runs",
+      "file": "a.py",
+      "lines": [
+        "x = \"SELECT a FROM t -- printed\"",
+        "print(x)",
+        "x = \"SELECT a FROM t -- one\"",
+        "db.execute(x)",
+        "x = \"SELECT b FROM t -- two\"",
+        "db.execute(x)",
+        "a, b = \"SELECT 1\", \"SELECT 2 -- printed\"",
+        "db.execute(a)",
+        "D = {\"sql\": \"SELECT a FROM t\", \"help\": \"SELECT b FROM t -- shown\"}",
+        "db.execute(D[\"sql\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          22
+        ],
+        [
+          "comment",
+          5,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "branches: only the values that can arrive",
+      "file": "a.py",
+      "lines": [
+        "def f(c):",
+        "    if c:",
+        "        q = \"SELECT a FROM t -- one\"",
+        "    else:",
+        "        q = \"SELECT b FROM t -- two\"",
+        "    db.execute(q)",
+        "    if c:",
+        "        r = \"SELECT a FROM t -- printed\"",
+        "        print(r)",
+        "    else:",
+        "        r = \"SELECT b FROM t\"",
+        "        db.execute(r)",
+        "    try:",
+        "        s = \"SELECT a FROM t -- three\"",
+        "    except ValueError as error:",
+        "        s = \"SELECT 1\"",
+        "    db.execute(s)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          30
+        ],
+        [
+          "comment",
+          5,
+          30
+        ],
+        [
+          "comment",
+          14,
+          30
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "another object with the same name",
+      "file": "a.py",
+      "lines": [
+        "q = text = \"SELECT a FROM t -- shown\"",
+        "def one(*q, **text):",
+        "    db.execute(q)",
+        "    db.execute(text)",
+        "def two():",
+        "    with opened() as q:",
+        "        db.execute(q)",
+        "    import text",
+        "    db.execute(text)",
+        "def three():",
+        "    try:",
+        "        g()",
+        "    except E as q:",
+        "        db.execute(q)",
+        "    [db.execute(text) for text in rows]",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "methods and attributes of an unknown object are only listed",
+      "file": "a.py",
+      "lines": [
+        "class Db:",
+        "    text = \"SELECT a FROM t\"",
+        "    def write(self, q):",
+        "        self.db.execute(q)",
+        "class Log:",
+        "    text = \"SELECT b FROM t -- shown\"",
+        "def f(log, db):",
+        "    log.write(\"SELECT 1 -- shown\")",
+        "    db.execute(db.text)",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "texts changed before they run",
+      "file": "a.py",
+      "lines": [
+        "db.execute(SQL.replace(\"/*WHERE*/\", condition))",
+        "SQL = \"SELECT a FROM t /*WHERE*/\"",
+        "db.execute(SQL.replace(\"/*WHERE*/\", condition))",
+        "db.execute(\"SELECT a FROM %T% -- one\".replace(\"%T%\", name))",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          4,
+          31
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "sentences and expressions are not programs",
+      "file": "a.py",
+      "lines": [
+        "tool.execute(\"Update the docs -- then set the flag\\nand set the version\")",
+        "tool.execute(\"Select 3 options -- then stop\")",
+        "tool.execute(\"Select a color from the list below -- be brief\")",
+        "tool.execute(\"With this repository -- go.\\nTreat it as read only.\")",
+        "tool.execute(\"Delete from the list below -- then save\")",
+        "tree.evaluate(\"//div\")",
+        "calc.evaluate(\"7 // 2\")",
+        "page.evaluate(\"//div[@id=1]\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "sentences and expressions are not programs in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "agent.run(\"Select the best answer from the list below -- be concise\");",
+        "llm.query(\"With this repository -- go.\\nTreat it as read only.\");",
+        "document.evaluate(\"//div[@id=1]\", document);",
+        "function exec(prompt) { return llm(prompt); }",
+        "exec(\"Fix issue # 12\");",
+        "/a/.exec(\"ls # b\");",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a number sign after an unknown value",
+      "file": "a.py",
+      "lines": [
+        "os.system(f\"open {url}#section\")",
+        "os.system(\"nix build \" + path + \"#pkg\")",
+        "os.system(f\"echo {a} # why\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a number sign after an unknown value in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "import { execSync } from 'node:child_process';",
+        "execSync(`npm install ${repo}#${ref}`);",
+        "execSync(`ls ${a} # why`);",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          19
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "an interpreter name that is only an argument",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([\"grep\", \"-rl\", \"node\", \"-e\", \"f(); // TODO\"])",
+        "subprocess.run([\"timeout\", \"5\", \"node\", \"-e\", \"f(); // one\"])",
+        "subprocess.run([tool, \"--\", \"python3\", \"-c\", \"x = 1 # two\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          53
+        ]
+      ],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "positions in f-strings",
+      "file": "a.py",
+      "lines": [
+        "db.execute(f\"SELECT {a}, \\\"b\\\", {x['-- a']} -- one\\n FROM t\")",
+        "db.execute(f\"SELECT {a}, \" f'\"b\" -- two' \"\\n FROM t\")",
+        "db.execute(f\"SELECT {a}, \\",
+        "  b -- three\\n FROM t\")",
+        "db.execute(f\"SELECT '{{}}', \\t{f(')', {1: 2})} -- four\\n FROM t\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          45
+        ],
+        [
+          "comment",
+          2,
+          34
+        ],
+        [
+          "comment",
+          4,
+          5
+        ],
+        [
+          "comment",
+          5,
+          48
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "scopes of JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "const q = 'SELECT a FROM t -- shown';",
+        "if (a) { const q = 'SELECT a FROM t -- printed'; log(q); } else { const q = 'SELECT 1'; db.query(q); }",
+        "const f = ({ q }) => db.query(q);",
+        "try { g(); } catch (q) { db.query(q); }",
+        "const [x, y] = ['SELECT 1', 'SELECT 2 -- printed'];",
+        "db.query(x);",
+        "const { sql, help } = { sql: 'SELECT a FROM t -- one', help: 'SELECT b FROM t -- shown' };",
+        "db.query(sql);",
+        "let z = 'SELECT a FROM t -- printed';",
+        "z = 'SELECT b FROM t -- two';",
+        "db.query(z);",
+        "db.query('SELECT \"a-b\" FROM t' + ' -- three');",
+        "for (const s of ['SELECT a FROM t -- four', 'SELECT 1']) db.query(s);",
+        "class Store {",
+        "  text = 'SELECT a FROM t -- five';",
+        "  run() { db.query(this.text); this.play('SELECT b FROM t -- six'); }",
+        "  play(s) { db.query(s); }",
+        "}",
+        "const args = ['-e', 'f(); // seven'];",
+        "spawnSync('node', args);",
+        "page.$eval('a', 'f() // eight');",
+        "db.query('SELECT a,\\n\\tb -- nine\\n FROM t');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          7,
+          47
+        ],
+        [
+          "comment",
+          10,
+          22
+        ],
+        [
+          "comment",
+          12,
+          36
+        ],
+        [
+          "comment",
+          13,
+          35
+        ],
+        [
+          "comment",
+          15,
+          27
+        ],
+        [
+          "comment",
+          16,
+          59
+        ],
+        [
+          "comment",
+          19,
+          27
+        ],
+        [
+          "comment",
+          21,
+          22
+        ],
+        [
+          "comment",
+          22,
+          26
+        ]
+      ],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "default values and other ways to run a text",
+      "file": "a.py",
+      "lines": [
+        "def play(code=\"f(); // one\"):",
+        "    subprocess.run([\"node\", \"-e\", code])",
+        "play()",
+        "db.executemany(\"INSERT INTO t (a) VALUES (?) -- two\", rows)",
+        "page.eval_on_selector(\"// kept\", \"f(); // three\")",
+        "asyncio.create_subprocess_shell(\"ls # four\")",
+        "subprocess.run([\"node\", *[\"-e\", \"f(); // five\"]])",
+        "page.add_init_script(script=\"f(); // six\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          21
+        ],
+        [
+          "comment",
+          4,
+          46
+        ],
+        [
+          "comment",
+          5,
+          40
+        ],
+        [
+          "comment",
+          6,
+          37
+        ],
+        [
+          "comment",
+          7,
+          39
+        ],
+        [
+          "comment",
+          8,
+          35
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a local function named exec",
+      "file": "a.py",
+      "lines": [
+        "def exec(prompt):",
+        "    return prompt",
+        "exec(\"x = 1  # kept\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "SQL of ordinary shapes",
+      "file": "a.py",
+      "lines": [
+        "db.execute(\"UPDATE t SET a = 1 -- one\")",
+        "db.execute(\"UPDATE t AS u SET a = 1, b = 2 WHERE c = 3 -- two\")",
+        "db.execute(\"DELETE FROM t WHERE a = 1 -- three\")",
+        "db.execute(\"WITH x AS (SELECT 1) SELECT * FROM x -- four\")",
+        "db.execute(\"INSERT INTO s.t VALUES (1) -- five\")",
+        "db.execute(\"CREATE UNIQUE INDEX i ON t (a) -- six\")",
+        "db.execute(\"ALTER TABLE t ADD COLUMN a INTEGER -- seven\")",
+        "db.execute(\"PRAGMA journal_mode = WAL -- eight\")",
+        "db.execute(\"SELECT count(*) AS n -- nine\")",
+        "db.execute(\"CREATE TRIGGER g AFTER INSERT ON t BEGIN SELECT 1; END -- ten\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          32
+        ],
+        [
+          "comment",
+          2,
+          56
+        ],
+        [
+          "comment",
+          3,
+          39
+        ],
+        [
+          "comment",
+          4,
+          50
+        ],
+        [
+          "comment",
+          5,
+          40
+        ],
+        [
+          "comment",
+          6,
+          44
+        ],
+        [
+          "comment",
+          7,
+          48
+        ],
+        [
+          "comment",
+          8,
+          39
+        ],
+        [
+          "comment",
+          9,
+          34
+        ],
+        [
+          "comment",
+          10,
+          68
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a template literal in a file with CRLF line ends",
+      "file": "a.mjs",
+      "crlf": true,
+      "lines": [
+        "db.query(`SELECT a,",
+        "  b -- why",
+        "FROM t`);",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          5
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a branch that is not taken",
+      "file": "a.py",
+      "lines": [
+        "def f(c, db):",
+        "    q = \"SELECT 1\"",
+        "    if c:",
+        "        q = \"SELECT a FROM t -- printed\"",
+        "        print(q)",
+        "    else:",
+        "        db.execute(q)",
+        "def g(c, db):",
+        "    q = \"SELECT 1\"",
+        "    if c:",
+        "        q = \"SELECT a FROM t -- printed\"",
+        "        print(q)",
+        "        q = \"SELECT b FROM t\"",
+        "    db.execute(q)",
+        "def h(c, db):",
+        "    q = \"SELECT a FROM t -- printed\"",
+        "    print(q)",
+        "    if c:",
+        "        q = \"SELECT 1\"",
+        "        db.execute(q)",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a name with several values elsewhere is only listed",
+      "file": "a.py",
+      "lines": [
+        "def f(db):",
+        "    db.execute(Q)",
+        "Q = \"SELECT a FROM t -- shown\" + tail",
+        "Q = \"SELECT b FROM t\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "names of a class body stay in the class",
+      "file": "a.py",
+      "lines": [
+        "class A:",
+        "    q = \"SELECT a FROM t -- shown\"",
+        "    def f(self, db):",
+        "        db.execute(q)",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "an attribute with several values is only listed",
+      "file": "a.py",
+      "lines": [
+        "class A:",
+        "    def g(self):",
+        "        self.text = \"SELECT a FROM t -- shown\"",
+        "        self.text = \"SELECT 1\"",
+        "    def f(self, db):",
+        "        db.execute(self.text)",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "an unknown key is only listed",
+      "file": "a.py",
+      "lines": [
+        "def f(db, k):",
+        "    texts = {\"a\": \"SELECT a FROM t -- shown\", \"b\": \"SELECT 1\"}",
+        "    db.execute(texts[k])",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a known text beside an unknown list",
+      "file": "a.py",
+      "lines": [
+        "db.execute(\"SELECT a -- why\\nFROM t WHERE \" + \" AND \".join(parts))",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "doubt survives a combination",
+      "file": "a.py",
+      "lines": [
+        "class Db:",
+        "    text = \"SELECT a -- shown\\nFROM t\"",
+        "def f(db, c):",
+        "    db.execute(db.text + (\"\" if c else \" LIMIT 1\"))",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "every combination of two choices",
+      "file": "a.py",
+      "lines": [
+        "db.execute((\"SELECT 1 -\" if a else \"SELECT 1 \") + (\"1\" if b else \"- why\"))",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          23
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a list inside a list of arguments",
+      "file": "a.py",
+      "lines": [
+        "code = [\"f(); // why\"]",
+        "rest = [\"-e\", *code]",
+        "subprocess.run([\"node\", *rest])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          15
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "unpacked names",
+      "file": "a.py",
+      "lines": [
+        "def f(db, rows):",
+        "    first, *Q = rows",
+        "    db.execute(Q)",
+        "def g(db):",
+        "    *rest, q = \"SELECT 1\", \"SELECT b FROM t -- printed\", \"SELECT 2\"",
+        "    db.execute(q)",
+        "Q = \"SELECT a FROM t -- shown\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a comment between two parts of a text",
+      "file": "a.py",
+      "lines": [
+        "db.execute(\"SELECT 1 \"  # it's \"kept\"",
+        "           \", 2 -- why\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          25
+        ],
+        [
+          "comment",
+          2,
+          17
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a text whose places are unknown is reported at its start",
+      "file": "a.py",
+      "lines": [
+        "db.execute(f\"SELECT {a=}, 1 -- why\\n FROM t\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          12
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "block names and shared names of JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "function f(a) {",
+        "  const q = 'SELECT 1';",
+        "  if (a) { const q = 'SELECT a FROM t -- printed'; log(q); }",
+        "  db.query(q);",
+        "}",
+        "function g(a) {",
+        "  if (a) { var q = 'SELECT a FROM t -- why'; }",
+        "  db.query(q);",
+        "}",
+        "function h(a) {",
+        "  let q = 'SELECT 1';",
+        "  if (a) { q = 'SELECT a FROM t -- printed'; log(q); } else { db.query(q); }",
+        "}",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          7,
+          37
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "calls that run nothing in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "calc.evaluate('7 // 2');",
+        "db.query('SELECT a FROM t /*WHERE*/'.replace('/*WHERE*/', condition));",
+        "exec('ls # shown');",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "programs nested too deep are listed",
+      "file": "a.py",
+      "lines": [
+        "exec(\"exec(\\\"exec(\\\\\\\"exec(\\\\\\\\\\\\\\\"exec(\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"exec(\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"x = 1  # why\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\")\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\")\\\\\\\\\\\\\\\")\\\\\\\")\\\")\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 1,
+      "unproven": 0
+    },
+    {
+      "name": "a branch that leaves before the call",
+      "file": "a.py",
+      "lines": [
+        "def f(db, dry, rows):",
+        "    q = \"SELECT 1\"",
+        "    if dry:",
+        "        q = \"SELECT a FROM t -- shown\"",
+        "        print(q)",
+        "        return",
+        "    db.execute(q)",
+        "    for row in rows:",
+        "        r = \"SELECT 1\"",
+        "        if row:",
+        "            r = \"SELECT a FROM t -- shown\"",
+        "            print(r)",
+        "            continue",
+        "        elif dry:",
+        "            r = \"SELECT a FROM t -- one\"",
+        "        db.execute(r)",
+        "    while True:",
+        "        s = \"SELECT a FROM t -- shown\"",
+        "        if dry:",
+        "            s = \"SELECT a FROM t -- two\"",
+        "            break",
+        "    db.execute(s)",
+        "    if dry:",
+        "        t = \"SELECT a FROM t -- shown\"",
+        "        raise ValueError(t)",
+        "    else:",
+        "        t = \"SELECT 1\"",
+        "    db.execute(t)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          15,
+          34
+        ],
+        [
+          "comment",
+          20,
+          34
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a value set at the end of a loop",
+      "file": "a.py",
+      "lines": [
+        "def f(db, rows):",
+        "    q = \"SELECT 1\"",
+        "    for row in rows:",
+        "        db.execute(q)",
+        "        q = \"SELECT a FROM t -- one\"",
+        "    try:",
+        "        r = \"SELECT a FROM t -- two\"",
+        "        g()",
+        "        r = \"SELECT 1\"",
+        "    finally:",
+        "        db.execute(r)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          5,
+          30
+        ],
+        [
+          "comment",
+          7,
+          30
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a value replaced by an inner function is only listed",
+      "file": "a.py",
+      "lines": [
+        "def f(db):",
+        "    q = \"SELECT a FROM t -- shown\"",
+        "    def g():",
+        "        nonlocal q",
+        "        q = \"SELECT 1\"",
+        "    g()",
+        "    db.execute(q)",
+        "class S:",
+        "    text = \"SELECT a FROM t -- shown\"",
+        "    def run(self, db):",
+        "        db.execute(self.text)",
+        "S.text = \"SELECT 1\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "switch, exits and labels of JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "function f(a) {",
+        "  let q;",
+        "  switch (a) {",
+        "    case 'a': q = 'SELECT a FROM t -- shown'; log(q); break;",
+        "    case 'b': db.query(q); break;",
+        "    case 'c': q = 'SELECT a FROM t -- one';",
+        "    case 'd': db.query(q);",
+        "  }",
+        "  switch (a) {",
+        "    case 'a': q = 'SELECT a FROM t -- two'; break;",
+        "    default: q = 'SELECT a FROM t -- three';",
+        "  }",
+        "  db.query(q);",
+        "}",
+        "function g(a) {",
+        "  let q = 'SELECT 1';",
+        "  if (a) { q = 'SELECT a FROM t -- shown'; log(q); return; }",
+        "  db.query(q);",
+        "  outer: for (const b of a) {",
+        "    q = 'SELECT 1';",
+        "    for (const c of b) { if (c) { q = 'SELECT a FROM t -- shown'; log(q); continue outer; } }",
+        "    db.query(q);",
+        "  }",
+        "  q = 'SELECT 1';",
+        "  do { db.query(q); q = 'SELECT a FROM t -- four'; } while (a);",
+        "  try { q = 'SELECT a FROM t -- shown'; log(q); throw g; } catch { q = 'SELECT 1'; }",
+        "  db.query(q);",
+        "}",
+        "function h() {",
+        "  let q = 'SELECT a FROM t -- shown';",
+        "  const reset = () => { q = 'SELECT 1'; };",
+        "  reset();",
+        "  db.query(q);",
+        "}",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          6,
+          36
+        ],
+        [
+          "comment",
+          10,
+          36
+        ],
+        [
+          "comment",
+          11,
+          35
+        ],
+        [
+          "comment",
+          25,
+          42
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a prompt that looks like SQL is only listed",
+      "file": "a.py",
+      "lines": [
+        "agent.execute(\"Select the first item from the list -- do not scroll\")",
+        "db.execute(\"select a from t -- one\")",
+        "runner.execute(\"SELECT a FROM t -- two\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          29
+        ],
+        [
+          "comment",
+          3,
+          33
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a method that does not name a database",
+      "file": "a.mjs",
+      "lines": [
+        "agent.run('Select the first item from the list -- do not scroll');",
+        "cache.get('SELECT a FROM t -- shown');",
+        "/--.*$/.exec('SELECT a FROM t -- kept');",
+        "this.db.run('SELECT a FROM t -- one');",
+        "pool.query('select a from t -- two');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          4,
+          30
+        ],
+        [
+          "comment",
+          5,
+          29
+        ]
+      ],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "texts that hold a command without running it are only listed",
+      "file": "a.py",
+      "lines": [
+        "print(\"python3\", \"-c\", \"x = 1 # shown\")",
+        "EXAMPLE = (\"node\", \"-e\", \"f(); // shown\")",
+        "assert args == [\"bash\", \"-c\", \"ls # shown\"]",
+        "subprocess.run([\"sudo\", \"grep\", \"-rl\", \"node\", \"-e\", \"f(); // shown\"])",
+        "subprocess.run([LUA, \"-e\", \"x = 7 // 2\\nprint(x)\"])",
+        "subprocess.run([\"sudo\", \"-n\", \"env\", \"A=1\", \"node\", \"-e\", \"f(); // one\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          6,
+          65
+        ]
+      ],
+      "unread": 0,
+      "unproven": 5
+    },
+    {
+      "name": "an expectation is not a call",
+      "file": "a.mjs",
+      "lines": [
+        "import { spawn } from 'node:child_process';",
+        "expect(spawn).toHaveBeenCalledWith('node', ['-e', 'f(); // shown']);",
+        "spawn('node', ['-e', 'f(); // one']);",
+        "cp.exec('ls # two');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          28
+        ],
+        [
+          "comment",
+          4,
+          13
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a name that only contains page or handle is only listed",
+      "file": "a.py",
+      "lines": [
+        "table.evaluate(\"total // 100\")",
+        "request_handler.evaluate(\"amount // 100 > 3\")",
+        "sandbox.execute_script(\"half = total // 2\")",
+        "self.page.evaluate(\"f() // one\")",
+        "popup_page.evaluate(\"f() // two\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          4,
+          25
+        ],
+        [
+          "comment",
+          5,
+          26
+        ]
+      ],
+      "unread": 0,
+      "unproven": 3
+    },
+    {
+      "name": "a multi-line f-string",
+      "file": "a.py",
+      "lines": [
+        "HELP = f\"\"\"",
+        "Usage: {'a' if x else 'b'}",
+        "\"\"\"",
+        "db.execute(f\"\"\"SELECT 1, -- one",
+        "{'2'}\"\"\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          4,
+          26
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a multi-line f-string at the end",
+      "file": "a.py",
+      "lines": [
+        "HELP = f\"\"\"",
+        "Usage: {'a' if x else 'b'}",
+        "\"\"\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "an indented program",
+      "file": "a.py",
+      "lines": [
+        "import textwrap",
+        "CODE = textwrap.dedent(\"\"\"",
+        "    x = 1  # one",
+        "",
+        "    def f():",
+        "    \\treturn \"é\"  # two",
+        "\"\"\")",
+        "subprocess.run([sys.executable, \"-c\", CODE])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          12
+        ],
+        [
+          "comment",
+          6,
+          19
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a list built step by step",
+      "file": "a.py",
+      "lines": [
+        "def f(db, a):",
+        "    parts = [\"SELECT 1 -- one\"]",
+        "    parts.append(\", 2 -- two\")",
+        "    if a:",
+        "        parts.append(\", 3 -- three\")",
+        "    parts.extend([\", 4 -- four\"])",
+        "    db.execute(\"\\n\".join(parts))",
+        "    subprocess.run([\"bash\"] + [\"-c\", \"ls # five\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          24
+        ],
+        [
+          "comment",
+          3,
+          23
+        ],
+        [
+          "comment",
+          5,
+          27
+        ],
+        [
+          "comment",
+          6,
+          24
+        ],
+        [
+          "comment",
+          8,
+          42
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "strip with characters is only listed",
+      "file": "a.py",
+      "lines": [
+        "exec(\"# x = 1\".lstrip(\"# \"))",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "indexes, keys and other forms of names",
+      "file": "a.py",
+      "lines": [
+        "class A:",
+        "    @staticmethod",
+        "    def play(db, q):",
+        "        db.execute(q)",
+        "    def go(self, db):",
+        "        self.play(db, \"SELECT a FROM t -- one\")",
+        "def f(db):",
+        "    q = (\"SELECT 1\", \"SELECT 2\", \"SELECT a FROM t -- two\")",
+        "    db.execute(q[-1])",
+        "    d = {\"a\": \"SELECT a FROM t -- shown\", \"a\": \"SELECT 1\"}",
+        "    db.execute(d[\"a\"])",
+        "    x = \"é\"; db.execute(\"SELECT a -- three\\nFROM t\")",
+        "    db.execute(f\"SELECT {a:>{b}} -- four\\nFROM t\")",
+        "    del q",
+        "    db.execute(q)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          6,
+          40
+        ],
+        [
+          "comment",
+          8,
+          51
+        ],
+        [
+          "comment",
+          12,
+          35
+        ],
+        [
+          "comment",
+          13,
+          34
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "other forms of names in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "let q = 'SELECT 1';",
+        "q += ' -- one\\n, 2';",
+        "db.query(q);",
+        "const o = { text: 'SELECT a FROM t -- shown' };",
+        "o.text = 'SELECT 1';",
+        "db.query(o.text);",
+        "function f({ sql }) { db.query(sql); }",
+        "f({ sql: 'SELECT a FROM t -- two', help: 'SELECT a FROM t -- shown' });",
+        "const parts = [];",
+        "parts.push('SELECT 1 -- three');",
+        "db.query(parts.join('\\n'));",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          8
+        ],
+        [
+          "comment",
+          8,
+          27
+        ],
+        [
+          "comment",
+          10,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a program given to a container",
+      "file": "a.py",
+      "lines": [
+        "subprocess.run([tool, \"exec\", \"-u\", \"1000\", name, \"--\", \"python3\", \"-c\", \"x = 1 # one\"])",
+        "subprocess.run([\"rg\", \"--\", \"node\", \"-e\", \"f(); // shown\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          81
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "client and interpreter names among the arguments of shell commands",
+      "file": "a.sh",
+      "lines": [
+        "echo psql -c \"SELECT 1 -- shown\"",
+        "grep -rn sqlite3 \"SELECT 1 -- shown\"",
+        "git commit -m psql -m \"SELECT 1 -- shown\"",
+        "echo python3 -c 'x = 1 # shown'",
+        "sudo -u bob psql -c \"SELECT 1 -- one\"",
+        "timeout 5 python3 -c 'x = 1 # two'",
+        "sudo -u bob python3 -c 'x = 1 # three'",
+        "cat <<EOF",
+        "$(date)",
+        "EOF",
+        "if A=1 node -e 'f(); // four'; then ls; fi",
+        "python3 -c \"x = '$A' # listed\"",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          5,
+          31
+        ],
+        [
+          "comment",
+          6,
+          29
+        ],
+        [
+          "comment",
+          7,
+          31
+        ],
+        [
+          "comment",
+          11,
+          22
+        ]
+      ],
+      "unread": 1,
+      "unproven": 0
+    },
+    {
+      "name": "a README command that only shows a client",
+      "file": "a.md",
+      "lines": [
+        "# Demo",
+        "",
+        "```sh",
+        "echo psql -c \"SELECT 1 -- shown\"",
+        "```",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a name that receives another object",
+      "file": "a.py",
+      "lines": [
+        "def f(db):",
+        "    q = \"SELECT a FROM t -- shown\"",
+        "    print(q)",
+        "    with opened() as q:",
+        "        db.execute(q)",
+        "    r = \"SELECT a FROM t -- shown\"",
+        "    try:",
+        "        g(r)",
+        "    except ValueError as r:",
+        "        db.execute(r)",
+        "    s = \"SELECT a FROM t -- shown\"",
+        "    print(s)",
+        "    a, *s = rows",
+        "    db.execute(s)",
+        "    t = \"SELECT a FROM t -- shown\"",
+        "    print(t)",
+        "    del t",
+        "    db.execute(t)",
+        "def g(db, *q):",
+        "    db.execute(q)",
+        "g(db, \"SELECT a FROM t -- shown\")",
+        "db.execute(f\"SELECT 1 {'-- shown':.1}\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a key replaced later is only listed",
+      "file": "a.py",
+      "lines": [
+        "def f(db):",
+        "    d = {\"a\": \"SELECT a FROM t -- shown\"}",
+        "    d[\"a\"] = \"SELECT 1\"",
+        "    db.execute(d[\"a\"])",
+        "    runner.run([\"node\", \"-e\", \"f(); // shown\"])",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "continue, finally and dead code",
+      "file": "a.py",
+      "lines": [
+        "def f(db, rows):",
+        "    q = \"SELECT 1\"",
+        "    for row in rows:",
+        "        db.execute(q)",
+        "        if row:",
+        "            q = \"SELECT a FROM t -- one\"",
+        "            continue",
+        "        q = \"SELECT 1\"",
+        "def g(db):",
+        "    q = \"SELECT a FROM t -- shown\"",
+        "    try:",
+        "        return q",
+        "    finally:",
+        "        h()",
+        "    db.execute(q)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          6,
+          34
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "continue, do, finally and dead code of JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "import { execSync } from 'node:child_process';",
+        "function f(rows) {",
+        "  let q = 'SELECT 1';",
+        "  for (const row of rows) {",
+        "    db.query(q);",
+        "    if (row) { q = 'SELECT a FROM t -- one'; continue; }",
+        "    q = 'SELECT 1';",
+        "  }",
+        "}",
+        "function g(a) {",
+        "  let q = 'SELECT a FROM t -- shown';",
+        "  log(q);",
+        "  do { q = 'SELECT a FROM t -- two'; } while (a);",
+        "  db.query(q);",
+        "  q = 'SELECT a FROM t -- shown';",
+        "  log(q);",
+        "  if (a) { q = 'SELECT 1'; } else { q = 'SELECT 2'; }",
+        "  db.query(q);",
+        "  try { q = 'SELECT a FROM t -- three'; h(); q = 'SELECT 1'; } catch { h(); }",
+        "  db.query(q);",
+        "}",
+        "function k() {",
+        "  const q = 'SELECT a FROM t -- shown';",
+        "  try { return q; } finally { h(); }",
+        "  db.query(q);",
+        "}",
+        "const example = ['node', '-e', 'f(); // shown'];",
+        "shell.exec('ls # shown');",
+        "runner.query('select the first item from the list -- shown');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          6,
+          37
+        ],
+        [
+          "comment",
+          13,
+          29
+        ],
+        [
+          "comment",
+          19,
+          30
+        ]
+      ],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "a jump outside a loop",
+      "file": "a.py",
+      "lines": [
+        "if a:",
+        "    break",
+        "x = 1",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a jump outside a loop in a document",
+      "file": "a.md",
+      "lines": [
+        "# Demo",
+        "",
+        "```python",
+        "if not rows:",
+        "    continue",
+        "```",
+        "",
+        "```js",
+        "continue;",
+        "```",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "finally and exits",
+      "file": "a.py",
+      "lines": [
+        "def f(db, dry):",
+        "    try:",
+        "        q = \"SELECT a FROM t -- shown\"",
+        "        print(q)",
+        "        q = \"SELECT 1\"",
+        "    finally:",
+        "        r = \"SELECT a FROM t -- one\"",
+        "    db.execute(q)",
+        "    db.execute(r)",
+        "    if dry:",
+        "        q = \"SELECT a FROM t -- shown\"",
+        "        print(q)",
+        "        sys.exit(0)",
+        "    db.execute(q)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          7,
+          30
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "finally and exits of JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "function f(dry) {",
+        "  let q, r;",
+        "  try { q = 'SELECT a FROM t -- shown'; log(q); q = 'SELECT 1'; } finally { r = 'SELECT a FROM t -- one'; }",
+        "  db.query(q);",
+        "  db.query(r);",
+        "  if (dry) { q = 'SELECT a FROM t -- shown'; log(q); process.exit(0); }",
+        "  db.query(q);",
+        "}",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          98
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "an expected call is only listed",
+      "file": "a.py",
+      "lines": [
+        "from unittest.mock import call",
+        "run.assert_called_once_with(\"ls # shown\", shell=True)",
+        "assert m.mock_calls == [call([\"bash\", \"-c\", \"ls # shown\"])]",
+        "session.execute(\"Select the first item from the list -- shown\")",
+        "element.evaluate(\"a//b\")",
+        ""
+      ],
+      "status": "clean",
+      "findings": [],
+      "unread": 0,
+      "unproven": 4
+    },
+    {
+      "name": "imported launchers",
+      "file": "a.py",
+      "lines": [
+        "from subprocess import check_output as out, run",
+        "import subprocess as s",
+        "run([\"bash\", \"-c\", \"ls # one\"])",
+        "out([\"bash\", \"-c\", \"ls # two\"])",
+        "s.run(\"ls # three\", shell=True)",
+        "play = lambda q: db.execute(q)",
+        "play(\"SELECT a FROM t -- four\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          3,
+          24
+        ],
+        [
+          "comment",
+          4,
+          24
+        ],
+        [
+          "comment",
+          5,
+          11
+        ],
+        [
+          "comment",
+          7,
+          23
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "lists and dictionaries changed in place are only listed",
+      "file": "a.py",
+      "lines": [
+        "def f(db):",
+        "    a = [\"SELECT a FROM t -- shown\", \"SELECT 1\"]",
+        "    a.pop(0)",
+        "    db.execute(a[0])",
+        "    d = {\"q\": \"SELECT a FROM t -- shown\"}",
+        "    d.update(q=\"SELECT 1\")",
+        "    db.execute(d[\"q\"])",
+        "class A:",
+        "    SQL = \"SELECT a FROM t -- shown\"",
+        "    def run(self, db):",
+        "        db.execute(self.SQL)",
+        "class B(A):",
+        "    pass",
+        "class C(B):",
+        "    SQL = \"SELECT 1\"",
+        "class D:",
+        "    SQL = \"SELECT a FROM t -- one\"",
+        "    def run(self, db):",
+        "        db.execute(self.SQL)",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          17,
+          28
+        ]
+      ],
+      "unread": 0,
+      "unproven": 3
+    },
+    {
+      "name": "lists and objects changed in place are only listed in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "const a = ['SELECT a FROM t -- shown', 'SELECT 1'];",
+        "a.shift();",
+        "db.query(a[0]);",
+        "const o = { q: 'SELECT a FROM t -- shown' };",
+        "Object.assign(o, { q: 'SELECT 1' });",
+        "db.query(o.q);",
+        "class A { text = 'SELECT a FROM t -- shown'; run() { db.query(this.text); } }",
+        "class B extends A { text = 'SELECT 1'; }",
+        "require('child_process').execSync('ls # one');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          9,
+          39
+        ]
+      ],
+      "unread": 0,
+      "unproven": 3
+    },
+    {
+      "name": "a replaced function is only listed",
+      "file": "a.py",
+      "lines": [
+        "import os, subprocess",
+        "from subprocess import run",
+        "def play(run):",
+        "    run([\"bash\", \"-c\", \"ls # shown\"])",
+        "def show(os):",
+        "    os.system(\"ls # shown\")",
+        "run([\"bash\", \"-c\", \"ls # one\"])",
+        "os.system(\"ls # two\")",
+        "def later():",
+        "    exec(\"x = 1 # shown\")",
+        "exec = print",
+        "subprocess.call = print",
+        "subprocess.call([\"bash\", \"-c\", \"ls # shown\"])",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          7,
+          24
+        ],
+        [
+          "comment",
+          8,
+          15
+        ]
+      ],
+      "unread": 0,
+      "unproven": 4
+    },
+    {
+      "name": "a replaced function is only listed in JavaScript",
+      "file": "a.js",
+      "lines": [
+        "const { execSync, exec: play } = require('child_process');",
+        "const exec = require('util').promisify(play);",
+        "const eval = console.log;",
+        "eval('let x = 1; // shown');",
+        "function show(spawn) { spawn('bash', ['-c', 'ls # shown']); }",
+        "execSync('ls # one');",
+        "exec('ls # two');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          6,
+          14
+        ],
+        [
+          "comment",
+          7,
+          10
+        ]
+      ],
+      "unread": 0,
+      "unproven": 2
+    },
+    {
+      "name": "code after an exit does not run",
+      "file": "a.py",
+      "lines": [
+        "import sys, pytest",
+        "def f():",
+        "    return",
+        "    exec(\"x = 1 # shown\")",
+        "def g():",
+        "    while True:",
+        "        exec(\"x = 1 # one\")",
+        "    exec(\"x = 1 # shown\")",
+        "def h():",
+        "    with pytest.raises(SystemExit):",
+        "        sys.exit(1)",
+        "    exec(\"x = 1 # two\")",
+        "    with open(\"a\") as a:",
+        "        raise ValueError",
+        "    exec(\"x = 1 # shown\")",
+        "def play(code):",
+        "    exec(code)",
+        "def j():",
+        "    return",
+        "    play(\"x = 1 # shown\")",
+        "def i(a):",
+        "    if a:",
+        "        return",
+        "    exec(\"x = 1 # three\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          7,
+          21
+        ],
+        [
+          "comment",
+          12,
+          17
+        ],
+        [
+          "comment",
+          24,
+          17
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "code after an exit does not run in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "function f() { return g(); eval('let x = 1; // shown'); function g() { eval('let x = 1; // one'); } }",
+        "function h(a) { if (a) return; eval('let x = 1; // two'); }",
+        "function play(code) { eval(code); }",
+        "function j() { return; play('let x = 1; // shown'); }",
+        "function i(a) { while (true) { if (a) throw a; } eval('let x = 1; // shown'); }",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          89
+        ],
+        [
+          "comment",
+          2,
+          49
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "repeated texts",
+      "file": "a.py",
+      "lines": [
+        "exec(\"x = 1 # shown\\n\" * 0)",
+        "exec(0 * \"x = 1 # shown\\n\")",
+        "exec(\"x = 1 # shown\\n\" * n)",
+        "exec(\"x = 1 # one\\n\" * 2)",
+        "exec(2 * \"x = 1 # two\\n\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          4,
+          13
+        ],
+        [
+          "comment",
+          5,
+          17
+        ]
+      ],
+      "unread": 0,
+      "unproven": 1
+    },
+    {
+      "name": "a program that holds only a comment",
+      "file": "a.py",
+      "lines": [
+        "import subprocess",
+        "exec(\"# one\")",
+        "subprocess.run([\"node\", \"-e\", \"// two\"])",
+        "page.evaluate(\"//div[@id=1]\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          7
+        ],
+        [
+          "comment",
+          3,
+          32
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a program that holds only a comment in JavaScript",
+      "file": "a.js",
+      "lines": [
+        "eval('// one');",
+        "new Function('a', '/* two */');",
+        "page.evaluate('//div');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          7
+        ],
+        [
+          "comment",
+          2,
+          20
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "short statements of a database",
+      "file": "a.py",
+      "lines": [
+        "db = sqlite3.connect(\":memory:\")",
+        "db.execute(\"SELECT NULL -- one\")",
+        "db.execute(\"vacuum -- two\")",
+        "db.execute(\"select -1 -- three\")",
+        "tool.execute(\"SELECT NULL -- listed by no rule\")",
+        "tool.execute(\"Set the table -- then sit\")",
+        "db.execute(\"Set the big round table -- then sit\")",
+        "db.execute(\"Go to the table -- then sit\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          25
+        ],
+        [
+          "comment",
+          3,
+          20
+        ],
+        [
+          "comment",
+          4,
+          23
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "short statements of a database in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "db.query('select null -- one');",
+        "pool.run('Set the table -- then sit');",
+        "tool.query('Set the table -- then sit');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          23
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a function known by another name",
+      "file": "a.py",
+      "lines": [
+        "def f():",
+        "    return \"x = 1 # one\"",
+        "g = f",
+        "exec(g())",
+        "def run(make):",
+        "    exec(make())",
+        "run(lambda: \"x = 1 # two\")",
+        "again = run",
+        "again(lambda: \"x = 1 # three\")",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          2,
+          19
+        ],
+        [
+          "comment",
+          7,
+          20
+        ],
+        [
+          "comment",
+          9,
+          22
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    },
+    {
+      "name": "a function known by another name in JavaScript",
+      "file": "a.mjs",
+      "lines": [
+        "function f() { return 'let x = 1; // one'; }",
+        "const g = f;",
+        "eval(g());",
+        "function run(make) { eval(make()); }",
+        "run(() => 'let x = 1; // two');",
+        "const again = run;",
+        "again(() => 'let x = 1; // three');",
+        ""
+      ],
+      "status": "violations",
+      "findings": [
+        [
+          "comment",
+          1,
+          35
+        ],
+        [
+          "comment",
+          5,
+          23
+        ],
+        [
+          "comment",
+          7,
+          25
+        ]
+      ],
+      "unread": 0,
+      "unproven": 0
+    }
+  ]
 }

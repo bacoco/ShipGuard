@@ -65,9 +65,9 @@ function expanded({ text, marks }) {
   const out = [];
   for (const [index, piece] of text.split(expression).entries()) {
     const inserted = index % 2 === 1;
-    const line = (marks[out.length] ?? marks.at(-1))[0];
+    const [line] = marks[out.length] ?? marks.at(-1) ?? [];
     if (!inserted && piece.includes('${{')) invalid('workflow-expression', { line });
-    if (inserted && piece.match(/'[^']*'/g)?.some(item => !plainLiteral.test(item.slice(1, -1)))) unclear('workflow-insert', { line });
+    if (inserted && piece.match(/'(?:[^']|'')*'/g)?.some(item => !plainLiteral.test(item.slice(1, -1)))) unclear('workflow-insert', { line });
     for (const [offset, character] of [...piece].entries()) {
       out.push({ character: !inserted ? character : offset ? 'x' : '$', inserted, at: marks[out.length] });
     }
