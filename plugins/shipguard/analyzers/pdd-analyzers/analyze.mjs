@@ -5,6 +5,7 @@ import { basename, extname, join } from 'node:path';
 import * as javascript from './lib/javascript.mjs';
 import * as rust from './lib/rust.mjs';
 import * as shell from './lib/shell.mjs';
+import * as compose from './lib/compose.mjs';
 import * as sql from './lib/sql.mjs';
 import * as json from './lib/json.mjs';
 import * as markdown from './lib/markdown.mjs';
@@ -53,18 +54,23 @@ function inspect(path) {
   const category = categories[language];
   if (category !== 'code' && text.startsWith('#!')) return { ...entry, language, category, status: 'indeterminate', reason: say('interpreter-line', { category }) };
   if (category !== 'code' && mode & 0o111) return { ...entry, language, category, status: 'indeterminate', reason: say('executable', { category }) };
-  return { ...entry, language, category, extension: languages[extension] ? extension : '.js', text };
+  const composed = language === 'yaml' && /(^|[._-])compose([._-]|$)/i.test(basename(path, extname(path)));
+  return { ...entry, language, category, composed, extension: languages[extension] ? extension : '.js', text };
 }
 
 function python(units) {
   if (!units.length) return [];
   const run = spawnSync('python3', ['-I', '-B', join(here, 'python', 'analyze.py')], {
-    input: JSON.stringify(units.map(({ language, text }) => ({ language, text }))),
+    input: JSON.stringify(units.map(({ language, text, composed = false }) => ({ language, text, composed }))),
     encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000,
   });
   if (run.error?.code === 'ENOENT') return units.map(() => ({ status: 'unavailable', reason: say('python-missing') }));
   if (run.error || run.status !== 0) return units.map(() => ({ status: 'failed', reason: say('python-failed', { error: (run.error?.message ?? run.stderr).trim().split('\n').pop() }) }));
-  return JSON.parse(run.stdout);
+  return JSON.parse(run.stdout).map(({ commands, ...result }) => {
+    if (!commands?.length) return result;
+    const { status, reason, regions } = compose.read(commands);
+    return { ...result, regions, ...(rank(status) > rank(result.status) ? { status, reason } : {}) };
+  });
 }
 
 async function single(unit) {
@@ -90,10 +96,7 @@ async function analyzeUnits(units) {
 }
 
 function merge(entry, part, label, region = null) {
-  const shift = item => {
-    if (!region) return item;
-    return { ...item, line: item.line + region.line - 1, column: item.column + (region.offsets[item.line - 1] ?? 0) };
-  };
+  const shift = item => (region ? { ...item, ...region.at(item.line, item.column) } : item);
   entry.findings.push(...(part.findings ?? []).map(shift));
   entry.inventory.push(...(part.inventory ?? []).map(shift));
   if (rank(part.status) > rank(entry.status)) {
@@ -106,8 +109,13 @@ const blockLanguages = [['python', '.py', false], ['javascript', '.js', false], 
 const written = /^(--|\/\/|\/\*)(\s|$)/u;
 
 function place(region, parent) {
-  if (!parent) return region;
-  return { ...region, line: parent.line + region.line - 1, offsets: region.offsets.map((offset, index) => offset + (parent.offsets[region.line - 1 + index] ?? 0)) };
+  const own = region.at ?? ((line, column) => ({ line: region.line + line - 1, column: column + (region.offsets[line - 1] ?? 0) }));
+  if (!parent) return { ...region, at: own };
+  const at = (line, column) => {
+    const inner = own(line, column);
+    return parent.at(inner.line, inner.column);
+  };
+  return { ...region, line: parent.at(region.line, 1).line, at };
 }
 
 function descend(entry, { regions = [], blocks = [] }, parent) {
@@ -157,7 +165,7 @@ async function run(args) {
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
     if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';
   }
-  const files = entries.map(({ text, extension, ...entry }) => entry);
+  const files = entries.map(({ text, extension, composed, ...entry }) => entry);
   const worst = Math.max(...files.map(file => rank(file.status)));
   return { code: worst === 5 ? 2 : worst === 4 ? 3 : worst === 2 ? 1 : 0, report: { schema: 'pdd-analyzers/1', analyzer: identity, files } };
 }

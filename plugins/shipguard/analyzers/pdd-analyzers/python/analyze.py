@@ -312,7 +312,109 @@ def python(text):
     return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory}
 
 
-def yaml_check(text):
+def aligned(text, token):
+    end = token.end_mark.index
+    cursor, block = token.start_mark.index, token.style in ("|", ">")
+    indent = None
+    if block and not token.value:
+        return []
+    if block:
+        header = text[cursor:end].split("\n", 1)[0]
+        body = [line for line in text[cursor:end].split("\n")[1:] if line.strip()]
+        if not body or any(character.isdigit() for character in header.split("#")[0]):
+            return None
+        indent = len(body[0]) - len(body[0].lstrip(" "))
+        cursor += len(header) + 1
+    elif token.style:
+        return None
+
+    def margin(index):
+        stop = index
+        while stop < end and text[stop] in " \t" and (indent is None or (text[stop] == " " and stop - index < indent)):
+            stop += 1
+        return stop
+
+    marks, fresh = [], block
+    cursor = margin(cursor) if block else cursor
+    for character in token.value:
+        while fresh and character != "\n" and cursor < end and text[cursor] == "\n":
+            cursor = margin(cursor + 1)
+        folded = character == " " and not fresh and text[cursor:cursor + 1] == "\n"
+        if cursor >= end or not (folded or text[cursor] == character):
+            return None
+        marks.append(cursor)
+        fresh = text[cursor] == "\n"
+        cursor = margin(cursor + 1) if fresh else cursor + 1
+    return marks
+
+
+def compose_commands(yaml, text, document, tokens, at):
+    prefix = "tag:yaml.org,2002:"
+    shared, seen, stack = set(), {id(document)}, [document]
+    while stack:
+        node = stack.pop()
+        children = [child for pair in node.value for child in pair] if isinstance(node, yaml.MappingNode) else node.value if isinstance(node, yaml.SequenceNode) else []
+        for child in children:
+            if id(child) in seen:
+                shared.add(id(child))
+            else:
+                seen.add(id(child))
+                stack.append(child)
+
+    def fields(node):
+        if not isinstance(node, yaml.MappingNode) or node.tag != prefix + "map" or id(node) in shared:
+            return {}
+        names = [key.value for key, _ in node.value]
+        if any(not isinstance(key, yaml.ScalarNode) for key, _ in node.value) or len(set(names)) != len(names):
+            return {}
+        return {key.value: value for key, value in node.value if key.tag == prefix + "str"}
+
+    spans = {token.start_mark.index: token for token in tokens}
+    explained = set()
+
+    def part(node, split):
+        start = node.start_mark.index
+        entry = dict(text=node.value, split=split, marks=None, **at(start))
+        if start in spans:
+            marks = aligned(text, spans[start])
+            if marks is None:
+                return None
+            entry["marks"] = [[place["line"], place["column"]] for place in map(at, marks)]
+        return entry
+
+    def parts(node):
+        if node is None or (isinstance(node, yaml.ScalarNode) and node.tag == prefix + "null"):
+            return []
+        if isinstance(node, yaml.ScalarNode):
+            return [part(node, True)]
+        if isinstance(node, yaml.SequenceNode) and node.tag == prefix + "seq" and id(node) not in shared:
+            return [part(item, False) if isinstance(item, yaml.ScalarNode) else None for item in node.value]
+        return [None]
+
+    commands = []
+
+    def keep(form, items):
+        if None not in items and any(item["marks"] is not None for item in items):
+            commands.append(dict(form=form, parts=items))
+            explained.update((item["line"], item["column"]) for item in items if item["marks"] is not None)
+
+    for name, node in fields(fields(document).get("services")).items():
+        service = fields(node) if name != "<<" else {}
+        keep("exec", parts(service.get("entrypoint")) + parts(service.get("command")))
+        health = fields(service.get("healthcheck"))
+        disabled = health.get("disable")
+        test = health.get("test") if disabled is None or (isinstance(disabled, yaml.ScalarNode) and disabled.value.lower() == "false") else None
+        items = parts(test)
+        if isinstance(test, yaml.ScalarNode):
+            keep("shell", items)
+        elif items and items[0] and items[0]["text"] == "CMD":
+            keep("exec", items[1:])
+        elif len(items) == 2 and items[0] and items[0]["text"] == "CMD-SHELL":
+            keep("shell", items[1:])
+    return commands, explained
+
+
+def yaml_check(text, composed):
     try:
         import yaml
     except ImportError:
@@ -360,6 +462,7 @@ def yaml_check(text):
 
     cursor = 0
     embedded = []
+    spanning = []
     for token in tokens:
         start = token.start_mark.index
         if start > cursor:
@@ -378,6 +481,7 @@ def yaml_check(text):
                 gap(header, stop)
             if token.style in ("|", ">") or token.start_mark.line != token.end_mark.line:
                 embedded.append(at(start))
+                spanning.append(token)
             if has_space(token.value):
                 inventory.append(dict(kind="literal", length=token.end_mark.index - start, **at(start)))
     gap(cursor, len(text))
@@ -387,10 +491,14 @@ def yaml_check(text):
     if any(not isinstance(document, (yaml.MappingNode, yaml.SequenceNode)) for document in documents):
         return {"status": "indeterminate", "reason": say("yaml-root"),
                 "findings": findings, "inventory": inventory}
-    if embedded:
-        return {"status": "indeterminate", "findings": findings, "inventory": inventory,
-                "reason": say("multi-line", line=embedded[0]["line"])}
-    return {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory}
+    commands, explained = [], set()
+    if composed and embedded and len(documents) == 1:
+        commands, explained = compose_commands(yaml, text, documents[0], spanning, at)
+    result = {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory, "commands": commands}
+    unread = [place for place in embedded if (place["line"], place["column"]) not in explained]
+    if unread:
+        result.update(status="indeterminate", reason=say("multi-line", line=unread[0]["line"]))
+    return result
 
 
 ACTING = (ast.Call, ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign,
@@ -425,7 +533,7 @@ def main():
             elif request["language"] == "python-program":
                 results.append(python_program(request["text"]))
             else:
-                results.append(yaml_check(request["text"]))
+                results.append(yaml_check(request["text"], request.get("composed", False)))
         except RecursionError:
             results.append({"status": "indeterminate", "reason": say("too-nested")})
     json.dump(results, sys.stdout)

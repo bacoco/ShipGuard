@@ -721,6 +721,53 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 - **Six-module table:** now native `###` sections with the same text.
 - **`audit-results.toon` sample:** shown as three lines of inline code separated by Markdown hard line breaks, each line identical byte for byte. A fenced block cannot be used: an unlabeled, `text` or `console` block is probed as shell, and its `# bugs[…]` header reads as a comment, which leaves the file indeterminate. The `#` header is required data per `sg-code-audit/references/output-schema.md`.
 
+## D24. A Compose command on several lines is read as Compose reads it
+
+Requester's goal: the commit check blocked the migration of a project because two Compose files hold commands written on several lines. No comment was left in them. The check accepts only `clean` and `uncovered`, so `indeterminate` refuses the commit.
+
+- Cause: `yaml_check` in `python/analyze.py` marked every scalar on several lines `indeterminate`, without looking at the key that holds it (D9). The refusal was right for an unknown consumer, but Compose documents what it does with `command`, `entrypoint` and `healthcheck.test`.
+- Sources read: `types/command.go`, `types/healthcheck.go` and `template/template.go` of `compose-spec/compose-go`, and `shellwords.go` of `mattn/go-shellwords` v1.0.12, the version pinned by `compose-go`. A command string is split into arguments without a shell; `#` is an ordinary character there; an unquoted `;`, `&`, `|`, `<` or `>` ends the reading and the rest is dropped; a health check string is run by `CMD-SHELL`. No Docker was available on the development host, so Compose itself was not run.
+
+| Case, fictional content | 0.13.2 | Now (0.14.0) |
+|---|---|---|
+| `command: >` with `serve demo`, `--port 8000` | `indeterminate` | `clean` |
+| Same with `--color '#ffaa00'`, `--anchor page#top` | `indeterminate` | `clean` |
+| `entrypoint: [/bin/sh, -c, \|…]` with a guard script | `indeterminate` | `clean` |
+| Same script with `# why` | `indeterminate`, comment not reported | `comment` at its line and column |
+| `command: >` with `sh -lc "demo ci;` … `demo run # why"` | `indeterminate`, comment not reported | `comment` |
+| `python3 -c`, `node -e`, with a comment; the same or a here-document inside a shell program | `indeterminate`, comment not reported | `comment` |
+| YAML comments on the header, below and after the value | `comment`, and `indeterminate` | `comment` |
+| `# note` on its own line inside `command: >` | `indeterminate` | `indeterminate`, its own reason: Compose passes it as arguments |
+| `serve demo ;` followed by a sentence, which Compose drops | `indeterminate` | `indeterminate`, its own reason |
+| Unterminated quote, `$(date)` without `$$` | `indeterminate` | `invalid` |
+| `environment`, workflow `run: \|`, a file with another name | `indeterminate` | unchanged |
+
+- Choice: Python recognizes the position and maps every character of the value to its place in the file. `lib/compose.mjs` splits the arguments and reuses the interpreter resolution of `lib/shell.mjs` (D17) to find the program. The program goes through the analyzer of its language, and findings are moved back to the YAML file.
+- Choice: both the file name and the structure are required. A name alone would be an exemption by path, and `services.*.command` exists in files that Compose does not read.
+- Choice: everything that is not a recognized program must be proven to be data. A word without a blank cannot hold a sentence (behind an interpreter that is not the command word, it must also hold no `#` or `//`), and a JSON object or array has no comment. Any other text stays `indeterminate`, whatever program receives it. `--title "part # 2"` is therefore refused.
+- Choice: a shell program is split into commands and words as the shell does it: quotes, escapes, continued lines, redirections, `$(…)`, backquotes, `${…}`, process substitutions and here-documents. A program given to an interpreter is then analyzed, or the file is `indeterminate`. When the text cannot be split, it is `indeterminate` if it names an interpreter or holds an option such as `-c`.
+- Choice: a value inserted by Compose is replaced by a variable. The text of `${A:?message}` never reaches the shell, so an apostrophe in it opens no quote. A `#` directly after an inserted value is `indeterminate`, because an empty value makes it a comment.
+- Second review: on `f6e056b`, an independent Claude ran programs with real comments that were `clean`: `python3 2>/dev/null -c '…'`, `$PY -c '…'`, and a comment between two `${A:?A isn't set}`. It also showed `python setup.py` followed by `mkdir -p /data` refused. The version before looked for interpreters and options anywhere in the text, and did not split commands.
+- Third pass, by the same reviewer on `ccabbea`: six more programs with a comment ran while the file was `clean`: `node -p -e '…'`, `exec $PY -u -c '…'`, `sh -c "… ${X:- # why}"`, `python manage.py shell -c '…'`, `python3 {fd}>/dev/null -c '…'` and `{python3,-c,'…'}`. They are now analyzed or `indeterminate`. Ordinary commands refused by mistake now pass: a script path that starts with a variable, `node --test-name-pattern "…"`, `pip install -e '.[a, b]'` and a shift in arithmetic. A fourth pass added `find … -exec $PY -u -c '…'`, `python3 {-u,-c,'…'}` and `${X/a/#}`.
+- Alternatives rejected:
+  - accepting a folded scalar because its value has no line break: a comment written in `sh -c "…"` would pass unseen;
+  - refusing only suspicious arguments. The first version of this change (`c23ac5f`) sent each argument with a blank to the comment probe used for unlabeled Markdown blocks, and refused commands that name an interpreter. An independent review showed real comments passing: `ash -c`, `awk` and `jq` programs, `sh -c` behind a script entry point, and any text the shell reader cannot follow. It also showed `mysqld --datadir /var/lib/mysql` and `uv run python -m app` refused, and a crash on `node --eval=`. Requiring a proof removes the cause of both;
+  - accepting values without a known comment marker: D18 removed that condition;
+  - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
+  - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
+- Evidence:
+  - `fixtures/compose-corpus.json` holds 144 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
+  - 2668 generated shell programs combine 23 ways to start a program with 33 shell constructs, with and without a comment. `bash` 5.2 ran each of them. Of the 1257 that ran a commented program, none is `clean`. Of the 1257 that ran the same program without a comment, 1190 are `clean` and none has a finding.
+  - 7552 generated files combine 16 ways to run a program, 5 entry points and 8 notes. In the lists of arguments and folded commands, no shell, Python or other program holding a note written with `#` is `clean`. The remaining `clean` files hold text that is not a comment in the language that runs it, or fall under the limit on quoted texts inside a shell program.
+  - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
+- Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
+- Second review, by an independent Codex on `802b7e4`: `command: |` without a text was `indeterminate`. Compose gives no argument there, so the file is `clean`. Three cases are added.
+- Review of `ccf37af8`, three corrections:
+  - A brace expansion can hold the interpreter only: Bash 3.2 and 5.2 run `{python3,} -c 'print(1) # why'` and `{env,python3} -c '…'`. The file was `clean` with the note unseen; `main` said `indeterminate`. The words after such an expansion are now read as arguments of a possible interpreter, and the file is `indeterminate` when one of them may be a program with a note. A program without a note, a file name followed by data, and an expansion without an interpreter stay `clean`.
+  - Node stops reading its options at `--`. `node -e '<program>' -- --eval` has one program; the search for a second one now stops there, so a here-document that this program only copies is data again. A program repeated before `--` stays `indeterminate`.
+  - The words that follow are copied only for a word that may run a program. One command of 40,000 words took 1.7 s, and takes 0.6 s.
+- Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
+
 ## D25. A here-string given to `read` is an assignment
 
 ### Problem
@@ -777,4 +824,4 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.3).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.14.0).

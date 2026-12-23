@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.13.3 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.14.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -174,8 +174,32 @@ never relaxes the exit code: `clean` still means exit 0 and `violations` exit 1.
 | Category | Formats | Accepted when |
 |---|---|---|
 | `code` | Python, JS/TS, shell, Rust, SQL | No finding |
-| `parameters` | JSON, YAML | Every document is an object/mapping or an array/sequence, no text value spans several lines (block scalars `\|` and `>`, multi-line plain or quoted scalars, JSON strings containing a line break), no comment, no interpreter line, no executable permission |
+| `parameters` | JSON, YAML | Every document is an object/mapping or an array/sequence, no text value spans several lines (block scalars `\|` and `>`, multi-line plain or quoted scalars, JSON strings containing a line break) except the Compose commands described below, no comment, no interpreter line, no executable permission |
 | `documentation` | Markdown | Proven non-executable, see below |
+
+### Compose commands on several lines
+
+In a YAML file whose name holds the word `compose` (`compose.yaml`, `docker-compose.gpu.yml`) and
+whose single document has a `services` mapping, the consumer of three keys is known:
+`services.*.entrypoint`, `services.*.command` and `services.*.healthcheck.test`. A block or plain
+scalar written there on several lines is read as Compose reads it: `$$` becomes `$`, a string is
+split into arguments, and `entrypoint` and `command` are joined.
+
+| What the value holds | Result |
+|---|---|
+| Arguments read as data: a word without a blank (`serve`, `--port`, `page#top`, `'#ffaa00'`), or a JSON object or array. After an interpreter that is not the command word (`timeout 5 sh -c …`), a program holding `#` or `//` is not data | `clean` |
+| The program given to `sh`, `bash`, `dash`, `python` or `node` (`-c`, `-e`), or the text of a `CMD-SHELL` health check | Analyzed in that language; findings are reported at their position in the YAML file |
+| The same programs inside such a shell program, also after a redirection, in `$(…)`, in backquotes or on a continued line | Analyzed too |
+| Inside a shell program, a text with a blank or a comment marker given to an interpreter that cannot be isolated: behind another command (`timeout 5 python3 -c '…'`, `su app -c '…'`), named by a variable (`$PY -c '…'`), or not covered (`psql -c '…'`, `perl -e '…'`) | `indeterminate` |
+| A real YAML comment, before, after or on the header line of the value | `comment` finding, as everywhere |
+| An unterminated quote, an invalid `$` interpolation, a program that does not parse | `invalid` |
+| Any other argument that holds a blank, whatever program receives it (`timeout 5 sh -c "…"`, `ash -c "…"`, `awk '…'`, `--title "two words"`) | `indeterminate` |
+| An argument that starts with `#` (except a color), `//`, `/*`, `*/` or `<!--` | `indeterminate`: Compose passes it to the program, it may be data or a note |
+| An unquoted `;`, `&`, `\|`, `<`, `>`, parenthesis or backquote; a default value holding a blank, a quote or `#`; a Compose variable inside a Python or JavaScript program | `indeterminate` |
+
+Everything else on several lines stays `indeterminate`: other keys (`environment`, `labels`,
+`configs`), other files (workflows), multi-line quoted scalars, a value or a service shared through an
+anchor, `!reset` and `!override`, duplicate keys, a disabled health check, CRLF line ends.
 
 A Markdown file is `documentation` and `clean` only when all of these hold:
 
@@ -203,8 +227,11 @@ What the gate cannot decide is either refused or listed here.
 - A `:` text stays in `inventory` when the next command at the same level reads `$_`; a `$_` read in a later command refers to that command and the `:` text is still reported; a `$_` read inside `$(...)` or an expanding here-document cannot be tied to a command and makes the file `indeterminate`.
 - `true` or another no-effect command with literal arguments, and a Rust literal statement wrapped in parentheses or blocks, are not reported as `inert-string`; their texts stay in `inventory`.
 - A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`. A string statement inside a group nested in a macro invocation (`say! { { "…"; } }`, `wrap! { fn main() { "…"; } }`) makes the file `indeterminate`: the macro may consume the group or emit it as code.
-- A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused.
+- A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the Compose commands described above.
+- In a Compose command, a sentence written without quotes (`serve demo this explains the choice`) is a list of plain words: Compose passes each word to the program, and the result is `clean`. An entry point set by the image, by `extends`, by a merge key or by another file is not read. `CMD-SHELL` is read as `sh`, although an image can declare another shell.
+- Inside a Compose shell program, a quoted text given to a command that is not an interpreter (`awk '…'`, `jq '…'`, `demo '…'`) goes to `inventory`, as in a `.sh` file. This includes commands that run it later, such as `eval`, `trap` or `ssh`, and a command whose name and option are both held in variables.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
+- In a shell program written in a Compose file, a program assembled from an array (`python3 "${a[@]}"`), from the positional parameters (`set -- -c '…'; python3 "$@"`), by `eval` or through a function is not followed, and neither is a text given to a script (`python3 app.py -c '…'`): it goes to `inventory`.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.
 - A string built at run time from values the analyzer cannot compute (variables, calls other than `str.join` of literals) is not folded: `setattr(f, name, text)` with a computed `name` is not a finding.
 - The permission check reads the file that is analyzed: a caller that copies a write to a temporary file must give the copy the captured mode.
