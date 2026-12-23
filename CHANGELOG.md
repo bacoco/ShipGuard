@@ -3,10 +3,13 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..1f94207319c8fdff7e774eac79794bc155c7b2a1`.
+covering `v2.19.0..d0d875bced3a38cd692c0b1ba477a21ecd8b4e59`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.16.2 (`d0d875b`)
+- Accept a computed value in an assignment before a command (D29) (`e43f1fa`)
+- Extend the 2.19.1 entries through 1f94207 (`ada33a2`)
 - Pin release inputs to pdd-analyzers 0.16.1 (`1f94207`)
 - Give the Python analyzer its input as a file (D28) (`5c0dc48`)
 - Extend the 2.19.1 entries through 7fe4f4c (`900b8ad`)
