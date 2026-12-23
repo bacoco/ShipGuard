@@ -727,7 +727,7 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 
 `read -r state health period <<< "$state"` made a script `indeterminate` in 0.13.2 with "here-document read through read, which may run it". The analyzer did not know the `read` builtin, so it used the answer for unknown commands. The builtin splits its input into variables and does not run it: the refusal was a false positive.
 
-### Cases (fictional content, run by `bash` 3.2; "runs" means that the input printed `RAN`)
+### Cases (fictional content, run by `bash` 3.2 and 5.2.37; "runs" means that the input printed `RAN`)
 
 | Case; real behavior | 0.13.2 | Now |
 |---|---|---|
@@ -737,22 +737,34 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 | `declare -i a` (also `local -ai`, a flag in a variable, a continued line), then `read -r a <<< 'a[$(…)]'`; runs | `indeterminate` | `indeterminate` |
 | `read -r OPTIND <<< 'a[$(…)]'`, the same through `"$name"`; runs | `indeterminate` | `indeterminate` |
 | `read() { bash; }`, `function read { …; }`, `alias read='bash -s'`; runs | `indeterminate` | `indeterminate` |
+| `'declare' -i a`, `dec\lare -i a`, `d=declare; $d -i a`, `declare -n a=OPTIND` (5.2 only), then `read -r a <<< 'a[$(…)]'`; runs | `indeterminate` | `indeterminate` |
+| `alias 'read'='bash -s'`, `alias re\ad=…`, `alias "$name"=…`, `enable -n read`, `bin/read a <<< …`, `env read a <<< …`; runs | `indeterminate` | `indeterminate` |
+| `IFS='\|' read -r a 'b[a]' <<< 'x[$(…)]\|value'`; runs | `indeterminate` | `indeterminate` |
+| `read -r RANDOM_COLOR <<< red`, `read -r -d ';' -p 'a name: ' a b <<< …`, `builtin read a <<< …`; assigned | `indeterminate` | `clean` |
 | `{ read -r a; bash; } <<< …`; the rest of the input runs | `indeterminate` | `indeterminate` |
 | `read -r -d '' a <<'X'` then `eval "$a"`; runs | `indeterminate` | `indeterminate` |
 
-- Choice: a here-string whose reader is `read` is data, like `a=text`, when three facts hold in the file. Every argument of `read` is a literal word. None names a variable that `bash` treats as an integer (`OPTIND`, `HISTCMD`, `RANDOM`, `SECONDS`, `LINENO`, `BASHPID`). The file does not define `read`, and does not give the integer attribute with `declare`, `typeset` or `local`, because an assignment to an integer variable evaluates its text and can run a command. Otherwise the refusal stays, with the same reason.
+- Choice: a here-string whose reader is `read` is data, like `a=text`, when four facts hold.
+  1. The command is the builtin: written `read` without a path, alone or after `command` or `builtin`.
+  2. Its options are known, and every argument is a literal word.
+  3. Every target is a plain variable name. A subscript is refused, because `bash` evaluates it. So are the exact names that `bash` treats as integers (`OPTIND`, `HISTCMD`, `RANDOM`, `SECONDS`, `LINENO`, `BASHPID`).
+  4. Once quotes and backslashes are removed, the file does not redefine or disable `read`, and gives neither the integer attribute (`-i`) nor a name reference (`-n`) with `declare`, `typeset` or `local`. An assignment to such a variable can evaluate its text and run a command.
+
+  Otherwise the refusal stays, with the same reason.
+- Review: the first version (`b6d9ccb`) searched the arguments for dangerous names and the raw text for dangerous spellings. CodeRabbit showed four inputs that ran while the file was `clean`: a quoted `declare` or alias, a name reference, a subscript, and an external `read`. It also showed ordinary names such as `RANDOM_COLOR` refused, and the search repeated for each `read`. Targets are now proven, and the search runs once per file.
 - Choice: a here-document given to `read` stays `indeterminate`. It is the usual way to load a multi-line program into a variable, and accepting it would let comments through that are refused today.
 - Alternatives rejected:
   - adding `read` to the commands that ignore their input: the integer, redefinition and here-document cases above would become `clean`;
   - accepting a here-string only when it holds no `#`: D18 removed marker conditions because they do not establish what runs;
   - an exemption by path, file name or project: it would hide real comments.
 - Not a false positive: the `#!` line. The rule counts it "without exception", so `shebang` is unchanged. A script without it is started as `bash script`. Started directly, it runs in `/bin/sh` from zsh, and a direct `execve` fails with `ENOEXEC`.
-- Tests: 18 executed witnesses are added to `fixtures/regression-corpus.json`, each with its `bash` output. The first one fails on 0.13.2. Each of 11 changes made in a throwaway copy makes the smoke test fail: `read` unknown again; dynamic arguments accepted; integer names ignored; all redefinitions, the `function` form or the `read=` form ignored; the integer attribute, a dynamic flag or a continued line ignored; a here-document read as data; any unknown reader read as data.
+- Tests: 37 executed witnesses are in `fixtures/regression-corpus.json`, each with its `bash` output. The smoke test fails on 0.13.2, and when any one of the conditions above is removed in a throwaway copy.
 - Limits:
   - a loop fed by a here-string (`while read …; do …; done <<< "$x"`) stays `indeterminate`: its body can read the same input;
   - text stored by `read` and run later by `eval` is in `inventory`, like any text stored in a variable;
   - a function, alias or integer attribute set by another sourced file is not seen;
-  - the integer variable names were checked on `bash` 3.2 only for `OPTIND` and `HISTCMD`, which run their input; the four others did not and are refused because later versions may differ.
+  - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
+  - of the integer names, only `OPTIND` and `HISTCMD` were seen running their input on `bash` 3.2. The four others are refused as a precaution.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## Not changed here
