@@ -1747,5 +1747,20 @@
     "bash": [
       "p,q"
     ]
+  },
+  {
+    "file": "read-null-in-declare.sh",
+    "lines": [
+      "step() {",
+      "  $'local\\0ignored' -i a",
+      "  read -r a <<< 'a[$(echo RAN >&2)]'",
+      "}",
+      "step"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
   }
 ]

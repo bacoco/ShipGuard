@@ -2180,6 +2180,60 @@
       "reason": "cannot be isolated"
     },
     {
+      "name": "interpreter in a variable behind find",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        find . -exec $$PY -u -c 'print(1) # why' ';'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "option in a brace expansion",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 {-u,-c,'print(1) # why'}",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "comment in a replacement",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        sh -c \"echo RAN $${X/a/#} why\"",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
       "name": "dynamic operand of a wrapper",
       "file": "docker-compose.yml",
       "status": "clean",
