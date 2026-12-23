@@ -1354,6 +1354,59 @@
       "status": "invalid",
       "findings": [],
       "reason": "embedded python block"
+    },
+    {
+      "name": "an apostrophe in a text of an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          echo '${{ 'a''' }} # note'",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "expression"
+    },
+    {
+      "name": "plain and empty texts in an expression",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          echo \"${{ matrix.os == 'a' && 'b' || '' }} # kept\"",
+        "          echo \"${{ github.event.name != '' }}\"",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "an empty run block",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "      - run: echo a",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
     }
   ]
 }
