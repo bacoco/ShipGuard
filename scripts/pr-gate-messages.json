@@ -1,8 +1,8 @@
 {
   "title": "## ShipGuard · informational comment report",
-  "policy": "A successful job means the check ran. Findings and partial coverage are advisory. Whole files include pre-existing findings. Review inventory separately. Preserve directives (execution) and notices (license). Document explanations in PDD before considering edits.",
+  "policy": "Job success means the check ran. Findings can predate the change. Inventory includes data and uncertain programs, separate from findings. Preserve directives (execution) and notices (license). Document explanations in PDD before considering edits.",
   "trusted": "Trusted revision {commit} · PDD {rule} · pdd-analyzers {version}",
-  "scope": "### {label} · changed files excluding deletions · {count}",
+  "scope": "### {label} · whole changed files excluding deletions · {count}",
   "head": "PR head",
   "merge": "Proposed merge",
   "actual": "Recorded merge",
@@ -10,11 +10,13 @@
   "skipped": "partial (link, submodule, unsupported name or size limit)",
   "partial": "Partial coverage. Some files or embedded programs could not be fully examined.",
   "missing": "Partial coverage. No matching two-parent merge was available for this event.",
-  "failed": "Check unavailable. No trustworthy verdict for this run.",
+  "failed": "Check unavailable. No completed run. No verdict.",
   "truncated": "Report truncated. Additional results are not displayed.",
   "total": "Findings {findings} · inventory {inventory} · partial files {partial}",
   "rule": "Missing or mismatched pinned PDD rule",
   "analyzer": "Missing or inconsistent analyzer result",
   "identity": "Invalid Git identity or inconsistent event",
-  "event": "PR #{number} · base {base} · head {head}"
+  "event": "PR #{number} · base {base} · head {head}",
+  "complete": "**Complete for the reported comparisons under the pinned analyzer.** Review findings and inventory above.",
+  "incomplete": "**Incomplete report. No overall verdict.** Findings apply only to examined content. No conclusion can be drawn about unread content."
 }

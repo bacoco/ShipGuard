@@ -4,6 +4,12 @@
 
 **Hosted evidence is incomplete.** On 23 December 2026 the repository Actions API returned `enabled=false`. This workflow has never run on GitHub in this trial. An absent report gives no assurance. Enabling Actions, changing repository settings and publishing packages are outside this change.
 
+## Reading the summary
+
+- **Complete** covers the displayed comparisons under the pinned analyzer. Findings can still exist.
+- **Incomplete** means some coverage or displayed details are missing. Retain the findings from examined regions. Unread content provides no evidence either way.
+- **Check unavailable** means the gate could not produce a trustworthy run, for example because the project rule was missing. A skipped or disabled workflow produces no report at all.
+
 ## Scope
 
 [The workflow](../../.github/workflows/pr-gate.yml) uses [pull_request_target](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target). It must first exist on the trusted default branch. For opening, reopening, editing or synchronizing a PR it compares the unique merge base with the event head, then the actual first parent with GitHub’s proposed merge. It fetches `refs/pull/N/merge` and requires the first parent to equal or descend from the event base and the second to equal the event head. Both comparisons show their exact endpoints. A conflict, missing ref or stale pair leaves the merge visibly unchecked. An update to the base alone need not trigger another run. Check the displayed revisions.

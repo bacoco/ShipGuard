@@ -59,6 +59,7 @@ def run(root):
 
     before, after = verify().split(gate.TEXT["merge"])
     assert "trial.py  clean" in before and "3:8 comment" not in before
+    assert gate.TEXT["incomplete"] in after and gate.TEXT["complete"] not in after
     assert "trial.py  violations" in after and "3:8 comment" in after and merge in after
     assert "removed.py" not in before and "old.py" not in before and "-%3Ctag%3E%7C%0A.py  clean" in before
     assert "link.py  partial" in before and "module  partial" in before and "data.bin  uncovered" in before
@@ -75,6 +76,13 @@ def run(root):
     event["pull_request"].update(merged=True, merge_commit_sha=merge)
     actual = verify()
     assert gate.TEXT["actual"] in actual and "3:8 comment" in actual
+    event["pull_request"].update(merged=False, head={"sha": base}, base={"sha": common})
+    checked = git(source, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                  "commit-tree", git(source, "rev-parse", f"{base}^{{tree}}").decode().strip(),
+                  "-p", common, "-p", base, "-m", "Checked").decode().strip()
+    git(source, "update-ref", "refs/pull/1/merge", checked)
+    complete = verify()
+    assert gate.TEXT["complete"] in complete and gate.TEXT["incomplete"] not in complete
     pins["rule"]["sha256"] = "0" * 64
     expect(ValueError, verify)
     result = []
@@ -87,13 +95,13 @@ def run(root):
     partial = {"status": "uncovered", "inventory": [{"kind": "unread-program"}],
                "findings": [record] * 20000, "exit": 3}
     with patch.object(gate, "check", lambda work, pins, paths: [dict(partial, path=str(paths[0]))]):
-        assert gate.inspect(source, common, base, "head", root, pins, result.append) == 0
+        assert gate.inspect(source, common, base, "head", root, pins, result.append)
     body = "\n".join(result)
     assert "comment execution" in body and "uncertain=1" in body and "Findings 20000" in body
     assert gate.TEXT["truncated"] in result and len(body.encode()) < 400000
     partial.update(status="failed", inventory=[], findings=[], exit=2)
     with patch.object(gate, "check", lambda work, pins, paths: [dict(partial, path=str(paths[0]))]):
-        assert gate.inspect(source, common, base, "head", root, pins, result.append) == 0
+        assert gate.inspect(source, common, base, "head", root, pins, result.append)
     assert "trial.py  failed" in "\n".join(result)
     print("PR gate passed: merge-only finding, untrusted inputs, partial coverage, stale merge, rule mismatch")
 
