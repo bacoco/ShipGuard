@@ -956,7 +956,7 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
 - Second review, by an independent Codex on `56bcecc`: ten defects, all corrected, each with a case that fails without its correction.
   - Wrong refusals: a name such as `exec`, `eval`, `run` or `spawn` that the file replaces is no longer a certain launch, and its comments are only listed; code after `return`, `raise` or `sys.exit` is not examined, except after a `with` that can stop an exception (`pytest.raises`, `suppress`); a text multiplied by zero does not run, and one multiplied by an unknown number is only listed.
   - Missed comments: a JavaScript program that holds only a comment; short statements such as `SELECT NULL -- why`, when the object is named like a database; a local function called by another name (`g = f`).
-  - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds.
+  - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds. While correcting them, the test of an addition of 2000 texts failed 3 times in 15 on a loaded computer, for lack of stack; the JavaScript file is now read without recursion, and 6000 texts pass.
   - 2466 real files, one in three of the first measure, were compared with the reviewed version: no finding and no status changes, 21 more `unread-program`.
 - Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
 

@@ -33,12 +33,20 @@ export function programs(ts, file, at) {
   const moduleish = /\brequire\(|\bimport\(|promisify|child_process|\bcp\b|execa|\bvm\b/;
   const isText = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
   const functional = node => node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
+  const each = (root, see) => {
+    const left = [root];
+    while (left.length) {
+      const node = left.pop(), held = [];
+      if (see(node) === false) continue;
+      ts.forEachChild(node, item => { held.push(item); });
+      while (held.length) left.push(held.pop());
+    }
+  };
   const collect = node => {
     if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name) names.add(node.name.getText(file));
     if ((ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node) || ts.isPropertyAssignment(node)) && functional(node.initializer)) names.add(node.name.getText(file));
-    ts.forEachChild(node, collect);
   };
-  collect(file);
+  each(file, collect);
 
   const literal = (node, start, end) => {
     const runs = [], points = [], template = text[start - 1] !== '"' && text[start - 1] !== "'";
@@ -97,12 +105,10 @@ export function programs(ts, file, at) {
     return found;
   };
   const hoisted = (root, found = []) => {
-    const walk = node => {
-      if (ts.isFunctionLike(node) || ts.isClassLike(node)) return;
+    each(root, node => {
+      if (node !== root && (ts.isFunctionLike(node) || ts.isClassLike(node))) return false;
       if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped)) node.declarations.forEach(item => bound(item.name, found));
-      ts.forEachChild(node, walk);
-    };
-    ts.forEachChild(root, walk);
+    });
     return found;
   };
   const direct = statements => (statements ?? []).flatMap(node => {
@@ -117,16 +123,14 @@ export function programs(ts, file, at) {
   const written = node => {
     const found = new Set();
     const target = item => { if (ts.isIdentifier(item)) found.add(item.text); else ts.forEachChild(item, target); };
-    const walk = item => {
-      if (ts.isFunctionLike(item)) return;
+    each(node, item => {
+      if (ts.isFunctionLike(item)) return false;
       if (ts.isVariableDeclaration(item)) bound(item.name).forEach(name => found.add(name));
       if (ts.isBinaryExpression(item) && item.operatorToken.kind >= K.FirstAssignment && item.operatorToken.kind <= K.LastAssignment) target(item.left);
       if (ts.isForOfStatement(item) || ts.isForInStatement(item)) target(item.initializer);
       if (ts.isCallExpression(item) && ts.isPropertyAccessExpression(item.expression) && (item.expression.name.text === 'push' || changing.has(item.expression.name.text))) target(item.expression.expression);
       if (ts.isCallExpression(item) && item.expression.getText(file) === 'Object.assign' && item.arguments[0]) target(item.arguments[0]);
-      ts.forEachChild(item, walk);
-    };
-    walk(node);
+    });
     return found;
   };
 
