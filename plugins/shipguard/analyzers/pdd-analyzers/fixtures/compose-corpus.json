@@ -1,0 +1,753 @@
+{
+  "cases": [
+    {
+      "name": "folded arguments",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve demo/model",
+        "      --config '{\"kind\": \"LAST\", \"normalize\": true}'",
+        "      --port 8000",
+        "      --api-key ${DEMO_KEY:?must be set}",
+        ""
+      ]
+    },
+    {
+      "name": "folded arguments of the image entry point",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >-",
+        "      --load /opt/demo.so",
+        "      --memory 512mb",
+        "      --password ${DEMO_PASSWORD}",
+        ""
+      ]
+    },
+    {
+      "name": "plain multi-line arguments",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: serve demo",
+        "      --port 8000",
+        ""
+      ]
+    },
+    {
+      "name": "module arguments",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      python3 -m demo.server",
+        "      --port 8000",
+        ""
+      ]
+    },
+    {
+      "name": "hash inside arguments",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve demo",
+        "      --color '#ffaa00'",
+        "      --anchor page#top",
+        "      --title \"part # 2\"",
+        ""
+      ],
+      "reason": "code with a comment"
+    },
+    {
+      "name": "hash data without a comment reading",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve demo",
+        "      --color '#ffaa00'",
+        "      --anchor page#top",
+        "      --meta '{\"title\": \"part # 2\"}'",
+        ""
+      ]
+    },
+    {
+      "name": "literal shell guard",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    entrypoint:",
+        "      - /bin/sh",
+        "      - -c",
+        "      - |",
+        "        if [ -z \"$$DEMO_KEY\" ]; then",
+        "          echo \"DEMO_KEY is empty # see .env\" >&2",
+        "          exit 1",
+        "        fi",
+        "        echo \"$${#DEMO_KEY} characters\"",
+        ""
+      ]
+    },
+    {
+      "name": "literal shell guard with a comment",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:26",
+        "comment@9:9"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    entrypoint:",
+        "      - /bin/sh",
+        "      - -c",
+        "      - |",
+        "        echo \"$$A\" \"$$B\" # why",
+        "        # whole line",
+        "        exit 0",
+        ""
+      ]
+    },
+    {
+      "name": "entry point and command combined",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@7:18"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    entrypoint: [\"sh\", \"-c\"]",
+        "    command:",
+        "      - |",
+        "        echo one # why",
+        ""
+      ]
+    },
+    {
+      "name": "folded shell program in quotes",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      sh -lc \"if [ ! -d demo ]; then demo ci; fi;",
+        "      demo run -- -p 6969\"",
+        ""
+      ]
+    },
+    {
+      "name": "folded shell program hiding a comment",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@6:16"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      sh -lc \"demo ci;",
+        "      demo run # why\"",
+        ""
+      ]
+    },
+    {
+      "name": "python program with a comment",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@9:24"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - python3",
+        "      - -c",
+        "      - |",
+        "        import os",
+        "        print(os.sep)  # why",
+        ""
+      ]
+    },
+    {
+      "name": "python program with a docstring",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "docstring@8:9"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - python3",
+        "      - -c",
+        "      - |",
+        "        \"\"\"Module.\"\"\"",
+        "        print(1)",
+        ""
+      ]
+    },
+    {
+      "name": "node program with a comment",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:25"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - node",
+        "      - -e",
+        "      - |",
+        "        console.log(1); // why",
+        ""
+      ]
+    },
+    {
+      "name": "here-document inside a shell program",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@9:19"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        python3 - <<'PY'",
+        "        print(42) # why",
+        "        PY",
+        ""
+      ]
+    },
+    {
+      "name": "invalid shell program",
+      "file": "docker-compose.yml",
+      "status": "invalid",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        if then",
+        ""
+      ],
+      "reason": "embedded shell block"
+    },
+    {
+      "name": "folded health check",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    healthcheck:",
+        "      test:",
+        "        - CMD-SHELL",
+        "        - >-",
+        "          python3 -c \"import os;",
+        "          print(os.sep)\"",
+        ""
+      ]
+    },
+    {
+      "name": "health check text with a comment",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@6:19"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    healthcheck:",
+        "      test: |",
+        "        demo ping # why",
+        ""
+      ]
+    },
+    {
+      "name": "health check argument list",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@10:21"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    healthcheck:",
+        "      test:",
+        "        - CMD",
+        "        - sh",
+        "        - -c",
+        "        - |",
+        "          demo ping # why",
+        ""
+      ]
+    },
+    {
+      "name": "yaml comments around a folded command",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@4:16",
+        "comment@7:5",
+        "comment@8:15"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: > # header",
+        "      serve demo",
+        "      --port 8000",
+        "    # below",
+        "    tty: true # tail",
+        ""
+      ]
+    },
+    {
+      "name": "note written inside a folded command",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve demo",
+        "      # model for tests",
+        "      --port 8000",
+        ""
+      ],
+      "reason": "starts an argument at line 6"
+    },
+    {
+      "name": "text dropped after an operator",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve demo ;",
+        "      this explains the choice",
+        ""
+      ],
+      "reason": "unquoted ; at line 5"
+    },
+    {
+      "name": "program behind another command",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      timeout 5 sh -c",
+        "      \"demo run # why\"",
+        ""
+      ],
+      "reason": "run through sh"
+    },
+    {
+      "name": "program behind an unknown option",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      sh --unknown -c",
+        "      \"demo run # why\"",
+        ""
+      ],
+      "reason": "run through sh"
+    },
+    {
+      "name": "program of an uncovered interpreter",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      perl -e",
+        "      \"print 1 # why\"",
+        ""
+      ],
+      "reason": "run through perl"
+    },
+    {
+      "name": "command word chosen by a variable",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      ${DEMO_RUNNER} -c",
+        "      \"demo run # why\"",
+        ""
+      ],
+      "reason": "run through"
+    },
+    {
+      "name": "comment inserted by a default value",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      sh -c",
+        "      \"demo run ${DEMO_EXTRA:-# why}\"",
+        ""
+      ],
+      "reason": "inserted by Compose"
+    },
+    {
+      "name": "multi-line argument of an unknown program",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - demo",
+        "      - |",
+        "        first # line",
+        "        second",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "multi-line extra argument of a shell program",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - eval \"$$1\"",
+        "      - name",
+        "      - |",
+        "        echo 1 # why",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "disabled health check",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    healthcheck:",
+        "      disable: true",
+        "      test: |",
+        "        this text is never run",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "multi-line environment value",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    environment:",
+        "      NOTE: |",
+        "        first",
+        "        second",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "shared command through an alias",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "x-run: &run >",
+        "  serve demo",
+        "  --port 1",
+        "services:",
+        "  app:",
+        "    command: *run",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "merged service",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  one: &one",
+        "    command: >",
+        "      serve demo",
+        "      --port 1",
+        "  two:",
+        "    <<: *one",
+        "    entrypoint: [\"sh\", \"-c\"]",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "command dropped by a reset tag",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: !reset",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        echo 1",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "duplicate command key",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve",
+        "      demo",
+        "    command: demo",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "invalid interpolation",
+      "file": "docker-compose.yml",
+      "status": "invalid",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve demo",
+        "      --at $(date)",
+        ""
+      ],
+      "reason": "interpolation at line 6"
+    },
+    {
+      "name": "unterminated quote",
+      "file": "docker-compose.yml",
+      "status": "invalid",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve \"demo",
+        "      --port 1",
+        ""
+      ],
+      "reason": "unterminated quote"
+    },
+    {
+      "name": "invalid yaml",
+      "file": "docker-compose.yml",
+      "status": "invalid",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: [serve,",
+        ""
+      ],
+      "reason": "yaml syntax"
+    },
+    {
+      "name": "same keys outside a Compose file",
+      "file": "settings.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      serve demo",
+        "      --port 8000",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "Compose name without services",
+      "file": "compose.yaml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "command: >",
+        "  serve demo",
+        "  --port 8000",
+        ""
+      ],
+      "reason": "multi-line text value"
+    },
+    {
+      "name": "program after the end of options",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@9:16"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - '-'",
+        "      - |",
+        "        echo 1 # why",
+        ""
+      ]
+    },
+    {
+      "name": "escaped dollar of a command substitution",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        now=$$(date)",
+        "        echo \"$$now\"",
+        ""
+      ]
+    },
+    {
+      "name": "duplicate command key kept last",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: demo",
+        "    command: >",
+        "      serve",
+        "      demo",
+        ""
+      ],
+      "reason": "multi-line text value"
+    }
+  ]
+}

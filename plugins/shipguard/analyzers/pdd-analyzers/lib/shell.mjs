@@ -7,8 +7,8 @@ class Broken extends Error {}
 const breaks = new Set([' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>']);
 const separators = new Set([';', '&', '|', '(', ')', '\n']);
 const keywords = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time']);
-const others = new Set(['ruby', 'perl', 'php', 'lua', 'luajit', 'Rscript', 'R', 'osascript', 'psql', 'sqlite3', 'mysql', 'deno', 'bun', 'tsx', 'ts-node', 'zsh', 'ksh', 'mksh', 'fish', 'pwsh', 'tclsh', 'expect']);
-const extensionOf = { python: '.py', javascript: '.js', shell: '.sh' };
+export const others = new Set(['ruby', 'perl', 'php', 'lua', 'luajit', 'Rscript', 'R', 'osascript', 'psql', 'sqlite3', 'mysql', 'deno', 'bun', 'tsx', 'ts-node', 'zsh', 'ksh', 'mksh', 'fish', 'pwsh', 'tclsh', 'expect']);
+export const extensionOf = { python: '.py', javascript: '.js', shell: '.sh' };
 const passing = new Set(['tee']);
 const transforming = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'base64', 'rev', 'fold', 'nl', 'expand', 'unexpand', 'iconv']);
 const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
@@ -17,7 +17,7 @@ const integerNames = /OPTIND|HISTCMD|RANDOM|SECONDS|LINENO|BASHPID/;
 const readEvaluates = /(^|[\s;&|({])(function\s+read\b|read\s*\(\s*\)|["']?read=)|\b(declare|typeset|local)\s+([-+"'\\][-+"'\\\w]*\s+)*["'\\]*([$`]|-["'\\A-Za-z]*[i$`])/m;
 const standardInput = new Set(['-', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
 
-const base = value => value.slice(value.lastIndexOf('/') + 1);
+export const base = value => value.slice(value.lastIndexOf('/') + 1);
 
 function inputPath(word) {
   if (word === '-') return 'input';
@@ -34,14 +34,14 @@ function inputPath(word) {
   return 'file';
 }
 
-function language(name) {
+export function language(name) {
   if (/^(python|pypy)[0-9.]*$/.test(name)) return 'python';
   if (name === 'node' || name === 'nodejs') return 'javascript';
   if (['bash', 'sh', 'dash'].includes(name)) return 'shell';
   return null;
 }
 
-function resolve(words) {
+export function resolve(words) {
   let k = 0;
   while (k < words.length && words[k].literal && (keywords.has(words[k].value) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k].value))) k++;
   while (k < words.length && words[k].literal && wrappers.has(words[k].value)) {
@@ -74,7 +74,7 @@ function shellProgram(text, name) {
   return runners.length || runsInput.test(text) ? { role: 'unknown', reason: `${name} with a program that may run its input` } : { role: 'data' };
 }
 
-function interpreter(kind, name, args) {
+function interpreter(kind, name, args, locating = false) {
   const words = args.map(item => (item.literal ? item.value : null));
   const unknown = { role: 'unknown', reason: name };
   const program = text => (text === null || text === undefined || runsInput.test(text) ? { role: 'unknown', reason: `${name} with a program that may run its input` } : { role: 'data' });
@@ -83,6 +83,7 @@ function interpreter(kind, name, args) {
   while (k < words.length) {
     const word = words[k];
     if (word === null) return unknown;
+    if (locating && fromArgument && word !== '-' && !/^[-+]./.test(word)) break;
     if (word === '--') { k++; break; }
     if (word === '-' && kind === 'shell') { k++; break; }
     if (word === '-' || !/^[-+]./.test(word)) break;
@@ -107,7 +108,8 @@ function interpreter(kind, name, args) {
       if (word.startsWith('--') || word[0] === '+') return unknown;
       const letters = [...word.slice(1)];
       for (const [index, letter] of letters.entries()) {
-        if (letter === 'm') return unknown;
+        if (letter === 'm') return locating ? { role: 'data' } : unknown;
+        if (letter === 'c' && locating) return index + 1 < letters.length ? { role: 'program', index: k, from: index + 2 } : { role: 'program', index: k + 1, from: 0 };
         if (letter === 'c') return program(index + 1 < letters.length ? letters.slice(index + 1).join('') : words[k + 1]);
         if (letter === 'W' || letter === 'X') { if (index === letters.length - 1) k++; break; }
         if (!pythonFlags.has(letter)) return unknown;
@@ -115,18 +117,22 @@ function interpreter(kind, name, args) {
       k++;
       continue;
     }
-    if (/^(-e|-p|-pe|-ep|--eval|--print)$/.test(word)) return program(words[k + 1]);
+    if (/^(-e|-p|-pe|-ep|--eval|--print)$/.test(word)) return locating ? { role: 'program', index: k + 1, from: 0 } : program(words[k + 1]);
+    if (/^--(eval|print)=/.test(word) && locating) return { role: 'program', index: k, from: word.indexOf('=') + 1 };
     if (/^--(eval|print)=/.test(word)) return program(word.slice(word.indexOf('=') + 1));
     if (nodeValued.test(word)) { k += 2; continue; }
     if (/^--[a-z0-9-]+=/.test(word) || nodeFlags.test(word)) { k++; continue; }
     return unknown;
   }
+  if (fromArgument && locating) return { role: 'program', index: k, from: 0 };
   if (fromArgument) return shellProgram(words[k], name);
   if (fromInput || k >= words.length) return code;
   if (words[k] === null) return unknown;
   const operand = kind === 'shell' && words[k] === '-' ? 'file' : inputPath(words[k]);
   return operand === 'input' ? code : operand === 'unknown' ? unknown : { role: 'data' };
 }
+
+export const locateProgram = (kind, name, args) => interpreter(kind, name, args, true);
 
 function relay(name, args) {
   const words = args.map(item => (item.literal ? item.value : null));

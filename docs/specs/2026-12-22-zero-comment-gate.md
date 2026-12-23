@@ -721,6 +721,39 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 - **Six-module table:** now native `###` sections with the same text.
 - **`audit-results.toon` sample:** shown as three lines of inline code separated by Markdown hard line breaks, each line identical byte for byte. A fenced block cannot be used: an unlabeled, `text` or `console` block is probed as shell, and its `# bugs[…]` header reads as a comment, which leaves the file indeterminate. The `#` header is required data per `sg-code-audit/references/output-schema.md`.
 
+## D24. A Compose command on several lines is read as Compose reads it
+
+Requester's goal: the commit check blocked the migration of a project because two Compose files hold commands written on several lines. No comment was left in them. The check accepts only `clean` and `uncovered`, so `indeterminate` refuses the commit.
+
+- Cause: `yaml_check` in `python/analyze.py` marked every scalar on several lines `indeterminate`, without looking at the key that holds it (D9). The refusal was right for an unknown consumer, but Compose documents what it does with `command`, `entrypoint` and `healthcheck.test`.
+- Sources read: `types/command.go`, `types/healthcheck.go` and `template/template.go` of `compose-spec/compose-go`, and `shellwords.go` of `mattn/go-shellwords` v1.0.12, the version pinned by `compose-go`. A command string is split into arguments without a shell; `#` is an ordinary character there; an unquoted `;`, `&`, `|`, `<` or `>` ends the reading and the rest is dropped; a health check string is run by `CMD-SHELL`. No Docker was available on the development host, so Compose itself was not run.
+
+| Case, fictional content | 0.13.2 | Now (0.14.0) |
+|---|---|---|
+| `command: >` with `serve demo`, `--port 8000` | `indeterminate` | `clean` |
+| Same with `--color '#ffaa00'`, `--anchor page#top` | `indeterminate` | `clean` |
+| `entrypoint: [/bin/sh, -c, \|…]` with a guard script | `indeterminate` | `clean` |
+| Same script with `# why` | `indeterminate`, comment not reported | `comment` at its line and column |
+| `command: >` with `sh -lc "demo ci;` … `demo run # why"` | `indeterminate`, comment not reported | `comment` |
+| `python3 -c`, `node -e`, or a here-document inside the shell program, with a comment | `indeterminate`, comment not reported | `comment` |
+| YAML comments on the header, below and after the value | `comment`, and `indeterminate` | `comment` |
+| `# note` on its own line inside `command: >` | `indeterminate` | `indeterminate`, its own reason: Compose passes it as arguments |
+| `serve demo ;` followed by a sentence, which Compose drops | `indeterminate` | `indeterminate`, its own reason |
+| Unterminated quote, `$(date)` without `$$` | `indeterminate` | `invalid` |
+| `environment`, workflow `run: \|`, a file with another name | `indeterminate` | unchanged |
+
+- Choice: Python recognizes the position and maps every character of the value to its place in the file. `lib/compose.mjs` splits the arguments and reuses the interpreter resolution of `lib/shell.mjs` (D17) to find the program. The program goes through the analyzer of its language, and findings are moved back to the YAML file.
+- Choice: both the file name and the structure are required. A name alone would be an exemption by path, and `services.*.command` exists in files that Compose does not read.
+- Choice: an argument with a blank goes through the probe already used for unlabeled Markdown blocks. `--title "part # 2"` given to an unknown program is therefore `indeterminate`: it also reads as code with a comment.
+- Alternatives rejected:
+  - accepting a folded scalar because its value has no line break: a comment written in `sh -c "…"` would pass unseen;
+  - accepting values without a known comment marker: D18 removed that condition;
+  - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
+  - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
+- Evidence: `fixtures/compose-corpus.json` holds the cases, checked by `compose-smoke-test.mjs`. Removing a rule in a throwaway copy makes that test fail (16 mutations). On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed; all 24 are now `clean`, with the same YAML data before and after the removal.
+- Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
+- Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
+
 ## D25. A here-string given to `read` is an assignment
 
 ### Problem
@@ -759,4 +792,4 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.3).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.14.0).
