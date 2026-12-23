@@ -809,6 +809,11 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
   - of the integer names, `OPTIND`, `HISTCMD`, `RANDOM` and `SRANDOM` run their input on `bash` 5.2, the first two on 3.2. The three others are refused as a precaution.
 - Second review, by an independent Codex on `f57b833`: `declare -a >/dev/null -i a` was `clean`, although the option after the redirection makes `read` run its input. A redirection between the options of `declare`, `typeset` or `local` is now read. Three cases are added to the corpus, one of them ordinary.
+- Third review, by CodeRabbit and Codex on `89ab2a3`:
+  - a redirection attached to a word (`declare>/dev/null -i a`) or with a quoted target was missed, and so was `{local,-i,a}`. The words of each command are now examined, in addition to the text;
+  - the pattern for redirections took exponential time, and reading options took quadratic time. Both are now linear: 15,000 options take less than a second;
+  - a text that is only printed (`echo 'declare -i a'`, `printf`, `:`) no longer makes the file `indeterminate`. This holds only when the file has no `eval`, `source`, `.`, `trap` or `alias` command and no command whose name is computed, and when the text is neither redirected nor sent to another command. Otherwise the text could be run later.
+  Each refused case was run by bash and does run the text. The corpus holds 165 cases.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## Not changed here
