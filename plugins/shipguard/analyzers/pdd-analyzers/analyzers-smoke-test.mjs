@@ -449,7 +449,7 @@ try {
     return { text: `${head}\n${indent}${bodies[kind]}\n${indent}X\n`, expected };
   })));
   const equivalenceReport = analyze(equivalences.map((item, index) => write(`equivalence-${index}.sh`, item.text))).report;
-  equivalences.forEach((item, index) => assert.equal(equivalenceReport.files[index].status, item.expected, item.text));
+  equivalences.forEach((item, index) => assert.equal(equivalenceReport.files[index].status, item.expected, `${item.text}${equivalenceReport.files[index].reason ?? ''}`));
   assert.equal(equivalences.length, 891);
   for (const reader of ['bash -- -', 'bash - -', 'sh -- -', 'dash -- -']) {
     assert.deepEqual(clean(`script-named-dash-${reader.length}.sh`, `cat <<'X' | ${reader}\necho data # kept\nX\n`).inventory.map(item => item.line), [2], reader);

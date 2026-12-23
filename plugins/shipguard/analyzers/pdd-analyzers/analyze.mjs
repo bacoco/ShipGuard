@@ -1,6 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { basename, extname, join } from 'node:path';
 import * as javascript from './lib/javascript.mjs';
 import * as rust from './lib/rust.mjs';
@@ -9,6 +8,7 @@ import * as compose from './lib/compose.mjs';
 import * as sql from './lib/sql.mjs';
 import * as json from './lib/json.mjs';
 import * as markdown from './lib/markdown.mjs';
+import { feed } from './lib/feed.mjs';
 import { say } from './lib/position.mjs';
 
 const here = import.meta.dirname;
@@ -60,10 +60,8 @@ function inspect(path) {
 
 function python(units) {
   if (!units.length) return [];
-  const run = spawnSync('python3', ['-I', '-B', join(here, 'python', 'analyze.py')], {
-    input: JSON.stringify(units.map(({ language, text, composed = false }) => ({ language, text, composed }))),
-    encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000,
-  });
+  const input = JSON.stringify(units.map(({ language, text, composed = false }) => ({ language, text, composed })));
+  const run = feed('python3', ['-I', '-B', join(here, 'python', 'analyze.py')], input, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000 });
   if (run.error?.code === 'ENOENT') return units.map(() => ({ status: 'unavailable', reason: say('python-missing') }));
   if (run.error || run.status !== 0) return units.map(() => ({ status: 'failed', reason: say('python-failed', { error: (run.error?.message ?? run.stderr).trim().split('\n').pop() }) }));
   return JSON.parse(run.stdout).map(({ commands, ...result }) => {
