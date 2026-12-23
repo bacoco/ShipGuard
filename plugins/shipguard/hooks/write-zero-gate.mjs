@@ -176,7 +176,7 @@ export function message(report, cwd, notes = [], labels = new Map()) {
     const path = labels.get(file.path) ?? (relative(cwd, file.path) || file.path);
     lines.push(say('file', { path, status: file.status }) + (file.stale ? say('stale') : '') + (file.reason ? say('reason', file) : ''));
     for (const item of file.findings) {
-      if (shown < 60) { shown++; lines.push(say('finding', item)); } else hidden++;
+      if (shown < 60) { shown++; lines.push(say(item.needed ? `finding-${item.needed}` : 'finding', item)); } else hidden++;
     }
   }
   if (hidden) lines.push(say('hidden', { count: hidden }));

@@ -191,6 +191,11 @@ try {
   assert.match(denied.text, /Nothing was written/);
   assert.match(denied.text, /fresh\.py: violations/);
   assert.match(denied.text, /1:8 comment/);
+  assert.doesNotMatch(denied.text, /do not/, 'an ordinary comment has no warning');
+  const kept = run(pre('Write', { file_path: 'kept.py', content: '#!/usr/bin/env python3\n# Copyright 2026 Demo\nx = 1\n' }));
+  assert.equal(kept.permission, 'deny');
+  assert.match(kept.text, /1:1 shebang, read by a tool: do not just remove it/);
+  assert.match(kept.text, /2:1 comment, license or author notice: do not remove it/);
   assert.ok(!existsSync(fresh), 'the refusal writes nothing');
   assert.equal(run(pre('Write', { file_path: fresh, content: 'x = 1\n' })), null, 'a conforming Write is allowed silently');
   writeFileSync(fresh, 'x = 1\n');

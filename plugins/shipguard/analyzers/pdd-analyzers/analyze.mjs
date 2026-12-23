@@ -11,6 +11,7 @@ import * as sql from './lib/sql.mjs';
 import * as json from './lib/json.mjs';
 import * as markdown from './lib/markdown.mjs';
 import { feed } from './lib/feed.mjs';
+import { needed } from './lib/needed.mjs';
 import { say } from './lib/position.mjs';
 
 const here = import.meta.dirname;
@@ -186,6 +187,7 @@ async function run(args) {
   for (const entry of entries) {
     entry.findings = [...new Map(entry.findings.map(item => [`${item.rule}:${item.line}:${item.column}`, item])).values()];
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
+    if (entry.text !== undefined) entry.findings = needed(entry.text, entry.findings);
     entry.inventory = entry.inventory.filter(item => item.kind !== 'unproven-program' || !entry.findings.some(other => other.line === item.line && other.column === item.column));
     if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';
   }
