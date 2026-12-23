@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, dirname, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir } from '../../../cli/test-temp.mjs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { actionsToYaml } from './actions-to-yaml.mjs';

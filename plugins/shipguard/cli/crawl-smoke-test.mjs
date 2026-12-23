@@ -8,7 +8,7 @@ function runCli(args, cwd) {
   });
 }
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
+import { tmpdir } from './test-temp.mjs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';

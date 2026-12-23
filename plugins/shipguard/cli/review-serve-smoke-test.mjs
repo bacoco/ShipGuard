@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { tmpdir } from './test-temp.mjs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { EXIT } from './shipguard.mjs';

@@ -1,7 +1,7 @@
 import { findFreePort, startApp, stopApp, EXIT } from './shipguard.mjs';
 import { execFileSync, spawn } from 'child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
+import { tmpdir } from './test-temp.mjs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 

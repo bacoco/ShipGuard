@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { mkdtempSync, readFileSync as rf, writeFileSync as wf, existsSync as ex, mkdirSync, symlinkSync, copyFileSync, chmodSync } from 'fs';
-import { tmpdir } from 'os';
+import { tmpdir } from './test-temp.mjs';
 import zlib from 'zlib';
 import { syncBuiltinESMExports } from 'module';
 import { actionsToYaml } from '../skills/sg-record/lib/actions-to-yaml.mjs';

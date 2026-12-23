@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, lstatSync, statSync, symlinkSync, linkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir } from '../../../cli/test-temp.mjs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here=dirname(fileURLToPath(import.meta.url));
@@ -202,4 +202,4 @@ check('Windows branch simulation preserves the existing export path with a clear
  assert.equal(readFileSync(path, 'utf8'), JSON.stringify(exportedState, null, 2));
  assert.equal(statSync(path).mode & 0o777, 0o644);
 });
-console.log('Fixture: '+root);process.exitCode=failures?1:0;
+process.exitCode=failures?1:0;

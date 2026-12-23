@@ -1,0 +1,49 @@
+# Smoke tests release their own temporary folders
+
+Scope: `plugins/shipguard/cli/test-temp.mjs` and the seven smoke tests that import it. Base: `main` `c754b638`.
+
+## Problem
+
+Seven smoke tests created folders with `mkdtempSync` in the shared temporary folder and never removed them, even after a success. One complete run of these tests left 61 folders, 40 of them from `cli-smoke-test.mjs`, so thousands accumulated.
+
+| Test | Folders left by one successful run, before | After |
+|---|---|---|
+| `cli-smoke-test.mjs` | 40 | 0 |
+| `appserver-smoke-test.mjs` | 6 | 0 |
+| `crawl-smoke-test.mjs` | 10 | 0 |
+| `review-serve-smoke-test.mjs` | 2 | 0 |
+| `recorder-click-smoke-test.mjs` | 1 | 0 |
+| `recorder-host-smoke-test.mjs` | 1 | 0 |
+| `recorder-navigation-smoke-test.mjs` | 1 | 0 |
+
+## Decision
+
+These tests import `tmpdir` from `test-temp.mjs` instead of `os`. The module creates one private folder for the current run and returns it, so every fixture is inside it. A small shell process, started at the same time, waits on a pipe that only the test holds. The system closes that pipe when the test ends for any reason, and the shell process then removes this single folder.
+
+- Released: only the folder that the current run created.
+- Kept: folders of other runs, folders that already exist, and reports, which are written elsewhere (`visual-tests/_results/smoke-summary.json` for the suite).
+- Exit codes and signals of the tests do not change.
+
+## Alternatives rejected
+
+| Alternative | Reason |
+|---|---|
+| `try`/`finally` around each fixture | It does not run after `process.exit`, which these tests use, nor after a signal. |
+| A handler on the `exit` event | It does not run after a signal. A signal handler would delay Ctrl-C during synchronous work, which is most of `cli-smoke-test.mjs`. |
+| Removing old `sg-*` folders at start | It could remove folders of a run in progress or of someone else. |
+| Changing `TMPDIR` for the test | It would also move the temporary files of the programs it starts. |
+
+## Effects and limits
+
+- The fixtures of a failed run are no longer available afterwards; the output of the test is unchanged. `recorder-host-smoke-test.mjs` no longer prints the path of its fixture, which would not exist any more.
+- Folders already accumulated are not removed by this change.
+- The module needs `/bin/sh`.
+- A shutdown of the machine during a test can leave its folder.
+
+## Evidence
+
+`test-temp-smoke-test.mjs` runs a program that ends by success, failure, early exit, Ctrl-C, Ctrl-C during synchronous work and a forced kill. Each time its folder disappears, its exit status is unchanged, and the folder of another run and a report stay. The test fails when the removal is taken out.
+
+| Before (`main` `c754b638`) | After |
+|---|---|
+| ![before](../screenshots/test-temp-before.png) | ![after](../screenshots/test-temp-after.png) |
