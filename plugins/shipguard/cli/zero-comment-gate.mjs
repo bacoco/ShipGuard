@@ -18,7 +18,7 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 class Usage extends Error {}
 
 export function shippedAnalyzers() {
-  const plugin = resolve(import.meta.dirname, '..');
+  const plugin = realpathSync(resolve(import.meta.dirname, '..'));
   const release = resolve(plugin, '../..');
   const source = resolve(plugin, 'analyzers/pdd-analyzers');
   const packaged = resolve(release, 'analyzers');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import {
@@ -1231,10 +1231,7 @@ try {
     return directory;
   };
   let cases = 0;
-  const packagedAt = (pluginDir) => {
-    cpSync(taskReviewDir, resolve(pluginDir, 'task-review'), { recursive: true });
-    mkdirSync(resolve(pluginDir, 'cli'));
-    for (const name of ['zero-comment-gate.mjs', 'zero-comment-gate-messages.json']) cpSync(resolve(taskReviewDir, '../cli', name), resolve(pluginDir, 'cli', name));
+  const verifierOf = (pluginDir) => {
     return (analyzers) => {
       cases += 1;
       const env = { ...process.env, SHIPGUARD_PDD: packagePdd };
@@ -1250,13 +1247,46 @@ try {
       return verdict.real_approval;
     };
   };
-  const packagedAnalyzers = analyzersAt(resolve(packageRoot, 'analyzers'));
+  const packagedAt = (pluginDir) => {
+    cpSync(taskReviewDir, resolve(pluginDir, 'task-review'), { recursive: true });
+    mkdirSync(resolve(pluginDir, 'cli'));
+    for (const name of ['zero-comment-gate.mjs', 'zero-comment-gate-messages.json']) cpSync(resolve(taskReviewDir, '../cli', name), resolve(pluginDir, 'cli', name));
+    return verifierOf(pluginDir);
+  };
+  const packagedAnalyzers = realpathSync(analyzersAt(resolve(packageRoot, 'analyzers')));
   const verifyPackaged = packagedAt(resolve(packageRoot, 'plugins/shipguard'));
   assert.equal(verifyPackaged(), true);
   assert.equal(verifyPackaged(packagedAnalyzers), true);
-  assert.equal(verifyPackaged(analyzersAt(resolve(packageRoot, 'elsewhere/analyzers'))), false);
+  const foreignAnalyzers = analyzersAt(resolve(fixtureRoot, 'elsewhere/analyzers'));
+  assert.equal(verifyPackaged(foreignAnalyzers), false);
   assert.equal(packagedAt(resolve(packageRoot, 'shipguard/2.0.0'))(packagedAnalyzers), false);
-  analyzersAt(resolve(packageRoot, 'plugins/shipguard/analyzers/pdd-analyzers'));
+  const currentPackage = resolve(fixtureRoot, 'current');
+  symlinkSync(packageRoot, currentPackage);
+  const verifyCurrent = verifierOf(resolve(currentPackage, 'plugins/shipguard'));
+  assert.equal(verifyCurrent(), true);
+  assert.equal(verifyCurrent(resolve(currentPackage, 'analyzers')), true);
+  for (const name of ['analyze.mjs', 'package.json']) {
+    const entry = resolve(packagedAnalyzers, name);
+    unlinkSync(entry);
+    symlinkSync(resolve(foreignAnalyzers, name), entry);
+    assert.equal(verifyPackaged(), false, name);
+    unlinkSync(entry);
+    cpSync(resolve(foreignAnalyzers, name), entry);
+  }
+  const keptAnalyzers = resolve(packageRoot, 'kept');
+  renameSync(packagedAnalyzers, keptAnalyzers);
+  symlinkSync(foreignAnalyzers, packagedAnalyzers);
+  assert.equal(verifyPackaged(), false);
+  assert.equal(verifyPackaged(foreignAnalyzers), false);
+  unlinkSync(packagedAnalyzers);
+  renameSync(keptAnalyzers, packagedAnalyzers);
+  assert.equal(verifyPackaged(packagedAnalyzers), true);
+  const sourceAnalyzers = resolve(packageRoot, 'plugins/shipguard/analyzers/pdd-analyzers');
+  mkdirSync(resolve(sourceAnalyzers, '..'));
+  symlinkSync(foreignAnalyzers, sourceAnalyzers);
+  assert.equal(verifyPackaged(), false);
+  unlinkSync(sourceAnalyzers);
+  analyzersAt(sourceAnalyzers);
   assert.equal(verifyPackaged(), true);
   assert.equal(verifyPackaged(packagedAnalyzers), false);
   const preloadPath = resolve(fixtureRoot, 'preload.mjs');
