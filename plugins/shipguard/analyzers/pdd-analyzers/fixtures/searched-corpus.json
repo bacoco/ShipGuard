@@ -1020,7 +1020,8 @@
       "lines": [
         "RUN echo 'a <<EOF'",
         "# one",
-        "RUN ls",
+        "COPY <<EOF /x",
+        "data",
         "EOF",
         ""
       ],
@@ -1041,7 +1042,8 @@
       "lines": [
         "RUN echo \"a \\\" <<EOF\"",
         "# one",
-        "RUN ls",
+        "COPY <<EOF /x",
+        "data",
         "EOF",
         ""
       ],
@@ -1062,7 +1064,8 @@
       "lines": [
         "RUN [\"echo\", \"a <<EOF\"]",
         "# one",
-        "RUN ls",
+        "COPY <<EOF /x",
+        "data",
         "EOF",
         ""
       ],
