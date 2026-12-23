@@ -10,7 +10,7 @@ for (const { skill, required, optional } of COPY_GROUPS) {
   for (const file of [...required, ...optional]) {
     const path = `plugins/shipguard/skills/${skill}/${file}`;
     versions[`${skill}/${file}`] = {};
-    for (const commit of git('log', '--reverse', '--format=%H', '--diff-filter=AMR', 'origin/main', '--', path)) {
+    for (const commit of git('log', '-m', '--full-history', '--reverse', '--format=%H', '--diff-filter=AMR', 'origin/main', '--', path)) {
       versions[`${skill}/${file}`][git('rev-parse', `${commit}:${path}`)[0]] ??= commit;
     }
   }

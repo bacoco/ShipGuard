@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, appendFileSync, copyFileSync, realpathSync, lstatSync, renameSync, rmSync, rmdirSync, chmodSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, unlinkSync, appendFileSync, copyFileSync, realpathSync, lstatSync, renameSync, rmSync, rmdirSync, chmodSync } from 'fs';
 import { join, dirname, relative, sep, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { spawn, spawnSync, execFileSync } from 'child_process';
@@ -1389,8 +1389,10 @@ function assertCopyDestination(root, file) {
   }
 }
 const COPY_FILES = COPY_GROUPS.flatMap(group => [...group.required, ...group.optional]);
-const STAGING_NAME = /^\.copies-refresh-(\d+)$/;
-const GITHUB_REMOTE = /^(?:[a-z+]+:\/\/)?(?:[^@/]*@)?[^/:]*github[^/:]*[/:]/i;
+const STAGING_NAME = /^\.copies-refresh-(\d+)-\w{6}$/;
+const STAGING_LIFETIME = 3600000;
+const GITHUB_HOST = '(?:[^/:@]*[.-])?github(?:[.-][^/:@]*)?';
+const GITHUB_REMOTE = new RegExp(`^(?:(?:https?|ssh|git|git\\+ssh)://(?:[^/@]*@)?${GITHUB_HOST}[/:]|(?:[^/:@]*@)?${GITHUB_HOST}:(?!//))`, 'i');
 function readGit(folder, ...args) {
   const run = spawnSync('git', ['-C', folder, ...args], {
     encoding: 'utf8', timeout: 30000, env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_NO_LAZY_FETCH: '1' },
@@ -1398,23 +1400,34 @@ function readGit(folder, ...args) {
   return run.status === 0 ? run.stdout.trim().split('\n').filter(Boolean) : [];
 }
 function publishedCommit(folder, file, blob) {
-  const remotes = readGit(folder, 'remote').filter(name => readGit(folder, 'remote', 'get-url', name).some(url => GITHUB_REMOTE.test(url)));
-  if (!remotes.length) return null;
-  const commits = readGit(folder, 'log', '--format=%H', `--find-object=${blob}`, ...remotes.map(name => `--remotes=${name}`), '--', file);
+  const remotes = readGit(folder, 'remote').map(name => {
+    const urls = [[], ['--push']].flatMap(kind => readGit(folder, 'remote', 'get-url', '--all', ...kind, name));
+    return { name, github: urls.length > 0 && urls.every(url => GITHUB_REMOTE.test(url)) };
+  });
+  const others = remotes.filter(remote => !remote.github).map(remote => `--exclude=${remote.name}/*`);
+  const refs = remotes.filter(remote => remote.github).flatMap(remote => [...others, `--remotes=${remote.name}`]);
+  if (!refs.length) return null;
+  const commits = readGit(folder, 'log', '-m', '--full-history', '--format=%H', `--find-object=${blob}`, ...refs, '--', file);
   return commits.find(commit => readGit(folder, 'rev-parse', `${commit}:./${file}`)[0] === blob) ?? null;
 }
 function recoveryOf(root, source, { skill, file, previous }) {
-  const blob = createHash('sha1').update(`blob ${previous.length}\0`).update(previous).digest('hex');
-  let known = null;
-  try { known = JSON.parse(readFileSync(join(source, 'cli', 'published-copies.json'), 'utf8'))[`${skill}/${file}`]?.[blob]; } catch { known = null; }
-  if (known) return `https://raw.githubusercontent.com/bacoco/ShipGuard/${known}/plugins/shipguard/skills/${skill}/${file}`;
-  for (const [folder, path] of [[root, `visual-tests/${file}`], [source, `skills/${skill}/${file}`]]) {
-    const commit = publishedCommit(folder, path, blob);
-    if (commit) return `git -C ${shellQuote(folder)} show ${commit}:./${path}`;
+  const text = previous.toString('latin1');
+  const forms = [{ bytes: previous, note: '' }];
+  if (text.includes('\r\n') && !/(?<!\r)\n/.test(text)) forms.push({ bytes: Buffer.from(text.replaceAll('\r\n', '\n'), 'latin1'), note: ' (this copy had CRLF line ends)' });
+  let versions = {};
+  try { versions = JSON.parse(readFileSync(join(source, 'cli', 'published-copies.json'), 'utf8'))[`${skill}/${file}`] ?? {}; } catch { versions = {}; }
+  for (const { bytes, note } of forms) {
+    const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    if (versions[blob]) return `https://raw.githubusercontent.com/bacoco/ShipGuard/${versions[blob]}/plugins/shipguard/skills/${skill}/${file}${note}`;
+    for (const folder of [join(root, 'visual-tests'), join(source, 'skills', skill)]) {
+      const commit = publishedCommit(folder, file, blob);
+      if (commit) return `git -C ${shellQuote(folder)} show ${commit}:./${file}${note}`;
+    }
   }
   return null;
 }
 function releaseStaging(folder) {
+  if (!copyStat(folder)?.isDirectory()) return;
   for (const inside of ['lib', '.']) {
     if (!copyStat(join(folder, inside))?.isDirectory()) continue;
     for (const file of COPY_FILES) if (dirname(file) === inside) rmSync(join(folder, file), { force: true });
@@ -1441,8 +1454,9 @@ function refreshProjectCopies(root, flags) {
   }
   for (const name of readdirSync(tools)) {
     const owner = Number(STAGING_NAME.exec(name)?.[1] ?? 0);
-    if (!owner || (owner !== process.pid && pidAlive(owner))) continue;
-    try { releaseStaging(join(tools, name)); } catch (e) { console.warn(`WARN: interrupted refresh not released: ${join(tools, name)}: ${e.message}`); }
+    const folder = join(tools, name);
+    if (!owner || (owner !== process.pid && pidAlive(owner) && Date.now() - copyStat(folder).mtimeMs < STAGING_LIFETIME)) continue;
+    try { releaseStaging(folder); } catch (e) { console.warn(`WARN: interrupted refresh not released: ${folder}: ${e.message}`); }
   }
   if (!different.length) { console.log('copies: already match the source'); return EXIT.CLEAN; }
   for (const change of different) change.recovery = change.previous === null ? 'absent before' : recoveryOf(root, source, change);
@@ -1450,9 +1464,11 @@ function refreshProjectCopies(root, flags) {
   const held = new Set(local.map(change => change.skill));
   const changes = different.filter(change => !held.has(change.skill));
   for (const change of local) console.warn(`copies: kept in place, this version was not found on GitHub: visual-tests/${change.file}`);
+  if (local.length && !readGit(tools, 'rev-parse', '--git-dir').length) console.warn(`copies: git cannot read a repository at ${tools}; run git status there to see why`);
   if (local.length) console.warn(`copies: ${[...held].join(', ')} not refreshed. To keep these versions, commit and push them to GitHub, then run this command again.`);
   if (!changes.length) return EXIT.CONFIG;
-  const staging = join(tools, `.copies-refresh-${process.pid}`);
+  for (const change of changes) console.log(`copies: replacing ${change.file}; previous version: ${change.recovery}`);
+  const staging = mkdtempSync(join(tools, `.copies-refresh-${process.pid}-`));
   const written = [];
   const stage = (change, bytes) => {
     const staged = join(staging, change.file);
@@ -1461,7 +1477,7 @@ function refreshProjectCopies(root, flags) {
     return staged;
   };
   try {
-    mkdirSync(join(staging, 'lib'), { recursive: true });
+    mkdirSync(join(staging, 'lib'));
     for (const change of changes) change.staged = stage(change, change.bytes);
     for (const change of changes) {
       const now = current(change.target);
@@ -1487,7 +1503,6 @@ function refreshProjectCopies(root, flags) {
   } finally {
     try { releaseStaging(staging); } catch (e) { console.warn(`WARN: preparation folder not released: ${staging}: ${e.message}`); }
   }
-  for (const change of changes) console.log(`copies: refreshed ${change.file}; previous version: ${change.recovery}`);
   console.log(`copies: refreshed ${changes.length} file(s) from ${source}; no local backup`);
   return local.length ? EXIT.CONFIG : EXIT.CLEAN;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -86,7 +86,7 @@ try {
   assert.deepEqual(leftovers(root), [], 'a refresh leaves no local backup');
   for (const [file, bytes] of [['build-review.mjs', pinned], ['_review-template.html', 'custom template']]) {
     checkMode(join(vt, file), `successful refresh ${file}`);
-    const recovery = refreshed.stdout.match(new RegExp(`refreshed ${file.replace('.', '\\.')}; previous version: (.+)`))?.[1];
+    const recovery = refreshed.stdout.match(new RegExp(`replacing ${file.replace('.', '\\.')}; previous version: (.+)`))?.[1];
     assert.ok(recovery?.includes(published), refreshed.stdout);
     assert.equal(spawnSync('/bin/sh', ['-c', recovery], { encoding: 'utf8' }).stdout, bytes, 'the printed command returns the replaced version');
   }
@@ -201,7 +201,8 @@ try {
   assert.deepEqual(leftovers(project), []);
   console.log('PASS an edit that is not on GitHub stays in place with its tool');
 
-  for (const [remote, status] of [['git@github.com:example/project.git', 0], ['ssh://git@github.com/example/project.git', 0], ['https://github.example.org/example/project.git', 0], ['/backup/github/project.git', 3], ['https://example.org/github/project.git', 3]]) {
+  for (const [remote, status] of [['git@github.com:example/project.git', 0], ['ssh://git@github.com/example/project.git', 0], ['https://github.example.org/example/project.git', 0], ['github-work:example/project.git', 0], ['https://user:key@github.com/example/project.git', 0],
+    ['/backup/github/project.git', 3], ['https://example.org/github/project.git', 3], ['github-backup/project.git', 3], ['file://github/project.git', 3], ['github@example.org:project.git', 3], ['https://github-ci@example.org/project.git', 3], ['https://notgithub.example.org/project.git', 3]]) {
     const elsewhere = fixture(`remote ${status} ${groups['sg-record'].length} ${remote.replace(/\W/g, '-')}`);
     put(join(elsewhere, 'visual-tests', '_review-template.html'), 'customized');
     publish(elsewhere, remote);
@@ -218,6 +219,41 @@ try {
   const fromHook = spawnSync(process.execPath, [cli, 'init', '--refresh-copies'], { cwd: rewritten, encoding: 'utf8', env: { ...process.env, GIT_DIR: join(root, '.git') } });
   assert.equal(fromHook.status, 0, 'the repository of the project is read, also from a git hook of another one');
   console.log('PASS only a commit pushed to GitHub that holds the same bytes allows a replacement');
+
+  const customized = (name, change) => {
+    const elsewhere = fixture(name);
+    const copy = join(elsewhere, 'visual-tests', '_review-template.html');
+    put(copy, 'customized\nline\n');
+    change(elsewhere, copy);
+    const done = run(elsewhere, 'init', '--refresh-copies');
+    return [done.status, done.stdout, copy];
+  };
+  assert.equal(customized('another push address', folder => { publish(folder); git(folder, 'remote', 'set-url', '--push', 'origin', '/backup/project.git'); })[0], 3);
+  assert.equal(customized('nested remote name', folder => {
+    const sha = commit(folder);
+    git(folder, 'remote', 'add', 'origin/nas', '/backup/project.git');
+    git(folder, 'update-ref', 'refs/remotes/origin/nas/main', sha);
+  })[0], 3, 'a branch of another remote is not on GitHub');
+  const [merged, mergedOutput] = customized('merge resolution', (folder, copy) => {
+    publish(folder);
+    git(folder, 'checkout', '-q', '-b', 'side');
+    put(copy, 'side');
+    commit(folder);
+    git(folder, 'checkout', '-q', '-');
+    put(copy, 'main');
+    commit(folder);
+    git(folder, 'merge', '-q', '-s', 'ours', '--no-commit', 'side');
+    put(copy, 'resolved');
+    publish(folder);
+  });
+  assert.equal(merged, 0, 'a version written while merging is on GitHub too');
+  assert.match(mergedOutput, /show [0-9a-f]{40}:/);
+  const [converted, convertedOutput] = customized('line ends', (folder, copy) => { publish(folder); put(copy, 'customized\r\nline\r\n'); });
+  assert.equal(converted, 0, 'line ends converted by git are the published version');
+  assert.match(convertedOutput, /CRLF line ends/);
+  assert.equal(customized('mixed line ends', (folder, copy) => { publish(folder); put(copy, 'customized\r\nline\n'); })[0], 3);
+  assert.equal(customized('own repository', folder => publish(join(folder, 'visual-tests')))[0], 0);
+  console.log('PASS other addresses are refused; merges, converted line ends and a separate repository are recognized');
 
   const versions = JSON.parse(read(join(source, 'cli', 'published-copies.json')));
   assert.deepEqual(Object.keys(versions).sort(), Object.entries(groups).flatMap(([skill, files]) => files.map(file => `${skill}/${file}`)).sort());
@@ -260,7 +296,7 @@ try {
   put(template, 'template');
   const stuck = refresh(inject('inject.mjs', `fs.renameSync = (from, to) => { if (to === template || (to === builder && count++)) throw new Error('injected'); return rename(from, to); };`));
   assert.equal(stuck.status, 2);
-  assert.ok(stuck.stderr.includes(`show ${restored}:./visual-tests/build-review.mjs`), 'a file that cannot be put back is named with its commit');
+  assert.ok(stuck.stderr.includes(`show ${restored}:./build-review.mjs`), 'a file that cannot be put back is named with its commit');
   console.log('PASS a failed refresh restores the old set, keeps concurrent edits and leaves nothing behind');
 
   put(builder, 'builder');
@@ -268,23 +304,28 @@ try {
   const killed = refresh(inject('inject.mjs', `fs.renameSync = (from, to) => { rename(from, to); process.kill(process.pid, 'SIGKILL'); };`));
   assert.equal(killed.signal, 'SIGKILL');
   assert.deepEqual([read(builder), read(template), leftovers(project).length], [reference('sg-visual-review', 'build-review.mjs'), 'template', 1], 'each file is whole after an interruption');
-  const running = join(projectVt, `.copies-refresh-${process.pid}`);
+  const running = join(projectVt, `.copies-refresh-${process.pid}-aaaaaa`);
+  const expired = join(projectVt, `.copies-refresh-${process.pid}-bbbbbb`);
+  put(join(expired, 'build-review.mjs'), 'number reused by another program');
+  utimesSync(expired, new Date(0), new Date(0));
   const outsider = join(temp, 'outsider');
   const kept = [
     [join(projectVt, '.copies-backup-old', 'build-review.mjs'), 'backup of an older ShipGuard'],
     [join(running, 'build-review.mjs'), 'refresh in progress'],
-    [join(projectVt, '.copies-refresh-999999999', 'note.txt'), 'foreign file'],
+    [join(projectVt, '.copies-refresh-999999999-aaaaaa', 'note.txt'), 'foreign file'],
     [join(outsider, 'build-review.mjs'), 'behind a link'],
+    [join(outsider, 'lib', 'recorder-toolbar.js'), 'behind a link'],
+    [join(outsider, 'recorder-toolbar.js'), 'behind a link'],
   ];
   for (const [path, bytes] of kept) put(path, bytes);
-  symlinkSync(outsider, join(projectVt, '.copies-refresh-999999998'));
-  mkdirSync(join(projectVt, '.copies-refresh-999999997'));
-  symlinkSync(outsider, join(projectVt, '.copies-refresh-999999997', 'lib'));
+  symlinkSync(outsider, join(projectVt, '.copies-refresh-999999998-aaaaaa'));
+  mkdirSync(join(projectVt, '.copies-refresh-999999997-aaaaaa'));
+  symlinkSync(outsider, join(projectVt, '.copies-refresh-999999997-aaaaaa', 'lib'));
   const resumed = refresh();
   assert.equal(resumed.status, 0, resumed.stderr);
   assert.deepEqual([read(builder), read(template)], [reference('sg-visual-review', 'build-review.mjs'), reference('sg-visual-review', '_review-template.html')]);
   assert.deepEqual(kept.map(([path]) => read(path)), kept.map(([, bytes]) => bytes));
-  assert.deepEqual(leftovers(project).sort(), ['.copies-backup-old', `.copies-refresh-${process.pid}`, '.copies-refresh-999999997', '.copies-refresh-999999998', '.copies-refresh-999999999'].sort());
+  assert.deepEqual(leftovers(project).sort(), ['.copies-backup-old', `.copies-refresh-${process.pid}-aaaaaa`, '.copies-refresh-999999997-aaaaaa', '.copies-refresh-999999998-aaaaaa', '.copies-refresh-999999999-aaaaaa'].sort());
   console.log('PASS the next refresh completes an interrupted one and touches nothing foreign');
 
   assert.deepEqual(permissionFailures, [], 'refresh and rollback must preserve permissions despite umask 0022');
