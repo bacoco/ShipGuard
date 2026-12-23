@@ -756,11 +756,12 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
   - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
 - Evidence:
-  - `fixtures/compose-corpus.json` holds 141 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
+  - `fixtures/compose-corpus.json` holds 144 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
   - 2668 generated shell programs combine 23 ways to start a program with 33 shell constructs, with and without a comment. `bash` 5.2 ran each of them. Of the 1257 that ran a commented program, none is `clean`. Of the 1257 that ran the same program without a comment, 1190 are `clean` and none has a finding.
   - 7552 generated files combine 16 ways to run a program, 5 entry points and 8 notes. In the lists of arguments and folded commands, no shell, Python or other program holding a note written with `#` is `clean`. The remaining `clean` files hold text that is not a comment in the language that runs it, or fall under the limit on quoted texts inside a shell program.
   - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
 - Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
+- Second review, by an independent Codex on `802b7e4`: `command: |` without a text was `indeterminate`. Compose gives no argument there, so the file is `clean`. Three cases are added.
 - Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
 ## D25. A here-string given to `read` is an assignment
@@ -807,6 +808,7 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - a function, alias or integer attribute set by another sourced file is not seen;
   - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
   - of the integer names, `OPTIND`, `HISTCMD`, `RANDOM` and `SRANDOM` run their input on `bash` 5.2, the first two on 3.2. The three others are refused as a precaution.
+- Second review, by an independent Codex on `f57b833`: `declare -a >/dev/null -i a` was `clean`, although the option after the redirection makes `read` run its input. A redirection between the options of `declare`, `typeset` or `local` is now read. Three cases are added to the corpus, one of them ordinary.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## D26. A workflow `run` block is read by the shell of its step
@@ -835,7 +837,7 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
   - accepting a block without `#`: D18 removed marker conditions;
   - an exemption for `.github/workflows/`: it would hide real comments.
 - Evidence:
-  - `fixtures/workflow-corpus.json` holds 68 cases, checked by `compose-smoke-test.mjs`; 43 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
+  - `fixtures/workflow-corpus.json` holds 71 cases, checked by `compose-smoke-test.mjs`; 43 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
   - On the published head of the blocked project (665 files), one verdict changes: its workflow, from `indeterminate` to `clean`.
   - On ten workflows of a second private project with `self-hosted` runners, once comments were removed and the system was written, seven refused files became six `clean` and one still refused for a multi-line `options` value.
 - Limits:
@@ -843,6 +845,7 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
   - A value inserted by an expression while the workflow runs is not seen. A label that names a system is believed.
   - Composite actions (`action.yml`) are not read.
   - Inside a block, a quoted text given to a command that is not an interpreter (`awk '…'`) goes to `inventory`, as in a `.sh` file.
+- Second review, by an independent Codex on `c7e58d2`: in an expression, `''` inside a text is an apostrophe. `'${{ 'a''' }} # note'` was read as a closed plain word, and the file was `clean`. The text is now read whole, is not a plain word, and the file is `indeterminate`. Three cases are added.
 - Version: `pdd-analyzers` 0.15.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
 ## D27. A YAML text on several lines that cannot hold a comment is data
@@ -918,6 +921,7 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
 - Alternative rejected: skipping every word that holds a variable, because `$n A=1 python3 -` can run something else.
 - Tests: 38 `assign-*` cases in `regression-corpus.json`; the 31 that hold a here-document or a here-string were run by bash 3.2 and 5.2 with the same output. Twenty-four deliberate faults in the change are all detected. The first version accepted `env A=$x cat`, a computed `BASH_ENV` and an escaped name; an independent review found them, then `"${!r}"`, `PS4`, `PYTHONBREAKPOINT` and the reading of `$_` in the correction.
 - Limit: an assignment to an array element (`A[0]="$x" python3 -`) stays `indeterminate`. A computed `PATH`, `PYTHONPATH` or `ENV` before a command is accepted, as it already was on a line of its own: these common names rarely choose a program, and the check trusts the names of commands. Other variables that choose a program may exist.
+- Second review, by an independent Codex on `1b938b2`: in `: "why" || A=1`, the assignment does not run, so `$_` still holds the text, which was wrongly reported. After `||`, the next command, or each command of the next group, may not run: a later `$_` can then hold any of the previous texts, and they go to `inventory`. After `&&` the command is supposed to run. Eleven cases are added, compared with bash.
 - Version: `pdd-analyzers` 0.16.2.
 
 ## D30. A program written in a string is read when the file runs it
@@ -938,7 +942,7 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - deciding from the look of a text: a test sample, a prompt or a sentence such as `Select a model -- then update it` looks like a program too, and D18 already refused verdicts of that kind;
   - making unread programs `indeterminate`: it would refuse files that hold no comment, for a doubt of the tool;
   - reading other files to follow imports: a report only covers the files it was given.
-- Tests: `embedded-smoke-test.mjs` runs the 100 cases of `fixtures/embedded-corpus.json`, and 18 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
+- Tests: `embedded-smoke-test.mjs` runs the 111 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
 - Evidence on real files, read without publishing them: 7400 Python, JavaScript, TypeScript and shell files, compared with the previous version. No finding is lost and no status becomes an error or a doubt. There are 26 new findings, all comments (7 distinct texts, repeated in copies of the same files), 12 `unproven-program` and 91 `unread-program`.
 - When the values cannot be followed at all, the file keeps the result it had without this decision, and one `unread-program` is listed at its first line.
 - Limits:
@@ -949,6 +953,11 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - SQL with a backslash or `#` is only listed. Hints (`/*+ */`, `/*!40101 */`) are reported like comments: check their effect before removing them.
   - After a fixed number of steps for one call, or for the file, the rest is not followed, and a call that surely runs a program is listed as `unread-program`.
 - Consequence for adopters: a file accepted until now can be refused at its next commit because of an old comment in a string. In a database schema, removing it changes the text that SQLite keeps in `sqlite_master`: test the migration first.
+- Second review, by an independent Codex on `56bcecc`: ten defects, all corrected, each with a case that fails without its correction.
+  - Wrong refusals: a name such as `exec`, `eval`, `run` or `spawn` that the file replaces is no longer a certain launch, and its comments are only listed; code after `return`, `raise` or `sys.exit` is not examined, except after a `with` that can stop an exception (`pytest.raises`, `suppress`); a text multiplied by zero does not run, and one multiplied by an unknown number is only listed.
+  - Missed comments: a JavaScript program that holds only a comment; short statements such as `SELECT NULL -- why`, when the object is named like a database; a local function called by another name (`g = f`).
+  - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds.
+  - 2466 real files, one in three of the first measure, were compared with the reviewed version: no finding and no status changes, 21 more `unread-program`.
 - Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
 
 ## D31. Comments are searched in HTML, CSS, Swift, TOML, Dockerfile and SVG files
@@ -970,10 +979,11 @@ These files were `uncovered` without being read. A caller that lets uncovered fi
   - giving `clean` to these files: it needs a full parser of each format, and visible text can still hold an explanation;
   - reading every `.xml`: a signed document cannot be changed, and its comments are part of the signed file in some cases;
   - adding a parser as a dependency for each format.
-- Tests: `fixtures/searched-corpus.json` holds 34 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
+- Tests: `fixtures/searched-corpus.json` holds 39 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
 - Evidence on real files, read without publishing them, without a single difference: 1178 CSS files (10397 comments) against PostCSS; 738 HTML files against the parser of Python, for `<!-- -->`; 1200 SVG files against expat (only 2 comments); 62 TOML files against `tomli`; 499 Swift files (3045 comments) against SourceKit. No Docker parser was available.
 - Limits: `<! … >`, `<? … ?>` and other malformed HTML comments, SCSS, Less, Vue, JSX in HTML, XML, Makefiles, `.gitignore`, `requirements.txt` and other formats are not read. An attribute that holds `&` is not read, and neither are the other comment forms of templates (`{% comment %}`, `{{!-- --}}`).
 - Consequence for adopters: third-party style sheets with a license notice are now findings, as third-party JavaScript already was. See D32.
+- Second review, by an independent Codex on `e8f84a3`: in a Dockerfile, `RUN echo 'a <<EOF'` opened a here-document that does not exist, and the comment below it was missed. Quotes are now respected. In an SVG, `<!-- -->` written in a string of a CDATA section was reported; it is text, and is now left alone. Five cases are added.
 - Version: `pdd-analyzers` 0.18.0, because findings appear in files that had none.
 
 ## D32. A finding that a tool or a license needs is named
