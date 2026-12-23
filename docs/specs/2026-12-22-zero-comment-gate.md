@@ -1000,6 +1000,7 @@ An interpreter line, `# type: ignore`, `# syntax=`, an optimizer hint or a licen
 - An interpreter line inside a text that the program writes to a file is data, and was already accepted.
 - Tests: `needed-smoke-test.mjs`, and three cases in the smoke test of the write hook.
 - Limits: the list of directives is closed; an unknown one is an ordinary finding. A name is a warning, not a verdict.
+- Second review, by an independent Codex on `efa9992`: a directive inside a program held by another file, such as `# shellcheck disable=…` in a workflow `run` block, was not named, because it was read with the language of the outer file. Each finding is now read with the language of its own program.
 - Version: `pdd-analyzers` 0.19.0, because the report gains an optional field. Statuses and exit codes are unchanged.
 
 ## Not changed here
