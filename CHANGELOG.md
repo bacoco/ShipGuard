@@ -3,10 +3,26 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..7fe4f4c85b57d17cc74786c57ed99d3e60ed01d5`.
+covering `v2.19.0..fe4cb6d51a3af103be4dee568e6b26363db7640f`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.16.0 (`fe4cb6d`)
+- Extend the 2.19.1 entries through dccc933 (`31fd5da`)
+- Pin release inputs to pdd-analyzers 0.15.0 (`dccc933`)
+- Record the second review of this decision (`957cfea`)
+- Extend the 2.19.1 entries through adf8e2c (`da99397`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`adf8e2c`)
+- Record the second review of this decision (`190e66e`)
+- Extend the 2.19.1 entries through dd9729b (`89ab2a3`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`dd9729b`)
+- Record the second review of this decision (`a389b21`)
+- Read a doubled quote in a text of a workflow expression (`292aa82`)
+- Accept an empty Compose command written as a block (`9719a1a`)
+- Refuse options placed after a redirection of declare (`fc26846`)
+- Read numbers with a point and leave ordinary lists alone (`f86092b`)
+- Read long YAML texts in linear time and refuse more hidden notes (`a6f013e`)
+- Extend the 2.19.1 entries through 7fe4f4c (`900b8ad`)
 - Pin release inputs to pdd-analyzers 0.16.0 (`7fe4f4c`)
 - Refuse the remaining spellings of a text without effect in a YAML text (`3fcb98e`)
 - Extend the 2.19.1 entries through eef188b (`7d08793`)
