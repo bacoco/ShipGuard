@@ -537,7 +537,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "can insert a comment"
+      "reason": "not a plain word"
     },
     {
       "name": "hash glued to an expression",
@@ -1315,6 +1315,45 @@
       "status": "indeterminate",
       "findings": [],
       "reason": "only bash, sh, dash, python and node are read"
+    },
+    {
+      "name": "expression in a string of a here-document",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python3 - <<'PY'",
+        "          print('${{ github.sha }}')",
+        "          PY",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "expression in the code of a here-document",
+      "file": "tests.yml",
+      "lines": [
+        "name: demo",
+        "on: workflow_dispatch",
+        "jobs:",
+        "  check:",
+        "    runs-on: ubuntu-24.04",
+        "    steps:",
+        "      - run: |",
+        "          python3 - <<'PY'",
+        "          print(${{ matrix.n }})",
+        "          PY",
+        ""
+      ],
+      "status": "invalid",
+      "findings": [],
+      "reason": "embedded python block"
     }
   ]
 }

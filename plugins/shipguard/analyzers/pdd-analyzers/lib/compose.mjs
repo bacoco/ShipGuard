@@ -18,13 +18,15 @@ const plainInsert = /^(?:[^\s#"'`\\;&|<>(){}$]|\$\{[A-Za-z_][A-Za-z0-9_]*\})*$/;
 const marker = /^(#|\/\/|\/\*|\*\/|<!--)/;
 const address = /^[\p{L}\p{N}_./:@%+=,~?&-]+(#[\p{L}\p{N}_./:@%+=,~?&-]*)?$/u;
 const color = /^#[0-9A-Fa-f]{3,8}$/;
-const expression = /(\$\{\{(?:[^'}]|'[^']*'|\}(?!\}))*\}\})/u;
+const expression = /(\$\{\{(?:(?!\$\{\{)[^'}]|'[^']*'|\}(?!\}))*\}\})/u;
 const plainLiteral = /^[\w./:@%+=,~*{}()-]*$/;
 const template = /^(\S+)((?: (?:-[abd-z]+|--noprofile|--norc|--login|pipefail))*) \{0\}$/;
 const inlineOption = /^(-[A-Za-z0-9]*[cepEr][A-Za-z0-9]*|--(eval|print|command|execute))$/;
 const inlineText = /^(-[A-Za-z0-9]*[cepEr]|--(eval|print|command|execute)=)/;
-const noted = /\s|#|(?<!:)\/\/|\/\*.*\*\//s;
-const switching = new Set(['ash', 'busybox', 'su', 'runuser']);
+const noted = /\s|#|(?<!:)\/\/|\/\*.*\*\/|[^\s-]--/s;
+const defaulted = /^[A-Za-z_]\w*(\[[^\]]*\])?:?[-+=].*(#|(?<!:)\/\/|\/\*)|\s#/s;
+const switching = new Set(['ash', 'busybox', 'su', 'runuser', 'shell']);
+const launching = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice', 'ionice', 'time', 'timeout', 'stdbuf', 'setsid', 'xargs']);
 
 function cells({ text, marks, line, column }) {
   const characters = [...text];
@@ -85,7 +87,7 @@ function word(list, marked, line) {
     cells: list, marked, dynamic, line: list[0]?.at[0] ?? line,
     own: list.filter(cell => !cell.inserted).map(cell => cell.character).join(''),
     value: list.map(cell => cell.character).join(''), literal: !dynamic,
-    operand: !dynamic || (!list[0].inserted && !/[-+]/.test(list[0].character)),
+    operand: !dynamic || (list[0].inserted ? /\/[\w.@-]+$/.test(list.slice(list.findLastIndex(cell => cell.inserted) + 1).map(cell => cell.character).join('')) : !/[-+]/.test(list[0].character)),
   };
 }
 
@@ -122,14 +124,35 @@ function shellCommands(list, line) {
   const hole = (index, opaque = false) => ['$', 'x'].map(character => ({ character, inserted: true, opaque, at: list[index].at }));
   const blanks = () => { while (at() === ' ' || at() === '\t') i++; };
 
+  const arithmetic = () => {
+    let depth = 0, end = i;
+    do {
+      const character = list[end]?.character;
+      if (!character || /["'`\\\n#]/.test(character) || (character === '$' && list[end + 1]?.character === '(')) return false;
+      depth += character === '(' ? 1 : character === ')' ? -1 : 0;
+      end++;
+    } while (depth);
+    if (list[end - 2].character !== ')') return false;
+    i = end;
+    return true;
+  };
+  const backquoted = () => {
+    for (let end = ++i; list[end] && list[end].character !== '`'; end++) {
+      if (list[end].character === '\\' && /[$`"\\]/.test(list[end + 1]?.character ?? '')) stop();
+    }
+    scope('`');
+  };
   const substitution = into => {
     into.push(...hole(i));
     i++;
+    if (at() === '(' && at(1) === '(' && arithmetic()) return;
     if (at() === '(') { i++; scope(')'); }
     else if (at() === '{') {
       i++;
-      while (at() !== '}') piece([]);
+      const inner = [];
+      while (at() !== '}') piece(inner);
       i++;
+      if (inner.some(cell => cell.opaque) || defaulted.test(inner.map(cell => cell.character).join(''))) into.at(-1).opaque = true;
     } else if (/[A-Za-z_]/.test(at() ?? '')) while (/\w/.test(at() ?? '')) i++;
     else if (/[@*#?$!0-9-]/.test(at() ?? '')) i++;
   };
@@ -151,8 +174,8 @@ function shellCommands(list, line) {
     } else if (character === '$' && at(1) === '"' && !quoted) i++;
     else if (character === '$') substitution(into);
     else if (character === '`') {
-      into.push(...hole(i++));
-      scope('`');
+      into.push(...hole(i));
+      backquoted();
     } else if (character === "'" && !quoted) {
       for (i++; at() !== "'"; i++) {
         if (!list[i]) stop();
@@ -216,7 +239,7 @@ function shellCommands(list, line) {
       else if ([';', '&', '|', ')'].includes(character)) { finish(); i++; }
       else {
         const { from, item } = token(end);
-        const descriptor = (at() === '<' || at() === '>') && list.slice(from, i).every(cell => /\d/.test(cell.character));
+        const descriptor = (at() === '<' || at() === '>') && /^(\d+|\{\w+\})$/.test(list.slice(from, i).map(cell => cell.character).join(''));
         if (end && !words.length && item.value === 'case') stop();
         if (!descriptor) words.push(item);
       }
@@ -269,7 +292,8 @@ const inline = words => words.some((item, index) => (inlineText.test(item.value)
 
 function hides(words, k, found) {
   const item = words[k], name = base(item.value), rest = words.slice(k + 1);
-  if (!item.literal) return k ? /^-[A-Za-z0-9]*[ce]$/.test(rest[0]?.value) && Boolean(rest[1]) && text(rest[1]) : inline(rest);
+  if (!item.literal) return k && !(launching.has(base(words[0].value)) && rest[0]?.value.startsWith('-')) ? /^-[A-Za-z0-9]*[ce]$/.test(rest[0]?.value) && Boolean(rest[1]) && text(rest[1]) : inline(rest);
+  if (item.value.startsWith('{') && item.value.slice(1).split(',').some(interprets)) return text(item);
   if (others.has(name)) return rest.some(text);
   if (switching.has(name)) return inline(rest);
   const kind = language(name);
@@ -278,6 +302,7 @@ function hides(words, k, found) {
   if (role === 'program') return Boolean(rest[index]) && rest[index] !== found?.item && text(rest[index]);
   if (role !== 'unknown') return false;
   const module = kind === 'python' ? rest.findIndex(part => /^-[A-Za-z]*m$/.test(part.value)) + 1 : 0;
+  if (module && rest[module]?.value === 'pip') return false;
   return module && rest[module]?.value !== 'timeit' ? inline(rest.slice(module + 1)) : rest.some(text);
 }
 

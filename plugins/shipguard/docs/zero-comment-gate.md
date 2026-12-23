@@ -217,8 +217,10 @@ value written on several lines in `jobs.*.steps[]` is a program for the shell of
 
 Programs nested in a shell block follow the same rules as in Compose. A `${{ … }}` expression stands
 for a value inserted before the program runs. It is `indeterminate` when one of its string literals
-is not a plain word, when `#` follows it directly, or when the program is Python or JavaScript. An
-expression that is not closed is `invalid`.
+is not a plain word, when `#` follows it directly, or when the program is Python or JavaScript run by
+the step itself or given with `-c` or `-e`. In a here-document read by Python or JavaScript, it is read
+as a name that starts with `$`: accepted inside a string, but `invalid` in Python elsewhere, even if the
+inserted value would make the program valid. An expression that is not closed is `invalid`.
 
 A Markdown file is `documentation` and `clean` only when all of these hold:
 
@@ -250,6 +252,7 @@ What the gate cannot decide is either refused or listed here.
 - In a Compose command, a sentence written without quotes (`serve demo this explains the choice`) is a list of plain words: Compose passes each word to the program, and the result is `clean`. An entry point set by the image, by `extends`, by a merge key or by another file is not read. `CMD-SHELL` is read as `sh`, although an image can declare another shell.
 - Inside a Compose shell program, a quoted text given to a command that is not an interpreter (`awk '…'`, `jq '…'`, `demo '…'`) goes to `inventory`, as in a `.sh` file. This includes commands that run it later, such as `eval`, `trap` or `ssh`, and a command whose name and option are both held in variables.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
+- In a shell program written in a Compose file, a program assembled from an array (`python3 "${a[@]}"`), from the positional parameters (`set -- -c '…'; python3 "$@"`), by `eval` or through a function is not followed: its text goes to `inventory`.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.
 - A string built at run time from values the analyzer cannot compute (variables, calls other than `str.join` of literals) is not folded: `setattr(f, name, text)` with a computed `name` is not a finding.
 - The permission check reads the file that is analyzed: a caller that copies a write to a temporary file must give the copy the captured mode.

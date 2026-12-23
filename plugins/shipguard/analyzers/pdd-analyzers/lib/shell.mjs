@@ -16,12 +16,13 @@ const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 
 const integerNames = new Set(['OPTIND', 'HISTCMD', 'RANDOM', 'SRANDOM', 'SECONDS', 'LINENO', 'BASHPID']);
 const readChanges = [
   /(^|[\s;&|({])(function\s+(read|command|builtin)\b|(read|command|builtin)\s*\(\s*\))/m,
-  /(^|[\n;&|({])\s*((command|builtin)\s+)?enable\s|BASH_ALIASES/,
+  /(^|[;&|({])[ \t]*((if|then|elif|else|do|while|until|!|time|command|builtin|\w+=\S*)[ \t]+)*enable\s|BASH_ALIASES/m,
+  /(?<![\w./-])enable([ \t]+-\w*[nfd$`{]|[,}])/,
   /(?<![\w./-])alias\s+[^=\s]*[$`{]/,
   /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`{]|-\w*([in]|[$`{]))/,
   /(?<![\w./-])(declare|typeset)(?![\w./-]|[ \t]+[-+\w])/,
 ];
-const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)read=/m];
+const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)((read|command|builtin)=|[^=\s$`{]*[$`{][^=\s]*=)/m];
 const escape = /\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/g;
 const unescape = (all, x, u, long, octal) => {
   const code = octal ? parseInt(octal, 8) : parseInt(x ?? u ?? long, 16);
@@ -70,9 +71,10 @@ export function resolve(words) {
 
 const pythonFlags = new Set([...'bBdEhiIOPqsSuvVxR']);
 const shellFlags = new Set([...'abefhkmnptuvxBCEHPTilrD']);
-const nodeValued = /^(-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--input-type|--env-file|--title)$/;
-const nodeFlags = /^(-i|--interactive|--no-warnings|--no-deprecation|--trace-warnings|--trace-deprecation|--enable-source-maps|--preserve-symlinks|--abort-on-uncaught-exception|--expose-gc|--experimental-[a-z-]+|--no-experimental-[a-z-]+)$/;
+const nodeValued = /^(-r|--require|--import|--loader|--experimental-loader|-C|--conditions|--input-type|--env-file|--title|--test-name-pattern|--test-skip-pattern|--test-reporter|--test-reporter-destination)$/;
+const nodeFlags = /^(-i|--interactive|--no-warnings|--no-deprecation|--trace-warnings|--trace-deprecation|--enable-source-maps|--preserve-symlinks|--abort-on-uncaught-exception|--expose-gc|--test|--watch|--experimental-[a-z-]+|--no-experimental-[a-z-]+)$/;
 
+const nodeProgram = /^--?(e|p|pe|ep|eval|print)(=|$)/;
 const runsInput = /\b(exec\w*|eval|compile|runpy|source|Function|vm|system|popen|Popen|subprocess|spawn\w*|child_process|pty|interact)\b|\$\(\s*cat\b|(^|[;&|(\s])\.\s|\bimport\s*\(|\brequire\s*\(/;
 const simpleProgram = /^[ \t]*[\w./=+:@%,-]+([ \t]+[\w./=+:@%,-]+)*[ \t]*$/;
 
@@ -130,6 +132,8 @@ function interpreter(kind, name, args, locating = false) {
       k++;
       continue;
     }
+    if (/^(-p|--print)$/.test(word) && words[k + 1]?.startsWith('-')) { k++; continue; }
+    if (nodeProgram.test(word) && words.slice(k + 1).some(item => item !== null && nodeProgram.test(item))) return unknown;
     if (/^(-e|-p|-pe|-ep|--eval|--print)$/.test(word)) return locating ? { role: 'program', index: k + 1, from: 0 } : program(words[k + 1]);
     if (/^--(eval|print)=/.test(word) && locating) return { role: 'program', index: k, from: word.indexOf('=') + 1 };
     if (/^--(eval|print)=/.test(word)) return program(word.slice(word.indexOf('=') + 1));

@@ -1600,5 +1600,152 @@
     "bash": [
       "p,q,0"
     ]
+  },
+  {
+    "file": "read-disabled-after-keyword.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "if true; then enable -n read; fi",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-in-condition.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "if enable -n read; then :; fi",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-after-assignment.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "X='a b' enable -n read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-by-braces.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "{enable,-n,read}",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-command-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias command='bash -s'",
+      "command read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-brace-alias-among-others.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias x=y re{ad,z}='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias-in-variable.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "d='read=bash -s'",
+      "alias \"$d\"",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias-table.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "BASH_ALIASES[read]='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-by-option-in-variable.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "o=-n; X=1 enable $o read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-beside-other-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias ll=\"ls -l ${HOME}\"",
+      "read -r a b <<< 'p q'",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
   }
 ]

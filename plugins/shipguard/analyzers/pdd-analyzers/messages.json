@@ -27,7 +27,7 @@
   "compose-note": "comment marker at the start of an argument at line {line}: Compose passes it to the program, and whether it is data or a note is not established",
   "compose-text": "the command argument at line {line} is neither a plain word nor JSON data nor a recognized program: what reads it is not established",
   "workflow-expression": "workflow: unterminated ${{ expression at line {line}",
-  "workflow-insert": "the workflow expression at line {line} can insert a comment into the program",
+  "workflow-insert": "the workflow expression at line {line} holds a text that is not a plain word: what it inserts into the program is not established",
   "workflow-shell": "what runs the block at line {line} is not established: only bash, sh, dash, python and node are read, and without a shell key the runner must be named as Linux or macOS",
   "compose-nested": "program or text given to an interpreter at line {line}: it cannot be isolated and is not analyzed",
   "md-html": "raw HTML",
