@@ -3,10 +3,13 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..c1c911a7006eb11301c39549d8ea97091674875f`.
+covering `v2.19.0..fb0076514af7093ea8e653e5106373777213630e`.
 
 ### Changes
 
+- Pin release inputs to the twice reviewed pdd-analyzers 0.13.3 tree (`fb00765`)
+- Close the read cases found by the second review (D25) (`d2384d4`)
+- Extend the 2.19.1 entries through c1c911a (`7cb7107`)
 - Pin release inputs to the reviewed pdd-analyzers 0.13.3 tree (`c1c911a`)
 - Prove that read assigns to a plain variable (D25, review) (`586d694`)
 - Extend the 2.19.1 entries through bd8d2b8 (`b6d9ccb`)
