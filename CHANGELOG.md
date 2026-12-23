@@ -3,10 +3,19 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..c5f8bad67fd88aa0c5cac011f374f22603dfef3d`.
+covering `v2.19.0..222622d9fba40fcb2d7f07b72c02af9f8e887638`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.19.0 (`222622d`)
+- Name the findings that a tool or a license needs (D32) (`c0e42a8`)
+- Extend the 2.19.1 entries through c5f8bad (`e8f84a3`)
+- Test a global marked true (`d4620c0`)
+- Test every directive on its own (`491650a`)
+- Tell a directive from a sentence that names the tool (`cb3384d`)
+- Keep the report of a file whose lines end with a carriage return (`b015ba5`)
+- Test each notice and the directives of each language (`b37ab92`)
+- Say which findings a tool or a license needs (`a587451`)
 - Pin release inputs to pdd-analyzers 0.18.0 (`c5f8bad`)
 - Search the comments of HTML, CSS, SVG, Swift, TOML and Dockerfiles (D31) (`d1320d7`)
 - Extend the 2.19.1 entries through 33cd8c2 (`56bcecc`)
