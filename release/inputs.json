@@ -5,8 +5,8 @@
     "commit": "60c98271f4d14ac2830cb1d75bdf7ff429a24333"
   },
   "analyzers": {
-    "version": "0.13.2",
-    "source_sha256": "80a87af2621d1a74c1a5c92fd4cd3754731767ace9513db09f2af23698d690d8",
+    "version": "0.13.3",
+    "source_sha256": "42480b883b4e8d43c2013ffc95473d1991ffb9ea474b8f0365f4dc2b8c57445a",
     "rule": {
       "version": "1.0.0",
       "sha256": "5b8b5a7af37745dab26302f56baa6543b06fb2270fd0b5bf305d6fe44f3164d0"
