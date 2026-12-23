@@ -55,7 +55,7 @@ export function language(name) {
   return null;
 }
 
-const loaders = /^(BASH_ENV|ENV|NODE_OPTIONS|PYTHONSTARTUP|PYTHONINSPECT)\+?=/;
+const loaders = /^(BASH_ENV|PS4|NODE_OPTIONS|PYTHONSTARTUP|PYTHONINSPECT|PYTHONBREAKPOINT)\+?=/;
 
 export function resolve(words) {
   let k = 0, external = false;
@@ -446,7 +446,8 @@ export function analyze(text) {
         close();
         wordStart = true;
         if (separators.has(c)) {
-          if (!fresh && !nesting) completed = sequence;
+          if (fresh && !nesting && current().words.some(item => item.assignment)) sequence++;
+          if (!nesting) completed = sequence;
           fresh = true;
           finish();
         }
@@ -502,7 +503,7 @@ export function analyze(text) {
         i = double(i + 1);
         const inside = text.slice(start + 1, i - 1);
         if (/[$`\\]/.test(inside)) literalWord = false;
-        if (inside.includes('@')) splits = true;
+        if (/\$@|\$\{[@!]|\[@/.test(inside.replaceAll('\\\n', ''))) splits = true;
         value += inside;
         word += '\0';
         continue;

@@ -2060,6 +2060,148 @@
     ]
   },
   {
+    "file": "assign-env-split-indirect.sh",
+    "lines": [
+      "v=(1 python3 -)",
+      "r='v[@]'",
+      "env A=\"${!r}\" cat <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "42"
+    ]
+  },
+  {
+    "file": "assign-env-address.sh",
+    "lines": [
+      "x=\"a b\"",
+      "env A=\"demo://$x@host\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-environment-name.sh",
+    "lines": [
+      "x=\"a b\"",
+      "ENV=\"$x\" cat <<'TXT'",
+      "one # two",
+      "TXT"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "one # two"
+    ]
+  },
+  {
+    "file": "assign-trace-prompt.sh",
+    "lines": [
+      "x='$(bash -s >&3)'",
+      "PS4=\"$x\" bash -xc true 3>&1 <<'SH'",
+      "echo hidden # why",
+      "SH"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "hidden"
+    ]
+  },
+  {
+    "file": "assign-breakpoint.sh",
+    "lines": [
+      "x=code.interact",
+      "PYTHONBREAKPOINT=\"$x\" python3 -c \"breakpoint()\" <<'PY'",
+      "print(42) # why",
+      "PY"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      ">>> 42",
+      ">>> "
+    ]
+  },
+  {
+    "file": "assign-only-empties-last.sh",
+    "lines": [
+      "x=1",
+      ": 'why this is here'",
+      "A=\"$x\"",
+      "echo \"[$_]\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ],
+    "bash": [
+      "[]"
+    ]
+  },
+  {
+    "file": "assign-literal-only-empties-last.sh",
+    "lines": [
+      ": 'why this is here'",
+      "A=1",
+      "echo \"[$_]\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ],
+    "bash": [
+      "[]"
+    ]
+  },
+  {
+    "file": "assign-prefix-keeps-last.sh",
+    "lines": [
+      "x=1",
+      ": 'why this is here'",
+      "A=\"$x\" echo \"[$_]\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "[why this is here]"
+    ]
+  },
+  {
+    "file": "assign-empty-line-keeps-last.sh",
+    "lines": [
+      ": 'why this is here'",
+      "",
+      "echo \"[$_]\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "[why this is here]"
+    ]
+  },
+  {
+    "file": "assign-last-in-value.sh",
+    "lines": [
+      ": 'why this is here'",
+      "A=\"$_\"",
+      "echo \"[$A]\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "[why this is here]"
+    ]
+  },
+  {
     "file": "assign-unquoted-before-command.sh",
     "lines": [
       "x='1 python3 -'",
