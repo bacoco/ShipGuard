@@ -1432,7 +1432,7 @@ function releaseStaging(folder) {
   if (!copyStat(folder)?.isDirectory()) return;
   for (const inside of ['lib', '.']) {
     if (!copyStat(join(folder, inside))?.isDirectory()) continue;
-    for (const file of COPY_FILES) if (dirname(file) === inside) rmSync(join(folder, file), { force: true });
+    for (const file of COPY_FILES) if (dirname(file) === inside && copyStat(join(folder, file))?.isFile()) unlinkSync(join(folder, file));
     rmdirSync(join(folder, inside));
   }
 }

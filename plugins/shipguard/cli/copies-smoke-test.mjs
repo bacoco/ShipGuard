@@ -325,11 +325,14 @@ try {
   symlinkSync(outsider, join(projectVt, '.copies-refresh-999999998-aaaaaa'));
   mkdirSync(join(projectVt, '.copies-refresh-999999997-aaaaaa'));
   symlinkSync(outsider, join(projectVt, '.copies-refresh-999999997-aaaaaa', 'lib'));
+  mkdirSync(join(projectVt, '.copies-refresh-999999996-aaaaaa'));
+  symlinkSync(join(outsider, 'build-review.mjs'), join(projectVt, '.copies-refresh-999999996-aaaaaa', 'build-review.mjs'));
   const resumed = refresh();
   assert.equal(resumed.status, 0, resumed.stderr);
   assert.deepEqual([read(builder), read(template)], [reference('sg-visual-review', 'build-review.mjs'), reference('sg-visual-review', '_review-template.html')]);
   assert.deepEqual(kept.map(([path]) => read(path)), kept.map(([, bytes]) => bytes));
-  assert.deepEqual(leftovers(project).sort(), ['.copies-backup-old', `.copies-refresh-${process.pid}-aaaaaa`, '.copies-refresh-999999997-aaaaaa', '.copies-refresh-999999998-aaaaaa', '.copies-refresh-999999999-aaaaaa'].sort());
+  assert.deepEqual(leftovers(project).sort(), ['.copies-backup-old', `.copies-refresh-${process.pid}-aaaaaa`, '.copies-refresh-999999996-aaaaaa', '.copies-refresh-999999997-aaaaaa', '.copies-refresh-999999998-aaaaaa', '.copies-refresh-999999999-aaaaaa'].sort());
+  assert.equal(read(join(projectVt, '.copies-refresh-999999996-aaaaaa', 'build-review.mjs')), 'behind a link', 'a link named like a tool file stays');
   console.log('PASS the next refresh completes an interrupted one and touches nothing foreign');
 
   assert.deepEqual(permissionFailures, [], 'refresh and rollback must preserve permissions despite umask 0022');

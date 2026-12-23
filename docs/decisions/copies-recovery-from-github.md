@@ -37,12 +37,12 @@ Each refresh that replaced a file created a folder `visual-tests/.copies-backup-
 - A host counts when `github` is a whole part of its name, such as `github.com`, `github.example.org` or an SSH alias `github-work`. Any other name is refused.
 - An edit saved in the instant between the last comparison and the replacement of a file, a few microseconds, is lost.
 - When two refreshes run at once and one fails, the other can report a success although some files are old again. Nothing is lost, and the next review reports the difference.
-- Run `node scripts/published-copies.mjs` when a release changes a copied tool. A version missing from the list is kept in place instead of being replaced; nothing is lost.
+- Run `node scripts/published-copies.mjs` when a release changes a copied tool. It refuses an incomplete (shallow) history. A version missing from the list is kept in place instead of being replaced; nothing is lost.
 - Only file contents are recovered, not local file modes. A replaced file keeps its present mode.
 
 ## Evidence
 
-`copies-smoke-test.mjs` runs the printed command and compares its output with the replaced bytes. It also covers a commit that was not pushed, an edit after the push, fifteen remote addresses, a separate push address, nested remote names, a merge, line ends, an older ShipGuard copy, errors at each step, edits during the refresh, a forced stop, links and foreign files. Thirty deliberate faults that change the behavior are all detected. An independent review of the first version found that a linked preparation folder could remove files elsewhere, that some other hosts passed for GitHub, and that versions made by a merge were refused; these cases are now in the test. Its second pass found that a user name with a password (`https://github-ci:key@example.org`) passed for a host; this is corrected too.
+`copies-smoke-test.mjs` runs the printed command and compares its output with the replaced bytes. It also covers a commit that was not pushed, an edit after the push, fifteen remote addresses, a separate push address, nested remote names, a merge, line ends, an older ShipGuard copy, errors at each step, edits during the refresh, a forced stop, links and foreign files. Thirty-one deliberate faults that change the behavior are all detected. An independent review of the first version found that a linked preparation folder could remove files elsewhere, that some other hosts passed for GitHub, and that versions made by a merge were refused; these cases are now in the test. Its second pass found that a user name with a password (`https://github-ci:key@example.org`) passed for a host; this is corrected too.
 
 | Before (`main` `c754b638`) | After |
 |---|---|

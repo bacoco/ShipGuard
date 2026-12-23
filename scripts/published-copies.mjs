@@ -5,6 +5,7 @@ import { COPY_GROUPS } from '../plugins/shipguard/cli/shipguard.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+if (git('rev-parse', '--is-shallow-repository')[0] !== 'false') throw new Error('incomplete history: run git fetch --unshallow origin, then this command again');
 const versions = {};
 for (const { skill, required, optional } of COPY_GROUPS) {
   for (const file of [...required, ...optional]) {
