@@ -3,10 +3,12 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..c99093db4434f4ff7eee302419e0d0dfdadf0dbf`.
+covering `v2.19.0..4f67b57c836da4efc478fd6d98b6f9a94895daca`.
 
 ### Changes
 
+- Take the fingerprint of the gate before running it (decision 25, review) (`4f67b57`)
+- Extend the 2.19.1 entries through c99093d (`4aee702`)
 - Resolve the analyzers directory before running it (decision 25, review) (`c99093d`)
 - Extend the 2.19.1 entries through cebd2ad (`e7fda84`)
 - Check bundles through the default gate and complete the D24 evidence (`cebd2ad`)
