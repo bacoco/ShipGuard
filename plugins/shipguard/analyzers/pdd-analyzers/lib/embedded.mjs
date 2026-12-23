@@ -152,7 +152,7 @@ export function read(tables) {
       if (!(error instanceof RangeError)) throw error;
       lost = true;
     }
-    if (lost || isCut()) programs.push(unread(...sink.at));
+    if ((lost || isCut()) && !sink.unproven) programs.push(unread(...sink.at));
   }
   return programs;
 }

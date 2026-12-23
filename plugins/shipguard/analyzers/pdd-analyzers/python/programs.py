@@ -507,7 +507,7 @@ class Reader:
             self.sinks.append(dict(entry, at=list(self.place(self.offset(node.lineno, node.col_offset)))))
 
     def sequence(self, node, items):
-        if any(isinstance(item, ast.Starred) or (isinstance(item, ast.Constant) and isinstance(item.value, str) and FLAG.fullmatch(item.value)) for item in items):
+        if any(isinstance(item, ast.Constant) and isinstance(item.value, str) and FLAG.fullmatch(item.value) for item in items):
             self.sink(node, argv=[self.value(item) for item in items], input=None, unproven=True)
 
     def visit_Call(self, node):
