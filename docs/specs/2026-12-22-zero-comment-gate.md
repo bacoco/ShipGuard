@@ -901,7 +901,7 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
   - a shorter time limit: it refuses valid files sooner;
   - splitting the input: 200 KB can come from one file.
 - Tests: `input-smoke-test.mjs` checks that Python receives a file, that the temporary folder is already empty when Python starts, and that the analysis still works when that folder does not exist. The block itself is too rare for a test.
-- Limits: the cause inside Node or macOS was not established, and other versions were not measured. A forced stop between the writing and the removal, a few milliseconds, can leave the file. `bash -n` still receives its text through `input`, because no block was observed there.
+- Limits: the cause inside Node or macOS was not established, and other versions were not measured. A forced stop between the writing and the removal, a few milliseconds, can leave the file. So can a temporary folder that refuses deletions. `bash -n` still receives its text through `input`, because no block was observed there.
 - Version: `pdd-analyzers` 0.16.1. No verdict changes, except `failed` that no longer appears for this reason.
 
 ## Not changed here
