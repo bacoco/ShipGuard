@@ -20,7 +20,7 @@ try {
     ['failure', "throw new Error('fictional failure');", null, 1, null],
     ['early exit', 'process.exit(3);', null, 3, null],
     ['interruption', 'setInterval(() => {}, 1000);', 'SIGINT', null, 'SIGINT'],
-    ['interruption during synchronous work', 'for (;;);', 'SIGINT', null, 'SIGINT'],
+    ['interruption during synchronous work', 'for (let told = false;;) told ||= ready();', 'SIGINT', null, 'SIGINT'],
     ['child that writes after a kill', 'setInterval(() => {}, 1000);', 'SIGKILL', null, 'SIGKILL', `spawn('/bin/sh', ['-c', 'sleep 1.5; mkdir -p "$1" && echo done > "$2"', 'late', join(tmpdir(), 'late'), ${JSON.stringify(late)}], { detached: true, stdio: 'ignore' });`],
     ['kill', 'setInterval(() => {}, 1000);', 'SIGKILL', null, 'SIGKILL'],
   ];
@@ -33,8 +33,8 @@ import { tmpdir } from ${JSON.stringify(helper)};
 for (const prefix of ['sg-exit-', 'sg-run-']) writeFileSync(join(mkdtempSync(join(tmpdir(), prefix)), 'file.txt'), 'x');
 writeFileSync(${JSON.stringify(report)}, ${JSON.stringify(name)});
 ${before}
-writeSync(1, tmpdir());
-${end}
+const ready = () => writeSync(1, tmpdir()) > 0;
+${end.includes('ready()') ? end : `ready();\n${end}`}
 `);
     const child = spawn(process.execPath, [program], { env: { ...process.env, TMPDIR: shared }, stdio: ['ignore', 'pipe', 'ignore'] });
     const ended = new Promise(resolve => child.on('close', (...result) => resolve(result)));
