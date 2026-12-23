@@ -3,10 +3,12 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..93d5a8139108901f5902cbe135d3c7c338074b3d`.
+covering `v2.19.0..e6c12779cf364e0257f7141c0a118beff13b1722`.
 
 ### Changes
 
+- Limit the wait before a screenshot and stop at the manifest timeout (`e6c1277`)
+- Extend the 2.19.1 entries through 93d5a81 (`bc3352f`)
 - Wait for the page reached by a click before its screenshot (`93d5a81`)
 - Extend the 2.19.1 entries through 4f67b57 (`8a0f524`)
 - Take the fingerprint of the gate before running it (decision 25, review) (`4f67b57`)
