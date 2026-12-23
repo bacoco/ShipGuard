@@ -112,6 +112,7 @@ function dockerfile(text, add, run) {
   const note = line => add('comment', line.start + line.text.search(/\S/), line.start + line.text.length);
   const comment = line => /^\s*#/.test(line.text);
   const escape = /^(\s*#\s*\w+\s*=[^\n]*\n)*\s*#\s*escape\s*=\s*`/i.test(text) ? '`' : '\\';
+  const marked = new RegExp(`${escape === '`' ? '`' : '\\\\'}[\\s\\S]|(?<!\\S)(\\d*<<(-?)(?![<-])(?:"([^"\\n]+)"|'([^'\\n]+)'|([^\\s<>"'|;&()]+)))|"(?:\\\\[\\s\\S]|[^"\\\\])*"|'[^']*'`, 'g');
   const readable = escape === '\\' && !/^\s*SHELL\s/im.test(text);
   for (let k = 0; k < lines.length; k++) {
     if (comment(lines[k])) { note(lines[k]); continue; }
@@ -125,9 +126,9 @@ function dockerfile(text, add, run) {
     }
     const name = instruction[4].toUpperCase();
     const command = parts.map(part => text.slice(part.start, part.end)).join('');
-    const marks = ['RUN', 'COPY', 'ADD'].includes(name) ? [...command.matchAll(/(?<!\S)\d*<<(-?)(?![<-])(?:"([^"\n]+)"|'([^'\n]+)'|([^\s<>"'|;&()]+))/g)] : [];
+    const marks = ['RUN', 'COPY', 'ADD'].includes(name) ? [...command.matchAll(marked)].filter(found => found[1]) : [];
     const first = k + 1;
-    for (const [, strip, ...words] of marks) {
+    for (const [, , strip, ...words] of marks) {
       const word = words.find(Boolean);
       const last = lines.findIndex((line, index) => index > k && (strip ? line.text.replace(/^\t+/, '') : line.text) === word);
       if (last < 0) continue;
@@ -209,7 +210,9 @@ function markup(source, add, run, xml) {
         else if (text.startsWith('<![CDATA[', at)) {
           const last = text.indexOf(']]>', at);
           hide(at, at + 9);
-          if (last >= 0 && last < end) hide(last, last + 3);
+          if (last < 0 || last >= end) break;
+          hide(last, last + 3);
+          at = last;
         }
       }
     }
