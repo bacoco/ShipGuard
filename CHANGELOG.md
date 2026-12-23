@@ -3,10 +3,12 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..e6c12779cf364e0257f7141c0a118beff13b1722`.
+covering `v2.19.0..9a53b48cde9e202aa4eb4a06911d50d71e86ce8b`.
 
 ### Changes
 
+- Ask a silent page again until the manifest timeout (`9a53b48`)
+- Extend the 2.19.1 entries through e6c1277 (`5388ca9`)
 - Limit the wait before a screenshot and stop at the manifest timeout (`e6c1277`)
 - Extend the 2.19.1 entries through 93d5a81 (`bc3352f`)
 - Wait for the page reached by a click before its screenshot (`93d5a81`)
