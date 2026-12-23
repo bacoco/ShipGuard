@@ -3,10 +3,17 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..67a24592c04a0c76056abb40fb43cf4c6614f4a2`.
+covering `v2.19.0..5d1379584fb747c158cf386525fda08d4d9a4b67`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.19.0 (`5d13795`)
+- Extend the 2.19.1 entries through 6eb1e88 (`4e9867a`)
+- Pin release inputs to pdd-analyzers 0.18.0 (`6eb1e88`)
+- Extend the 2.19.1 entries through 380d99b (`464daea`)
+- Pin release inputs to pdd-analyzers 0.17.0 (`380d99b`)
+- Read long JavaScript additions without recursion (`bb3244d`)
+- Extend the 2.19.1 entries through 67a2459 (`2edbe7c`)
 - Pin release inputs to pdd-analyzers 0.19.0 (`67a2459`)
 - Record the second review of this decision (`17d21cf`)
 - Extend the 2.19.1 entries through 709f23f (`8b4c2e9`)
