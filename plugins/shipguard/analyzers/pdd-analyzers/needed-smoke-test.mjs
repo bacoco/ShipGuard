@@ -28,6 +28,9 @@ const cases = [
   ['j.py', 'x = 1  # coding: later\n', [no]],
   ['h.py', 'x = 1\n# coding: utf-8\n', [no]],
   ['i.py', 'def f():\n    """# noqa"""\n    # Copyright 2026 Demo\n# why\n', [no, n, no]],
+  ['steps.yml', 'on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: |\n          # shellcheck disable=SC2086\n          echo $A # why\n          python3 - <<\'PY\'\n          print(1) # noqa: T201\n          PY\n      - run: echo # yamllint disable-line\n      - run: |\n          echo 1 # yamllint disable-line\n', [x, no, x, x, no]],
+  ['inside.py', 'import subprocess\nsubprocess.run(["node", "-e", """\nf(); // eslint-disable-line\n"""])\nsubprocess.run(["bash", "-c", "ls # noqa"])\nexec("import a # noqa")\n', [x, no, x]],
+  ['inside.html', '<style>/* stylelint-disable */</style>\n<script>\n// eslint-disable-next-line\nf();\n</script>\n', [x, x]],
 ];
 const alone = {
   license: {

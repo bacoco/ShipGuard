@@ -103,9 +103,10 @@ async function analyzeUnits(units) {
   return units.map(unit => results.get(unit));
 }
 
-function merge(entry, part, label, region = null) {
+function merge(entry, part, label, region = null, language = entry.language) {
   const shift = item => (region ? { ...item, ...region.at(item.line, item.column) } : item);
-  for (const kind of ['findings', 'inventory']) for (const item of part[kind] ?? []) entry[kind].push(shift(item));
+  for (const item of part.findings ?? []) entry.findings.push({ ...shift(item), language });
+  for (const item of part.inventory ?? []) entry.inventory.push(shift(item));
   if (rank(part.status) > rank(entry.status)) {
     entry.status = part.status;
     entry.reason = part.reason ? `${label}${part.reason}` : undefined;
@@ -162,7 +163,7 @@ async function run(args) {
         if (unit.program.read || !['clean', 'violations'].includes(outcome.status)) return;
         unit.program.read = !unit.piece;
         const found = outcome.findings.filter(item => item.rule === 'comment' || (executed.has(item.rule) && !unit.value));
-        merge(unit.entry, { status: 'clean', ...(unit.unproven ? { inventory: found.map(item => ({ ...item, rule: undefined, kind: 'unproven-program' })) } : { findings: found }) }, '', unit.region);
+        merge(unit.entry, { status: 'clean', ...(unit.unproven ? { inventory: found.map(item => ({ ...item, rule: undefined, kind: 'unproven-program' })) } : { findings: found }) }, '', unit.region, unit.language);
         if (unit.unproven) return;
         for (const item of descend(unit.entry, { programs: [...(programs ?? []), ...(regions ?? []).map(item => [item])] }, unit.region)) next.push(item);
       } else if (unit.probe) {
@@ -175,7 +176,7 @@ async function run(args) {
           merge(unit.entry, { status: 'indeterminate', reason: say('unlabeled', { line: unit.block.line, language: unit.language }) }, '');
         } else if (['unavailable', 'failed'].includes(outcome.status)) merge(unit.entry, outcome, '');
       } else {
-        merge(unit.entry, outcome, say('embedded', { language: unit.language, line: unit.region.line }), unit.region);
+        merge(unit.entry, outcome, say('embedded', { language: unit.language, line: unit.region.line }), unit.region, unit.language);
         for (const item of descend(unit.entry, { regions, blocks, programs }, unit.region)) next.push(item);
       }
     });
@@ -187,7 +188,7 @@ async function run(args) {
   for (const entry of entries) {
     entry.findings = [...new Map(entry.findings.map(item => [`${item.rule}:${item.line}:${item.column}`, item])).values()];
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
-    if (entry.text !== undefined) entry.findings = needed(entry.text, entry.findings, entry.language);
+    if (entry.text !== undefined) entry.findings = needed(entry.text, entry.findings);
     const told = new Set(entry.findings.map(item => `unproven-program:${item.line}:${item.column}`));
     entry.inventory = entry.inventory.filter(item => {
       const key = `${item.kind}:${item.line}:${item.column}`;
