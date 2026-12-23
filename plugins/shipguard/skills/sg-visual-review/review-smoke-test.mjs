@@ -69,7 +69,7 @@ function formatFailure(error, root, port, log) {
     : '';
   return [
     error.message,
-    `Fixture: ${root || '(not created)'}`,
+    `Fixture: ${root || '(released after the failure)'}`,
     root ? `Rerun server: cd ${root} && node build-review.mjs --serve --port=${port}` : null,
     sandboxHint.trim() || null,
     'Server output:',
@@ -256,8 +256,8 @@ function checkStaticOpenRaces() {
 }
 
 async function checkScopedIpv6Authorities() {
-  const root = createFixture();
-  try { await checkScopedIpv6Fixture(root); } finally { rmSync(root, { recursive: true, force: true }); }
+  const root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
+  try { createFixture(root); await checkScopedIpv6Fixture(root); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
 async function checkScopedIpv6Fixture(root) {
@@ -313,7 +313,7 @@ require('node:module').syncBuiltinESMExports();
       assert((await request(port, 'GET', '/health', null, { Host: `untrusted.invalid:${port}` })).status === 403,
         `--host=${host}: foreign authority accepted`);
     } catch (error) {
-      throw new Error(formatFailure(error, root, port, log));
+      throw new Error(formatFailure(error, null, port, log));
     } finally {
       if (server && server.exitCode === null) {
         const stopped = new Promise(resolve => server.once('exit', resolve));
@@ -325,11 +325,10 @@ require('node:module').syncBuiltinESMExports();
   console.log(`IPv6 authority regressions passed: scoped address injection returns 403, server survives, loopback/wildcard/POST unchanged.`);
 }
 
-function createFixture() {
+function createFixture(root) {
   assert(existsSync(SOURCE_BUILD), `Missing ${SOURCE_BUILD}`);
   assert(existsSync(SOURCE_TEMPLATE), `Missing ${SOURCE_TEMPLATE}`);
 
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
   copyFileSync(SOURCE_BUILD, join(root, 'build-review.mjs'));
   copyFileSync(SOURCE_TEMPLATE, join(root, '_review-template.html'));
   mkdirSync(join(root, 'pages'), { recursive: true });
@@ -475,7 +474,6 @@ function createFixture() {
     audiences: ['client'],
     changes: [{ id: 'home', title: 'Home page', summary: 'Smoke evidence.', impact: 'No user impact.' }],
   });
-  return root;
 }
 
 function checkEvidenceLinks() {
@@ -1073,9 +1071,6 @@ async function checkCrawlHistory() {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-review-crawl-history-'));
   const visual = join(root, 'visual-tests');
   const results = join(visual, '_results');
-  mkdirSync(visual);
-  copyFileSync(SOURCE_BUILD, join(visual, 'build-review.mjs'));
-  copyFileSync(SOURCE_TEMPLATE, join(visual, '_review-template.html'));
   let fixed = false;
   let linkRequests = 0;
   const server = createServer((req, res) => {
@@ -1100,6 +1095,9 @@ async function checkCrawlHistory() {
     return JSON.parse(read('findings.json')).findings.find(f => f.source === 'crawler');
   };
   try {
+    mkdirSync(visual);
+    copyFileSync(SOURCE_BUILD, join(visual, 'build-review.mjs'));
+    copyFileSync(SOURCE_TEMPLATE, join(visual, '_review-template.html'));
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     writeFileSync(join(visual, '_config.yaml'), `base_url: http://127.0.0.1:${server.address().port}\nprofiles:\n  links:\n    checks: [local-assets]\n`);
     const standalone = await invoke(['crawl']);
@@ -1183,7 +1181,8 @@ async function main() {
     checkLastRunBanner();
     checkAuditRegressions();
     await checkCrawlHistory();
-    root = createFixture();
+    root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
+    createFixture(root);
     const producerDoc = JSON.parse(readFileSync(join(root, '_results', 'visual-results.json'), 'utf8'));
     const auditBefore = readFileSync(join(root, '_results', 'audit-results.json'), 'utf8');
     const firstBuild = spawnSync(process.execPath, ['build-review.mjs'], { cwd: root, encoding: 'utf8' });
@@ -1552,11 +1551,11 @@ async function main() {
     console.log('review smoke test passed');
     if (options.debug) console.error(log.tail());
   } catch (error) {
-    throw new Error(formatFailure(error, root, port, log));
+    throw new Error(formatFailure(error, options.keepTmp || options.debug ? root : null, port, log));
   } finally {
     if (server) server.kill('SIGTERM');
     if (root && !options.keepTmp && !options.debug) {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     } else if (root) {
       console.error(`review smoke test fixture kept: ${root}`);
     }

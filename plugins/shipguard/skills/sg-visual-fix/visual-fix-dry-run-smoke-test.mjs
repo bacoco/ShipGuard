@@ -32,8 +32,7 @@ const TINY_PNG = Buffer.from(
 
 const SOURCE_PAGES = ['login.html', 'dashboard.html', 'settings.html'];
 
-function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-visual-fix-smoke-'));
+function createFixture(root) {
   const resultsDir = join(root, 'visual-tests', '_results');
   const screenshotsDir = join(resultsDir, 'screenshots');
   mkdirSync(screenshotsDir, { recursive: true });
@@ -109,7 +108,6 @@ function createFixture() {
       },
     ],
   });
-  return root;
 }
 
 function assertManifestContract(manifest) {
@@ -225,7 +223,8 @@ function main() {
   const options = parseArgs();
   let root = null;
   try {
-    root = createFixture();
+    root = mkdtempSync(join(tmpdir(), 'shipguard-visual-fix-smoke-'));
+    createFixture(root);
 
     const manifest = JSON.parse(readFileSync(join(root, 'visual-tests', '_results', 'fix-manifest.json'), 'utf8'));
     assertManifestContract(manifest);

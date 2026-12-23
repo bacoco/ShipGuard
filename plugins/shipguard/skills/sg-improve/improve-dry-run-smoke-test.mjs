@@ -20,13 +20,11 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-improve-smoke-'));
+function createFixture(root) {
   const resultsDir = join(root, 'visual-tests', '_results');
   mkdirSync(resultsDir, { recursive: true });
   copyFileSync(join(FIXTURE_DIR, 'audit-results.json'), join(resultsDir, 'audit-results.json'));
   copyFileSync(join(FIXTURE_DIR, 'visual-results.json'), join(resultsDir, 'visual-results.json'));
-  return root;
 }
 
 function validateFixtureSchemas(root) {
@@ -105,7 +103,8 @@ function main() {
   const options = parseArgs();
   let root = null;
   try {
-    root = createFixture();
+    root = mkdtempSync(join(tmpdir(), 'shipguard-improve-smoke-'));
+    createFixture(root);
     validateFixtureSchemas(root);
     const previewPath = buildPreview(root);
     assert(existsSync(previewPath), 'preview was not written');

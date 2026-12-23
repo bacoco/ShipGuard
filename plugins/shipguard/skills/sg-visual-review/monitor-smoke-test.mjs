@@ -60,7 +60,7 @@ function formatFailure(error, root, port, log) {
     : '';
   return [
     error.message,
-    `Fixture: ${root || '(not created)'}`,
+    `Fixture: ${root || '(released after the failure)'}`,
     root ? `Rerun server: cd ${root} && node build-review.mjs --serve --port=${port}` : null,
     sandboxHint.trim() || null,
     'Server output:',
@@ -124,11 +124,10 @@ async function waitForServer(port) {
   throw new Error('review server did not become ready');
 }
 
-function createFixture() {
+function createFixture(root) {
   assert(existsSync(SOURCE_BUILD), `Missing ${SOURCE_BUILD}`);
   assert(existsSync(SOURCE_TEMPLATE), `Missing ${SOURCE_TEMPLATE}`);
 
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-monitor-smoke-'));
   copyFileSync(SOURCE_BUILD, join(root, 'build-review.mjs'));
   copyFileSync(SOURCE_TEMPLATE, join(root, '_review-template.html'));
   mkdirSync(join(root, 'pages'), { recursive: true });
@@ -141,7 +140,6 @@ function createFixture() {
     '    url: /',
     '',
   ].join('\n'), 'utf8');
-  return root;
 }
 
 async function main() {
@@ -151,7 +149,8 @@ async function main() {
   let server = null;
   let log = null;
   try {
-    root = createFixture();
+    root = mkdtempSync(join(tmpdir(), 'shipguard-monitor-smoke-'));
+    createFixture(root);
     port = options.port || DEFAULT_PORT_BASE + Math.floor(Math.random() * 10000);
     console.error(`monitor smoke test: fixture=${root} port=${port}`);
     server = spawn(process.execPath, ['build-review.mjs', '--serve', `--port=${port}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -302,11 +301,11 @@ async function main() {
     console.log('monitor smoke test passed');
     if (options.debug) console.error(log.tail());
   } catch (error) {
-    throw new Error(formatFailure(error, root, port, log));
+    throw new Error(formatFailure(error, options.keepTmp || options.debug ? root : null, port, log));
   } finally {
     if (server) server.kill('SIGTERM');
     if (root && !options.keepTmp && !options.debug) {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     } else if (root) {
       console.error(`monitor smoke test fixture kept: ${root}`);
     }

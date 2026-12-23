@@ -20,8 +20,7 @@ function write(path, body) {
   writeFileSync(path, body, 'utf8');
 }
 
-function createExistingCaseFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-improve-rollback-smoke-'));
+function createExistingCaseFixture(root) {
   const sgDir = join(root, '.shipguard');
   const snapshotDir = join(sgDir, 'history', '20260630-120000');
   mkdirSync(snapshotDir, { recursive: true });
@@ -61,8 +60,7 @@ function createExistingCaseFixture() {
   return { root, sgDir, snapshotDir, initialLearnings, initialMistakes };
 }
 
-function createFirstRunCaseFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-improve-rollback-firstrun-'));
+function createFirstRunCaseFixture(root) {
   const sgDir = join(root, '.shipguard');
   const snapshotDir = join(sgDir, 'history', '20260630-130000');
   mkdirSync(snapshotDir, { recursive: true });
@@ -119,52 +117,39 @@ function rollbackLatest(sgDir) {
   return latest;
 }
 
-function release(fixture, options) {
-  if (options.keepTmp || options.debug) console.error(`improve rollback fixture kept: ${fixture.root}`);
-  else rmSync(fixture.root, { recursive: true, force: true });
+function runExistingCase(root) {
+  const fixture = createExistingCaseFixture(root);
+  const rolledBack = rollbackLatest(fixture.sgDir);
+  assert(rolledBack === '20260630-120000', 'wrong snapshot was rolled back');
+  assert(readFileSync(join(fixture.sgDir, 'learnings.yaml'), 'utf8') === fixture.initialLearnings, 'learnings.yaml was not restored');
+  assert(readFileSync(join(fixture.sgDir, 'mistakes.md'), 'utf8') === fixture.initialMistakes, 'mistakes.md was not restored');
+  assert(!existsSync(fixture.snapshotDir), 'consumed snapshot still exists');
+  assert(readdirSync(join(fixture.sgDir, 'history')).length === 0, 'unexpected snapshot remained');
 }
 
-function runExistingCase(options) {
-  const fixture = createExistingCaseFixture();
-  try {
-    const rolledBack = rollbackLatest(fixture.sgDir);
-    assert(rolledBack === '20260630-120000', 'wrong snapshot was rolled back');
-    assert(readFileSync(join(fixture.sgDir, 'learnings.yaml'), 'utf8') === fixture.initialLearnings, 'learnings.yaml was not restored');
-    assert(readFileSync(join(fixture.sgDir, 'mistakes.md'), 'utf8') === fixture.initialMistakes, 'mistakes.md was not restored');
-    assert(!existsSync(fixture.snapshotDir), 'consumed snapshot still exists');
-    assert(readdirSync(join(fixture.sgDir, 'history')).length === 0, 'unexpected snapshot remained');
-    return fixture;
-  } catch (error) {
-    release(fixture, options);
-    throw error;
-  }
-}
-
-function runFirstRunCase(options) {
-  const fixture = createFirstRunCaseFixture();
-  try {
-    const rolledBack = rollbackLatest(fixture.sgDir);
-    assert(rolledBack === '20260630-130000', 'wrong snapshot was rolled back (first-run case)');
-    assert(!existsSync(join(fixture.sgDir, 'learnings.yaml')), 'first-run rollback did not delete learnings.yaml created by the run');
-    assert(!existsSync(join(fixture.sgDir, 'mistakes.md')), 'first-run rollback did not delete mistakes.md created by the run');
-    assert(!existsSync(fixture.snapshotDir), 'consumed snapshot still exists (first-run case)');
-    assert(readdirSync(join(fixture.sgDir, 'history')).length === 0, 'unexpected snapshot remained (first-run case)');
-    return fixture;
-  } catch (error) {
-    release(fixture, options);
-    throw error;
-  }
+function runFirstRunCase(root) {
+  const fixture = createFirstRunCaseFixture(root);
+  const rolledBack = rollbackLatest(fixture.sgDir);
+  assert(rolledBack === '20260630-130000', 'wrong snapshot was rolled back (first-run case)');
+  assert(!existsSync(join(fixture.sgDir, 'learnings.yaml')), 'first-run rollback did not delete learnings.yaml created by the run');
+  assert(!existsSync(join(fixture.sgDir, 'mistakes.md')), 'first-run rollback did not delete mistakes.md created by the run');
+  assert(!existsSync(fixture.snapshotDir), 'consumed snapshot still exists (first-run case)');
+  assert(readdirSync(join(fixture.sgDir, 'history')).length === 0, 'unexpected snapshot remained (first-run case)');
 }
 
 function main() {
   const options = parseArgs();
-  const fixtures = [];
+  const roots = [];
+  const root = prefix => roots[roots.push(mkdtempSync(join(tmpdir(), prefix))) - 1];
   try {
-    fixtures.push(runExistingCase(options));
-    fixtures.push(runFirstRunCase(options));
+    runExistingCase(root('shipguard-improve-rollback-smoke-'));
+    runFirstRunCase(root('shipguard-improve-rollback-firstrun-'));
     console.log('improve rollback smoke test passed (existing + first-run cases)');
   } finally {
-    for (const fixture of fixtures) release(fixture, options);
+    for (const folder of roots) {
+      if (options.keepTmp || options.debug) console.error(`improve rollback fixture kept: ${folder}`);
+      else rmSync(folder, { recursive: true, force: true });
+    }
   }
 }
 
