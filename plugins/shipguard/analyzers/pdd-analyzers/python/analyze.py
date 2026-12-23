@@ -348,11 +348,12 @@ def aligned(text, token):
 
 NOTABLE = re.compile(
     r"""[\x00-\x08\x0e-\x1f]|#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`\\]|[$=<>]\(|\besac\b"""
-    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else|do|delete|await|yield|throw|case)'|(?<!\w)\d\w*(and|or|in|is|if|else)'|^[ \t]*t'[^'\n]*'[ \t]*$"""
+    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else|do|delete|await|yield|throw|case)'|(?<![\w.])[\d.][\w.]*(and|or|in|is|if|else)'|^[ \t]*t'[^'\n]*'[ \t]*$"""
     r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][&|]?[ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice|eval|coproc)[ \t])[ \t]*:"""
     r"""|^[ \t]*(@?rem\b|[;%!=])""",
     re.IGNORECASE | re.MULTILINE,
 )
+OPTIONS = re.compile(r"\b(time|env|exec|command|builtin|nohup|sudo|doas|nice|eval|coproc)([ \t]+-\S*)+", re.IGNORECASE)
 GLUED = re.compile(r"(?<![^\s'])[^\s']+'")
 EXECUTED = re.compile(r"(?<![a-z])(run|scripts?|cmds?|commands?|args|arguments|entrypoint|exec|shell|eval|program|hooks?)(?![a-z])", re.IGNORECASE)
 HOSTED = re.compile(r"(ubuntu|macos)-(latest|slim|[0-9.]+)(-[a-z0-9]+)*|linux|macos", re.IGNORECASE)
@@ -360,7 +361,7 @@ HOSTED = re.compile(r"(ubuntu|macos)-(latest|slim|[0-9.]+)(-[a-z0-9]+)*|linux|ma
 
 def notable(value):
     bare = value.replace("'", "")
-    for form in (value, bare, re.sub(r"(?<![ \t])[ \t]+-\S*", "", bare)):
+    for form in (value, bare, OPTIONS.sub(r"\1", bare)):
         sign = NOTABLE.search(form) or next((run for run in GLUED.finditer(form) if re.search("[=<>]", run[0])), None)
         if sign:
             return sign

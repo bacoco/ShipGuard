@@ -868,13 +868,14 @@ D9 made every YAML text on several lines `indeterminate`, because a command stor
   - accepting every text outside Compose files and workflows: a script stored under any key would hide its comments;
   - accepting quotes and double dashes in sentences: a docstring, an inert string or an SQL comment starts the same way.
 - Evidence:
-  - `fixtures/yaml-data-corpus.json` holds 76 cases, checked by `compose-smoke-test.mjs`. Each of 47 changes to the rule, made in a throwaway copy, makes that test fail.
+  - `fixtures/yaml-data-corpus.json` holds 80 cases, checked by `compose-smoke-test.mjs`. Each of 47 changes to the rule, made in a throwaway copy, makes that test fail.
   - 6844 texts, random or built from known forms, were written both in a YAML block and as Python, JavaScript, TypeScript, shell, SQL and Rust files. In 1229 of them an analyzer reported a finding; none of these YAML files is `clean`. A first version accepted 74, such as `A=1 : why` and `https://why`. An independent review then showed `'why this'or 1`, `exec : why`, a `case` branch and a quadratic pattern in the second one, and `do'why this'` and `>& x : why` in the third. Their forms are now generated too.
-  - A last independent review found accepted texts such as `0xfor'why this'`, `t'why this'` alone on its line, `eval : why`, `time -p : why` and a control character before `: why`, and a pattern whose time grew with the square of the line length: 240 KB of `<li>one</li>` on one line reached the time limit, and every other file of the same call failed with it. All are corrected. 2756 repeated patterns now take a time proportional to their length, `compose-smoke-test.mjs` holds six lines of 240 KB, and none of 6996 generated texts (1309 with a finding) is wrongly `clean`.
+  - A last independent review found accepted texts such as `0xfor'why this'`, `t'why this'` alone on its line, `eval : why`, `time -p : why` and a control character before `: why`, and a pattern whose time grew with the square of the line length: 240 KB of `<li>one</li>` on one line reached the time limit, and every other file of the same call failed with it. Its second pass found `1.jor'why this'` accepted, and ordinary lists such as `- : none` refused. All are corrected. 2756 repeated patterns now take a time proportional to their length, `compose-smoke-test.mjs` holds six lines of 240 KB, and none of 7052 generated texts (1382 with a finding) is wrongly `clean`.
   - The blocked catalogue (1.9 MB, 4313 texts on several lines), read without publishing its content, holds 11 real comments. They are reported at their lines. Without these lines it is `clean`, with the same YAML data.
   - On 665 files of another private project, no verdict changes compared with 0.15.0.
 - Limits:
   - A text that holds a quoted sentence, a double dash, a backslash or `#` stays `indeterminate`, even if it is only a sentence. So does a text with an anchor or a tag.
+  - The template strings of Python 3.14 (`t'why this' or 1`) are not seen inside a longer line. The Python analyzer does not know them either.
   - A comment of a language that is not covered, with a sign absent from the list, is not seen.
   - A text on one line is unchanged: it goes to `inventory`.
   - JSON strings with a line break are unchanged.
@@ -901,7 +902,7 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
   - a shorter time limit: it refuses valid files sooner;
   - splitting the input: 200 KB can come from one file.
 - Tests: `input-smoke-test.mjs` checks that Python receives a file, that the temporary folder is already empty when Python starts, and that the analysis still works when that folder does not exist. The block itself is too rare for a test.
-- Limits: the cause inside Node or macOS was not established, and other versions were not measured. A forced stop between the writing and the removal, a few milliseconds, can leave the file. `bash -n` still receives its text through `input`, because no block was observed there.
+- Limits: the cause inside Node or macOS was not established, and other versions were not measured. A forced stop between the writing and the removal, a few milliseconds, can leave the file. So can a temporary folder that refuses deletions. `bash -n` still receives its text through `input`, because no block was observed there.
 - Version: `pdd-analyzers` 0.16.1. No verdict changes, except `failed` that no longer appears for this reason.
 
 ## D29. An assignment before a command may have a computed value

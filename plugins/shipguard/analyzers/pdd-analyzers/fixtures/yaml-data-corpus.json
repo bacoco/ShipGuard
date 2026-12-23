@@ -1074,6 +1074,60 @@
       "status": "indeterminate",
       "findings": [],
       "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "string glued to a number with a point",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  1.jor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "string glued to a number with an exponent",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  1.e1jor'why this'",
+        "  x = 1",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "multi-line text value at line 1 holds"
+    },
+    {
+      "name": "signs after a list dash",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  List",
+        "    - : none",
+        "    - = equal",
+        "    - % of total",
+        "    - ; end",
+        "    - rem",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
+      "name": "colon after an option of a sentence",
+      "file": "templates.yaml",
+      "lines": [
+        "note: |",
+        "  Do it if -x : exists",
+        "  then stop",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
     }
   ]
 }
