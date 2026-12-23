@@ -54,8 +54,10 @@ export async function analyze(text, extension) {
     return false;
   };
   const textual = item => isText(item) || ts.isTemplateExpression(item) || Boolean(item.forEachChild(textual));
-  const visit = node => {
-    if (isDoc(node)) return;
+  const left = [file];
+  while (left.length) {
+    const node = left.pop();
+    if (isDoc(node)) continue;
     if (!jsxText.has(node.pos)) {
       for (const range of [...(ts.getLeadingCommentRanges(text, node.pos) ?? []), ...(ts.getTrailingCommentRanges(text, node.pos) ?? [])]) {
         if (seen.has(range.pos)) continue;
@@ -78,9 +80,9 @@ export async function analyze(text, extension) {
     } else if (node.kind === ts.SyntaxKind.JsxText && !node.containsOnlyTriviaWhiteSpaces && hasSpace(node.text.trim())) {
       inventory.push(literal(at, node.pos, node.end));
     }
-    node.getChildren(file).forEach(visit);
-  };
-  visit(file);
+    const children = node.getChildren(file);
+    for (let k = children.length - 1; k >= 0; k--) left.push(children[k]);
+  }
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
   let tables;
   try { tables = programs(ts, file, at); } catch { tables = { lost: true }; }
