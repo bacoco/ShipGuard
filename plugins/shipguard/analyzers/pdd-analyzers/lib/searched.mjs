@@ -2,6 +2,7 @@ import { program } from './embedded.mjs';
 import { finding, locator, say } from './position.mjs';
 
 const script = /^(|module|text\/babel|(text|application)\/(x-)?(java|ecma)script)$/;
+const handlers = /^on(abort|animation(end|iteration|start)|(before|after)print|beforeunload|begin|blur|cancel|canplay|change|(aux|dbl)?click|close|context(menu|lost)|copy|cut|drag(end|enter|leave|over|start)?|drop|end|error|focus(in|out)?|hashchange|input|invalid|key(down|press|up)|load(eddata|edmetadata|start)?|message|mouse(down|enter|leave|move|out|over|up)|offline|online|page(hide|show)|paste|pause|play(ing)?|pointer(cancel|down|enter|leave|move|out|over|up)|popstate|progress|ratechange|repeat|reset|resize|scroll(end)?|seeked|seeking|select|stalled|storage|submit|suspend|timeupdate|toggle|touch(cancel|end|move|start)|transitionend|unload|volumechange|waiting|wheel)$/;
 const raw = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes']);
 
 function css(text, from, to, add) {
@@ -9,25 +10,28 @@ function css(text, from, to, add) {
     const c = text[i];
     if (c === '\\') i++;
     else if (c === '"' || c === "'") {
-      for (i++; i < to && text[i] !== c && text[i] !== '\n'; i++) if (text[i] === '\\') i++;
+      for (i++; i < to && text[i] !== c && text[i] !== '\n'; i++) if (text[i] === '\\') i += text.startsWith('\r\n', i + 1) ? 2 : 1;
     } else if (c === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
       const stop = end < 0 || end + 2 > to ? to : end + 2;
       add('comment', i, stop);
       i = stop - 1;
     } else if (/[uU]/.test(c) && !/[\w-]/.test(text[i - 1] ?? '') && /^url\(\s*(?!["'\s])/i.test(text.slice(i, i + 64))) {
-      const end = text.indexOf(')', i);
-      i = end < 0 || end > to ? to : end;
+      while (i < to && text[i] !== ')') i += text[i] === '\\' ? 2 : 1;
     }
   }
 }
+
+const lineEnd = (text, from) => {
+  const end = text.indexOf('\n', from);
+  return end < 0 ? text.length : text[end - 1] === '\r' ? end - 1 : end;
+};
 
 function toml(text, add) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (c === '#') {
-      const end = text.indexOf('\n', i);
-      const stop = end < 0 ? text.length : end;
+      const stop = lineEnd(text, i);
       add('comment', i, stop);
       i = stop;
     } else if (c === '"' || c === "'") {
@@ -41,9 +45,11 @@ function toml(text, add) {
   }
 }
 
+const bare = /^\/(?![\s/*])(?:\\.|[^\\\n/])*(?<!\s)\//;
+
 function swift(text, add) {
   let i = 0;
-  const start = /^#![^\n]*/.exec(text);
+  const start = /^#![^\r\n]*/.exec(text);
   if (start) {
     add('shebang', 0, start[0].length);
     i = start[0].length;
@@ -73,8 +79,7 @@ function swift(text, add) {
       const end = text.indexOf(`/${hashes}`, i + hashes.length + 1);
       i = end < 0 ? i + hashes.length + 1 : end + 1 + hashes.length;
     } else if (text.startsWith('//', i)) {
-      const end = text.indexOf('\n', i);
-      const stop = end < 0 ? text.length : end;
+      const stop = lineEnd(text, i);
       add('comment', i, stop);
       i = stop;
     } else if (text.startsWith('/*', i)) {
@@ -86,8 +91,8 @@ function swift(text, add) {
       }
       add('comment', i, end);
       i = end;
-    } else if (text[i] === '/' && /(^|[=(,:[{;!&|?]|\b(return|in|case|where))\s*$/.test(text.slice(Math.max(0, i - 40), i)) && /^\/[^\s/*](\\.|[^\\\n/])*\//.test(text.slice(i, i + 2000))) {
-      i += /^\/[^\s/*](\\.|[^\\\n/])*\//.exec(text.slice(i, i + 2000))[0].length;
+    } else if (text[i] === '/' && /[\s=(,:[{;]/.test(text[i - 1] ?? ' ') && bare.test(text.slice(i, i + 2000))) {
+      i += bare.exec(text.slice(i, i + 2000))[0].length;
     } else {
       const level = levels.at(-1);
       if (level && text[i] === '(') level.depth++;
@@ -120,26 +125,28 @@ function dockerfile(text, add, run) {
     }
     const name = instruction[4].toUpperCase();
     const command = parts.map(part => text.slice(part.start, part.end)).join('');
-    const marks = ['RUN', 'COPY', 'ADD'].includes(name) ? [...command.matchAll(/(?<!<)<<(-?)(["']?)([A-Za-z_]\w*)\2/g)] : [];
+    const marks = ['RUN', 'COPY', 'ADD'].includes(name) ? [...command.matchAll(/(?<!\S)\d*<<(-?)(?![<-])(?:"([^"\n]+)"|'([^'\n]+)'|([^\s<>"'|;&()]+))/g)] : [];
     const first = k + 1;
-    for (const [, strip, , word] of marks) {
+    for (const [, strip, ...words] of marks) {
+      const word = words.find(Boolean);
       const last = lines.findIndex((line, index) => index > k && (strip ? line.text.replace(/^\t+/, '') : line.text) === word);
-      if (last < 0) break;
+      if (last < 0) return;
       k = last;
     }
     if (!readable || !['RUN', 'CMD', 'ENTRYPOINT'].includes(name) || /^\s*\[/.test(command)) continue;
     const body = k >= first ? { start: lines[first].start, end: lines[k].end } : null;
-    if (body && /^\s*<<-?(["']?)\w+\1\s*$/.test(command)) run('shell', [{ start: body.start, end: lines[k].start }]);
+    if (body && command.trim() === marks[0][0]) run('shell', [{ start: body.start, end: lines[k].start }]);
     else run('shell', body ? [...parts, body] : parts);
   }
 }
 
 function blank(text, add) {
-  if (!/\{%[-+]?\s*\w|\{\{/.test(text) && !/^\s*\{#/.test(text)) return text;
-  const token = /\{%[-+]?\s*raw\s*[-+]?%\}[\s\S]*?\{%[-+]?\s*endraw\s*[-+]?%\}|\{#[\s\S]*?#\}|\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\}/g;
-  return text.replace(token, (all, index) => {
-    if (/^\{%[-+]?\s*raw\b/.test(all)) return all;
-    if (all.startsWith('{#')) add('comment', index, index + all.length);
+  const noted = /^\s*\{#/.test(text) || (/\{%[-+]?\s*\w/.test(text) && !/<(code|pre)\b(?:(?!<\/\1)[^{]|\{(?![{%#]))*\{[{%#]/i.test(text));
+  if (!noted && !/\{%[-+]?\s*\w|\{\{/.test(text)) return text;
+  const token = /\{%[-+]?\s*(raw|verbatim)\b[^%]*%\}[\s\S]*?\{%[-+]?\s*end\1\b[^%]*%\}|\{#[\s\S]*?#\}|\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\}/g;
+  return text.replace(token, (all, verbatim, index) => {
+    if (verbatim) return all;
+    if (noted && all.startsWith('{#')) add('comment', index, index + all.length);
     return all.startsWith('{{') ? `$${'x'.repeat(all.length - 1)}` : all.replace(/[^\n]/g, ' ');
   });
 }
@@ -188,8 +195,9 @@ function markup(source, add, run, xml) {
     i++;
     if (tag[1]) continue;
     for (const [key, { start, end }] of Object.entries(attributes)) {
+      if (text.slice(start, end).includes('&')) continue;
       if (key === 'style') css(text, start, end, add);
-      else if (/^on[a-z]+$/.test(key) && !text.slice(start, end).includes('&')) run('javascript', [{ start, end }], text);
+      else if (handlers.test(key) && !name.includes('-')) run('javascript', [{ start, end }], text);
     }
     if (!raw.has(name) || (xml && (closed || !['script', 'style'].includes(name)))) continue;
     const closing = new RegExp(`</${name}(?=[\\s/>])`, 'gi');
@@ -225,15 +233,15 @@ export function analyze(language, text) {
   const findings = [], programs = [];
   const add = (rule, start, end) => findings.push(finding(at, rule, start, end));
   const chunk = ({ start, end }, used) => {
-    const runs = [];
-    let points = 0;
-    for (let from = start; from <= end;) {
-      const { line, column } = at(from);
-      runs.push([points, line, column, 1]);
-      const next = used.indexOf('\n', from);
-      if (next < 0 || next >= end) break;
-      points += at.span(from, next + 1);
-      from = next + 1;
+    let { line, column } = at(start);
+    const runs = [[0, line, column, 1]];
+    for (let i = start, points = 1; i < end; points++) {
+      const wide = used.codePointAt(i) > 0xffff;
+      const half = !wide && /[\udc00-\udfff]/.test(text[i]);
+      const broken = text[i] === '\n';
+      if (broken) { line++; column = 1; } else if (!half) column++;
+      if (broken || half) runs.push([points, line, column, 1]);
+      i += wide ? 2 : 1;
     }
     return { text: used.slice(start, end), runs };
   };

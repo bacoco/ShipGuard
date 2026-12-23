@@ -23,6 +23,7 @@ const languages = {
   ...Object.fromEntries(javascript.extensions.map(extension => [extension, 'javascript'])),
 };
 const named = /^(docker|container)file(\.[^/]+)?$|\.dockerfile$/i;
+const dockerfile = /^(?:[ \t\r]*(?:#[^\n]*)?\n)*[ \t]*(?:FROM|ARG)\s/i;
 const categories = { python: 'code', javascript: 'code', shell: 'code', rust: 'code', sql: 'code', yaml: 'parameters', json: 'parameters', markdown: 'documentation' };
 const interpreters = { python: 'python', python3: 'python', node: 'javascript', sh: 'shell', bash: 'shell', dash: 'shell' };
 const precedence = { failed: 5, unavailable: 5, missing: 4, invalid: 4, indeterminate: 4, uncovered: 4, violations: 2, clean: 1 };
@@ -53,7 +54,7 @@ function inspect(path) {
     return { ...entry, language: null, category: null, status: 'uncovered', reason: say('not-utf8') };
   }
   const extension = extname(path).toLowerCase();
-  const language = languages[extension] ?? (named.test(basename(path)) ? 'dockerfile' : extension === '' ? interpreter(text) : null);
+  const language = languages[extension] ?? (named.test(basename(path)) && (extension === '' || extension === '.dockerfile' || dockerfile.test(text)) ? 'dockerfile' : extension === '' ? interpreter(text) : null);
   if (!language) return { ...entry, language: null, category: null, status: 'uncovered', reason: say('no-analyzer', { extension: extension || say('no-extension') }) };
   if (searched.formats.includes(language)) return { ...entry, language, category: null, text };
   const category = categories[language];
@@ -103,8 +104,7 @@ async function analyzeUnits(units) {
 
 function merge(entry, part, label, region = null) {
   const shift = item => (region ? { ...item, ...region.at(item.line, item.column) } : item);
-  entry.findings.push(...(part.findings ?? []).map(shift));
-  entry.inventory.push(...(part.inventory ?? []).map(shift));
+  for (const kind of ['findings', 'inventory']) for (const item of part[kind] ?? []) entry[kind].push(shift(item));
   if (rank(part.status) > rank(entry.status)) {
     entry.status = part.status;
     entry.reason = part.reason ? `${label}${part.reason}` : undefined;

@@ -460,6 +460,553 @@
    "findings": [],
    "unread": 0,
    "unproven": 0
+  },
+  {
+   "name": "Swift regular expressions",
+   "file": "a.swift",
+   "lines": [
+    "let a = /\\/users\\//",
+    "let b = /\\/\\*.*?\\*\\//",
+    "let c = /\\/a\\/*/",
+    "let d = /\\\\/ // one",
+    "let e = try? /\\/v1\\//.firstMatch(in: s)",
+    "let f = Regex {",
+    "  /a/",
+    "  /b\\/*/",
+    "}",
+    "let g = (4) / 2 // two",
+    "let h = x /y + z // three",
+    "let i = a / f(/* four */ 1)",
+    "let j = a/f(/* five */ 1)",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     4,
+     14
+    ],
+    [
+     "comment",
+     10,
+     17
+    ],
+    [
+     "comment",
+     11,
+     18
+    ],
+    [
+     "comment",
+     12,
+     15
+    ],
+    [
+     "comment",
+     13,
+     13
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Swift text and nested calls",
+   "file": "a.swift",
+   "lines": [
+    "let a = \"\\(f(g(1), \"/* kept */\")) // kept\" // one",
+    "let b = \"\"\"",
+    "  \\(f(\"// kept\")) // kept",
+    "  \"\"\" /* two */",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     44
+    ],
+    [
+     "comment",
+     4,
+     7
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile heredocs",
+   "file": "Dockerfile",
+   "lines": [
+    "FROM demo",
+    "COPY <<end-of-file /etc/a.conf",
+    "# kept",
+    "end-of-file",
+    "COPY <<\"END FILE\" /etc/b.conf",
+    "# kept",
+    "END FILE",
+    "RUN cat <<end-of-file > x",
+    "# kept",
+    "end-of-file",
+    "ADD <<-A <<B /c/",
+    "# kept",
+    "\tA",
+    "# kept",
+    "B",
+    "RUN <<-EOF",
+    "\tls # one",
+    "\tEOF",
+    "# two",
+    "RUN echo $((1<<2))",
+    "# three",
+    "RUN ls <<missing",
+    "# kept",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     17,
+     5
+    ],
+    [
+     "comment",
+     19,
+     1
+    ],
+    [
+     "comment",
+     21,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile with another escape",
+   "file": "Dockerfile",
+   "lines": [
+    "# escape=`",
+    "FROM demo",
+    "RUN dir `",
+    "    # one",
+    "    c:\\\\",
+    "# two",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     1
+    ],
+    [
+     "comment",
+     4,
+     5
+    ],
+    [
+     "comment",
+     6,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile with another shell",
+   "file": "Dockerfile",
+   "lines": [
+    "FROM demo",
+    "SHELL [\"powershell\"]",
+    "RUN Write-Host 1 # listed by no one",
+    "CMD [\"a\", \"# kept\"]",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile instructions around a command",
+   "file": "Dockerfile",
+   "lines": [
+    "ARG A=1",
+    "FROM demo:$A",
+    "ONBUILD RUN ls # one",
+    "HEALTHCHECK --interval=5s CMD ls # two",
+    "CMD  [ \"a\", \"# kept\" ]",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     3,
+     16
+    ],
+    [
+     "comment",
+     4,
+     34
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "a Go file with a Docker name",
+   "file": "dockerfile.go",
+   "lines": [
+    "package a",
+    "",
+    "const b = `",
+    "FROM demo",
+    "# kept",
+    "`",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "a C file with a Docker name",
+   "file": "Containerfile.c",
+   "lines": [
+    "#include <stdio.h>",
+    "int main() { return 0; }",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "a Dockerfile with a suffix that starts with a comment and an argument",
+   "file": "Dockerfile.dev",
+   "lines": [
+    "# one",
+    "",
+    "ARG A=1",
+    "FROM demo:$A",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "places after a template expression",
+   "file": "a.html",
+   "lines": [
+    "<script>",
+    "const a = {{ dict(",
+    "  b=1",
+    ")|tojson }}; // one",
+    "const c = {{ \"😀\" }}; // two",
+    "</script>",
+    "<script>const d = {{ \"😀😀\" }}; f(); // three",
+    "</script>",
+    "{% if a %}",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     4,
+     14
+    ],
+    [
+     "comment",
+     5,
+     22
+    ],
+    [
+     "comment",
+     7,
+     36
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "places after wide characters",
+   "file": "a.svg",
+   "lines": [
+    "<svg xmlns=\"http://www.w3.org/2000/svg\"><script><!-- 😀 -->f(\"😀\"); // one",
+    "</script><style>a { content: \"😀\" } /* two */</style></svg>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     49
+    ],
+    [
+     "comment",
+     1,
+     67
+    ],
+    [
+     "comment",
+     2,
+     36
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "attributes",
+   "file": "a.html",
+   "lines": [
+    "<p style=\"content: &quot;/* kept */&quot;\">a</p>",
+    "<p onclick=\"f(&quot;// kept&quot;)\">a</p>",
+    "<custom-el once=\"a // kept\" only=\"/* kept */\" onclick=\"b // kept\">a</custom-el>",
+    "<p on=\"// kept\" one=\"// kept\">a</p>",
+    "<body onload=\"f() /* one */\" onload=\"g() /* kept */\">",
+    "<p style=\"background: url(/a) /* two */\">a</p>",
+    "<iframe><!-- kept --></iframe><title><!-- kept --></title>",
+    "<script type=\"text/babel\">f(); // three</script>",
+    "<p><!-- four --!>a</p><?a <!-- kept ?>",
+    "<p a=\"b\"onclick=\"f() // five\">a<!-- six --></p>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     5,
+     19
+    ],
+    [
+     "comment",
+     6,
+     31
+    ],
+    [
+     "comment",
+     8,
+     32
+    ],
+    [
+     "comment",
+     9,
+     4
+    ],
+    [
+     "comment",
+     10,
+     22
+    ],
+    [
+     "comment",
+     10,
+     32
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "template signs shown to the reader",
+   "file": "a.html",
+   "lines": [
+    "<p>{{ name }}</p>",
+    "<p>{# kept #}</p>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "template signs in a code block",
+   "file": "a.html",
+   "lines": [
+    "{% if a %}",
+    "<pre class=\"b\">{{ name }}</pre> {# kept #}",
+    "{% endif %}",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "verbatim template",
+   "file": "a.html",
+   "lines": [
+    "{% extends \"a\" %}",
+    "{% verbatim %}{# kept #}{% endverbatim %} {# one #}",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     2,
+     43
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "CSS escapes",
+   "file": "a.css",
+   "lines": [
+    "a { background: url(a\\)/*kept*/b) } /* one */",
+    "b { xurl(a); content: \"a\\",
+    "/* kept */\" }",
+    ".curl( /* two */ ) { }",
+    "c { content: \"a",
+    "/* three */",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     37
+    ],
+    [
+     "comment",
+     4,
+     8
+    ],
+    [
+     "comment",
+     6,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "CSS with CRLF",
+   "file": "a.css",
+   "crlf": true,
+   "lines": [
+    "a { content: \"x\\",
+    "y /* kept */\" }",
+    "/* one */",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     3,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "TOML with CRLF",
+   "file": "a.toml",
+   "crlf": true,
+   "lines": [
+    "a = 1 # one",
+    "# two",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     7
+    ],
+    [
+     "comment",
+     2,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile with CRLF",
+   "file": "Dockerfile",
+   "crlf": true,
+   "lines": [
+    "FROM demo",
+    "RUN ls \\",
+    "  # one",
+    "  a # two",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     3,
+     3
+    ],
+    [
+     "comment",
+     4,
+     5
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Swift with CRLF",
+   "file": "a.swift",
+   "crlf": true,
+   "lines": [
+    "f() // one",
+    "/* two",
+    "*/",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     5
+    ],
+    [
+     "comment",
+     2,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
   }
  ]
 }
