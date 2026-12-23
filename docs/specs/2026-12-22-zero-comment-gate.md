@@ -976,8 +976,24 @@ These files were `uncovered` without being read. A caller that lets uncovered fi
 - Consequence for adopters: third-party style sheets with a license notice are now findings, as third-party JavaScript already was. See D32.
 - Version: `pdd-analyzers` 0.18.0, because findings appear in files that had none.
 
+## D32. A finding that a tool or a license needs is named
+
+### Problem
+
+An interpreter line, `# type: ignore`, `# syntax=`, an optimizer hint or a license notice was reported as an ordinary finding, and the write hook only asked for a file "without any finding". An agent could then delete a text that the program, a tool or the license needs.
+
+- Constraint: the rule counts these texts in the zero, "without exception", and forbids exemptions. It also forbids removing them blindly: their effect must first move to a launcher or a configuration file, and be checked. When this is impossible, the file stays refused and unchanged.
+- Choice: nothing becomes accepted. Such a finding carries `needed`: `execution` for an interpreter line or a directive, `license` for a notice. The write hook then says what to do first instead of only asking for its removal.
+- A notice on several lines is named on each line, and so is a block of inline script metadata. Directives are read by language: `# type: LoadBalancer` in YAML is an ordinary comment. The module docstring is named when it holds a notice or when the file reads `__doc__`.
+- Findings that the hook does not show, after the sixtieth, are counted with the number of those that are named.
+- Alternatives rejected: accepting a `#!` on the first line, as another check does. It contradicts the rule, which only its owner can change.
+- An interpreter line inside a text that the program writes to a file is data, and was already accepted.
+- Tests: `needed-smoke-test.mjs`, and three cases in the smoke test of the write hook.
+- Limits: the list of directives is closed; an unknown one is an ordinary finding. A name is a warning, not a verdict.
+- Version: `pdd-analyzers` 0.19.0, because the report gains an optional field. Statuses and exit codes are unchanged.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.18.0).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.19.0).
