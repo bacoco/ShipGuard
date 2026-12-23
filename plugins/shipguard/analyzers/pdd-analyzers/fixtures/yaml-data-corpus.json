@@ -25,6 +25,19 @@
       "findings": []
     },
     {
+      "name": "sentence with signs of prose",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    the users' choice (see annex) : yes, a = b",
+        "    environ 50 % : l'accord",
+        ""
+      ],
+      "status": "clean",
+      "findings": []
+    },
+    {
       "name": "doubled apostrophe",
       "file": "templates.yaml",
       "lines": [
@@ -124,7 +137,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: double slash",
@@ -138,7 +151,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: block note",
@@ -152,7 +165,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: double dash",
@@ -166,7 +179,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: docstring",
@@ -180,7 +193,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: raw docstring",
@@ -194,7 +207,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: inert string",
@@ -208,7 +221,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: template text",
@@ -222,7 +235,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: null command",
@@ -236,7 +249,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: null command after a separator",
@@ -250,7 +263,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: null command in a branch",
@@ -265,7 +278,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: null command after an assignment",
@@ -279,7 +292,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: null command after a keyword",
@@ -293,7 +306,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: escaped null command",
@@ -307,7 +320,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: null command after a redirection",
@@ -321,7 +334,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: note written as an address",
@@ -335,7 +348,147 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: inert string before an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: prefixed string before an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    f'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: string after an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    not'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: string after a number and an operator",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    1or'why this'or 1",
+        "    main()",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after sudo",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    sudo : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a wrapper",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    exec : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command in a case",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    case a in",
+        "    a) : why this ;; esac",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after an escaped blank",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    A=a\\ b : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a spaced redirection",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    > notes : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a substitution",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    > $(main a b) : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: batch note",
@@ -349,7 +502,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: line that starts with a semicolon",
@@ -363,7 +516,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: line that starts with a percent sign",
@@ -377,7 +530,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: markup note",
@@ -391,7 +544,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: functional note",
@@ -405,7 +558,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: braced note",
@@ -419,7 +572,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "possible note: note after a label",
@@ -433,7 +586,7 @@
       ],
       "status": "indeterminate",
       "findings": [],
-      "reason": "multi-line text value at line 2"
+      "reason": "can start a comment"
     },
     {
       "name": "executed key: run",

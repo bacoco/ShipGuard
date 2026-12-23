@@ -24,7 +24,7 @@ const template = /^(\S+)((?: (?:-[abd-z]+|--noprofile|--norc|--login|pipefail))*
 const inlineOption = /^(-[A-Za-z0-9]*[cepEr][A-Za-z0-9]*|--(eval|print|command|execute))$/;
 const inlineText = /^(-[A-Za-z0-9]*[cepEr]|--(eval|print|command|execute)=)/;
 const noted = /\s|#|(?<!:)\/\/|\/\*.*\*\/|[^\s-]--/s;
-const defaulted = /^[A-Za-z_]\w*(\[[^\]]*\])?:?[-+=].*(#|(?<!:)\/\/|\/\*)|\s#/s;
+const defaulted = /^[A-Za-z_]\w*(\[[^\]]*\])?(:?[-+=]|\/.+\/).*(#|(?<!:)\/\/|\/\*)|\s#/s;
 const switching = new Set(['ash', 'busybox', 'su', 'runuser', 'shell']);
 const launching = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice', 'ionice', 'time', 'timeout', 'stdbuf', 'setsid', 'xargs']);
 
@@ -292,8 +292,8 @@ const inline = words => words.some((item, index) => (inlineText.test(item.value)
 
 function hides(words, k, found) {
   const item = words[k], name = base(item.value), rest = words.slice(k + 1);
-  if (!item.literal) return k && !(launching.has(base(words[0].value)) && rest[0]?.value.startsWith('-')) ? /^-[A-Za-z0-9]*[ce]$/.test(rest[0]?.value) && Boolean(rest[1]) && text(rest[1]) : inline(rest);
-  if (item.value.startsWith('{') && item.value.slice(1).split(',').some(interprets)) return text(item);
+  if (!item.literal) return k && !((launching.has(base(words[0].value)) || /^-(exec|ok)(dir)?$/.test(words[k - 1].value)) && rest[0]?.value.startsWith('-')) ? /^-[A-Za-z0-9]*[ce]$/.test(rest[0]?.value) && Boolean(rest[1]) && text(rest[1]) : inline(rest);
+  if (item.value.startsWith('{') && item.value.slice(1).split(',').some(part => interprets(part) || inlineOption.test(part))) return text(item);
   if (others.has(name)) return rest.some(text);
   if (switching.has(name)) return inline(rest);
   const kind = language(name);

@@ -347,7 +347,10 @@ def aligned(text, token):
 
 
 NOTABLE = re.compile(
-    r"""#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`]|'(?![^\W_]|')|(^|[;&|({!\\]|\b(if|then|elif|else|do|while|until|time|command|builtin)[ \t]|(=|[<>][ \t]*)[^\s]*[ \t])[ \t]*:|^[ \t]*(@?rem\b|[;%!=])""",
+    r"""#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`\\]|[$=<>]\(|\besac\b"""
+    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else)'"""
+    r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice)[ \t])[ \t]*:"""
+    r"""|^[ \t]*(@?rem\b|[;%!=])""",
     re.IGNORECASE | re.MULTILINE,
 )
 EXECUTED = re.compile(r"(?<![a-z])(run|scripts?|cmds?|commands?|args|arguments|entrypoint|exec|shell|eval|program|hooks?)(?![a-z])", re.IGNORECASE)
@@ -542,10 +545,14 @@ def yaml_check(text, composed):
         commands, explained, executes = embedded_commands(yaml, text, documents[0], spanning, at, composed)
     result = {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory, "commands": commands}
     data = set() if executes or not spanning else described(yaml, documents)
-    unread = [place for place, token in ((at(token.start_mark.index), token) for token in spanning)
-              if (place["line"], place["column"]) not in explained and (token.start_mark.index not in data or NOTABLE.search(token.value))]
-    if unread:
-        result.update(status="indeterminate", reason=say("multi-line", line=unread[0]["line"]))
+    for token in spanning:
+        place = at(token.start_mark.index)
+        sign = NOTABLE.search(token.value) if token.start_mark.index in data else None
+        if (place["line"], place["column"]) in explained or (token.start_mark.index in data and not sign):
+            continue
+        reason = say("text-sign", line=place["line"], sign=sign.group(0).strip()[:20]) if sign else say("multi-line", line=place["line"])
+        result.update(status="indeterminate", reason=reason)
+        break
     return result
 
 
