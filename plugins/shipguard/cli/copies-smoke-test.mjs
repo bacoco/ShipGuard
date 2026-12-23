@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// Project-copy upgrade regressions. Every write stays in temporary fixtures.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -49,7 +47,6 @@ try {
   assert.equal(read(join(vt, 'build-review.mjs')), pinned, 'review must preserve a pinned copy');
   console.log('PASS pinned copy warns without replacement or changed exit code');
 
-  // Checking alone does not scaffold config, gitignore, outputs, or backups.
   const empty = join(temp, 'empty');
   mkdirSync(empty);
   assert.equal(run(empty, 'init', '--check-copies').status, 0);
@@ -90,7 +87,6 @@ try {
   put(join(vt, '_review-template.html'), 'only the template changed');
   assert.match(run(root, 'init', '--check-copies').stderr, /copy differs.*_review-template\.html/);
   assert.equal(read(join(vt, '_review-template.html')), 'only the template changed');
-  // A readable entry point cannot hide missing or changed recorder companions.
   for (const file of groups['sg-record']) put(join(vt, file), readFileSync(join(source, 'skills', 'sg-record', file)));
   put(join(vt, 'lib', 'recorder-toolbar.js'), 'custom toolbar');
   rmSync(join(vt, 'lib', 'recorder-toolbar.css'));
@@ -111,8 +107,6 @@ try {
   assert.equal(bareRun('init', '--refresh-copies').status, 2, 'unknown source cannot refresh');
   assert.equal(bareRun('init', '--check-copies', `--plugin-root=${source}`).stderr, '');
   assert.equal(bareRun('init', '--refresh-copies', '--plugin-root').status, 3, 'valueless source is a configuration error');
-  // A selected source need not contain a new CLI: the remedy must invoke the
-  // current checker, carrying that explicit source through to the refresh.
   put(join(vt, '_review-template.html'), 'standalone customization');
   const standaloneCheck = bareRun('init', '--check-copies', `--plugin-root=${source}`);
   const standaloneRemedy = standaloneCheck.stderr.match(/To refresh with backup: (.+)/)?.[1];
@@ -135,7 +129,6 @@ try {
   assert.equal(read(join(unsafe, 'visual-tests', 'build-review.mjs')), pinned, 'unsafe destinations fail before any replacement');
   console.log('PASS unsafe destination cannot partially refresh or alter an external file');
 
-  // Inject one filesystem rename failure after the first file was replaced.
   const rollbackRoot = fixture('rollback');
   const rollbackVt = join(rollbackRoot, 'visual-tests');
   put(join(rollbackVt, 'build-review.mjs'), pinned);
