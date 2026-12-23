@@ -6,6 +6,9 @@ import { spawnSync } from 'node:child_process';
 
 const here = import.meta.dirname;
 const cases = ['compose', 'workflow', 'yaml-data'].flatMap(kind => JSON.parse(readFileSync(join(here, 'fixtures', `${kind}-corpus.json`), 'utf8')).cases);
+for (const unit of ['<li>one</li>', 'a=', '\t', ' ', 'env - ', "a' "]) {
+  cases.push({ name: `long line of ${JSON.stringify(unit)}`, file: 'templates.yaml', lines: ['note: |', `  x${unit.repeat(Math.ceil(240000 / unit.length))}x`, '  end', ''], status: 'clean', findings: [] });
+}
 const temp = mkdtempSync(join(tmpdir(), 'pdd-compose-smoke-'));
 try {
   const paths = cases.map(({ file, lines }, index) => {
