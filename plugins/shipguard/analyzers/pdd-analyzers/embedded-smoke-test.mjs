@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const here = import.meta.dirname;
-const { cases } = JSON.parse(readFileSync(join(here, 'fixtures', 'embedded-corpus.json'), 'utf8'));
+const cases = ['embedded', 'searched'].flatMap(kind => JSON.parse(readFileSync(join(here, 'fixtures', `${kind}-corpus.json`), 'utf8')).cases);
 const temp = mkdtempSync(join(tmpdir(), 'pdd-embedded-smoke-'));
 const analyze = paths => {
   const run = spawnSync(process.execPath, [join(here, 'analyze.mjs'), ...paths], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });

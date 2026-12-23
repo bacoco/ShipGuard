@@ -6,6 +6,7 @@ import * as rust from './lib/rust.mjs';
 import * as shell from './lib/shell.mjs';
 import * as compose from './lib/compose.mjs';
 import * as embedded from './lib/embedded.mjs';
+import * as searched from './lib/searched.mjs';
 import * as sql from './lib/sql.mjs';
 import * as json from './lib/json.mjs';
 import * as markdown from './lib/markdown.mjs';
@@ -18,8 +19,10 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const languages = {
   '.py': 'python', '.pyi': 'python', '.yaml': 'yaml', '.yml': 'yaml', '.sh': 'shell', '.bash': 'shell',
   '.rs': 'rust', '.sql': 'sql', '.json': 'json', '.md': 'markdown', '.markdown': 'markdown',
+  '.css': 'css', '.toml': 'toml', '.swift': 'swift', '.html': 'html', '.htm': 'html', '.svg': 'svg',
   ...Object.fromEntries(javascript.extensions.map(extension => [extension, 'javascript'])),
 };
+const named = /^(docker|container)file(\.[^/]+)?$|\.dockerfile$/i;
 const categories = { python: 'code', javascript: 'code', shell: 'code', rust: 'code', sql: 'code', yaml: 'parameters', json: 'parameters', markdown: 'documentation' };
 const interpreters = { python: 'python', python3: 'python', node: 'javascript', sh: 'shell', bash: 'shell', dash: 'shell' };
 const precedence = { failed: 5, unavailable: 5, missing: 4, invalid: 4, indeterminate: 4, uncovered: 4, violations: 2, clean: 1 };
@@ -50,8 +53,9 @@ function inspect(path) {
     return { ...entry, language: null, category: null, status: 'uncovered', reason: say('not-utf8') };
   }
   const extension = extname(path).toLowerCase();
-  const language = languages[extension] ?? (extension === '' ? interpreter(text) : null);
+  const language = languages[extension] ?? (named.test(basename(path)) ? 'dockerfile' : extension === '' ? interpreter(text) : null);
   if (!language) return { ...entry, language: null, category: null, status: 'uncovered', reason: say('no-analyzer', { extension: extension || say('no-extension') }) };
+  if (searched.formats.includes(language)) return { ...entry, language, category: null, text };
   const category = categories[language];
   if (category !== 'code' && text.startsWith('#!')) return { ...entry, language, category, status: 'indeterminate', reason: say('interpreter-line', { category }) };
   if (category !== 'code' && mode & 0o111) return { ...entry, language, category, status: 'indeterminate', reason: say('executable', { category }) };
@@ -82,6 +86,7 @@ async function single(unit) {
     if (unit.language === 'shell') return { ...shell.analyze(unit.text), programs: compose.programs(unit.text) };
     if (unit.language === 'sql') return sql.analyze(unit.text);
     if (unit.language === 'json') return json.analyze(unit.text);
+    if (searched.formats.includes(unit.language)) return searched.analyze(unit.language, unit.text);
     if (unit.language === 'none') return { status: 'uncovered' };
   } catch (error) {
     return { status: 'failed', reason: say('analyzer-failed', { language: unit.language, error: error.message }) };

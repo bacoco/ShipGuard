@@ -109,6 +109,8 @@ function region(kind, chunks, from, filler) {
   return { language: kind, extension: extensions[kind], text: text.slice(from), line: own[0].chunk.runs[0][1], at };
 }
 
+export const program = (kind, chunks) => region(kind, chunks, 0, '');
+
 export function read(tables) {
   const { texts, lists, restart, isCut } = follow(tables);
   const programs = [], known = new Set();

@@ -114,7 +114,7 @@ try {
 
   assert.equal(clean('data.json', '{"a": "b c", "d": 1}\n').inventory.length, 1);
   status('commented.json', '{"a": // c\n1}\n', 'invalid', 3);
-  for (const name of ['page.html', 'page.htm', 'view.vue', 'book.ipynb', 'config.jsonc', 'Makefile', 'script.zsh', 'notes.txt', 'site.mdx']) {
+  for (const name of ['view.vue', 'book.ipynb', 'config.jsonc', 'Makefile', 'script.zsh', 'notes.txt', 'site.mdx']) {
     const file = status(name, '<script>// x</script>\n', 'uncovered', 3);
     assert.match(file.reason, /no analyzer/);
   }

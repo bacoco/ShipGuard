@@ -1,0 +1,465 @@
+{
+ "cases": [
+  {
+   "name": "CSS comments",
+   "file": "a.css",
+   "lines": [
+    "/* one */",
+    "a { color: #fff; /* two",
+    " lines */ background: url(https://demo.test/*x*/a.png) }",
+    "b::before { content: \"/* kept */ \\\" /* kept */\"; }",
+    "c::after { content: '//'; } /*! three */",
+    ".d\\\" { } /* four */",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     1
+    ],
+    [
+     "comment",
+     2,
+     18
+    ],
+    [
+     "comment",
+     5,
+     29
+    ],
+    [
+     "comment",
+     6,
+     10
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "CSS without a comment",
+   "file": "a.css",
+   "lines": [
+    "a { background: url(data:image/svg+xml;base64,//a/*b); --x: \"/*\"; }",
+    "b { width: calc(1px / 2) }",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "TOML comments",
+   "file": "a.toml",
+   "lines": [
+    "# one",
+    "a = \"#fff\" # two",
+    "b = 'c:\\' # three",
+    "[c] # four",
+    "d = \"\"\"",
+    "# kept",
+    "\\\"\"\" # kept \"\"\"\" # five",
+    "e = '''# kept'''",
+    "\"f#g\" = 1",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     1
+    ],
+    [
+     "comment",
+     2,
+     12
+    ],
+    [
+     "comment",
+     3,
+     11
+    ],
+    [
+     "comment",
+     4,
+     5
+    ],
+    [
+     "comment",
+     7,
+     18
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Swift comments",
+   "file": "a.swift",
+   "lines": [
+    "#!/usr/bin/env swift",
+    "// one",
+    "let a = \"// kept \\(f(\"/* kept */\") + 1 /* two */) // kept\" // three",
+    "let b = #\"\\(x) \" // kept\"# /* four /* nested */ // still */",
+    "let c = \"\"\"",
+    "  // kept \"quoted\" \\(1)",
+    "  \"\"\"",
+    "let d = #/https://x/# // five",
+    "let e = 4 / 2 / 1",
+    "let f = g.split(/[^\\/]\\/\\//) // six",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "shebang",
+     1,
+     1
+    ],
+    [
+     "comment",
+     2,
+     1
+    ],
+    [
+     "comment",
+     3,
+     40
+    ],
+    [
+     "comment",
+     3,
+     60
+    ],
+    [
+     "comment",
+     4,
+     28
+    ],
+    [
+     "comment",
+     8,
+     23
+    ],
+    [
+     "comment",
+     10,
+     30
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile comments",
+   "file": "Dockerfile",
+   "lines": [
+    "# syntax=docker/dockerfile:1",
+    "FROM demo:1",
+    "ENV A=1 B=#kept",
+    "RUN echo '# kept' a#b && \\",
+    "    # two",
+    "    ls # three",
+    "COPY <<EOF /a.conf",
+    "# kept, this is data",
+    "EOF",
+    "RUN <<EOF",
+    "ls # four",
+    "EOF",
+    "RUN --mount=type=cache,target=/c python3 - <<'EOF'",
+    "x = 1 # five",
+    "EOF",
+    "CMD [\"sh\", \"-c\", \"echo '# kept'\"]",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     1
+    ],
+    [
+     "comment",
+     5,
+     5
+    ],
+    [
+     "comment",
+     6,
+     8
+    ],
+    [
+     "comment",
+     11,
+     4
+    ],
+    [
+     "comment",
+     14,
+     7
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile with a suffix",
+   "file": "Dockerfile.gpu",
+   "lines": [
+    "  # one",
+    "FROM demo",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     3
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "Dockerfile by extension",
+   "file": "demo.dockerfile",
+   "lines": [
+    "FROM demo",
+    "RUN true # one",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     2,
+     10
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "HTML comments, scripts, styles and handlers",
+   "file": "a.html",
+   "lines": [
+    "<!DOCTYPE html>",
+    "<!-- one -->",
+    "<p title=\"<!-- kept -->\" onclick=\"f(); /* two */\">a &lt;!-- kept --&gt; // kept /* kept */</p>",
+    "<script type=\"module\">",
+    "const a = 'https://demo.test/<!-- kept'; // three",
+    "</script>",
+    "<script type=\"application/json\">{\"a\": \"// kept\"}</script>",
+    "<script type=\"text/x-template\">// kept</script>",
+    "<style>a { color: red; /* four */ }</style>",
+    "<div style=\"color: red; /* five */\"></div>",
+    "<textarea><!-- kept --></textarea>",
+    "<div><p><!-- nested --></p></div>",
+    "<SCRIPT>f(); /* six */</SCRIPT>",
+    "<!DOCTYPE><!--><!-- seven",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     2,
+     1
+    ],
+    [
+     "comment",
+     3,
+     40
+    ],
+    [
+     "comment",
+     5,
+     42
+    ],
+    [
+     "comment",
+     9,
+     24
+    ],
+    [
+     "comment",
+     10,
+     25
+    ],
+    [
+     "comment",
+     12,
+     9
+    ],
+    [
+     "comment",
+     13,
+     14
+    ],
+    [
+     "comment",
+     14,
+     11
+    ],
+    [
+     "comment",
+     14,
+     16
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "HTML of a template",
+   "file": "a.html",
+   "lines": [
+    "{% extends \"a.html\" %}",
+    "{# one #}",
+    "<a href=\"{{ url }}\">{{ \"a\" if b else \"c\" }}</a>",
+    "{% raw %}{# kept #}<script>f(); // raw</script>{% endraw %}",
+    "<script>",
+    "const a = {{ value|tojson }}; // two",
+    "{% if b %}f({{ c }});{% endif %} {# three #}",
+    "</script>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     2,
+     1
+    ],
+    [
+     "comment",
+     4,
+     33
+    ],
+    [
+     "comment",
+     6,
+     31
+    ],
+    [
+     "comment",
+     7,
+     34
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "HTML that shows a template sign is text",
+   "file": "a.html",
+   "lines": [
+    "<p>{# kept #}</p>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "HTML script that cannot be read",
+   "file": "a.html",
+   "lines": [
+    "<script>",
+    "const a = ; // why",
+    "</script>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 1,
+   "unproven": 0
+  },
+  {
+   "name": "SVG comments",
+   "file": "a.svg",
+   "lines": [
+    "<?xml version=\"1.0\"?>",
+    "<!-- one -->",
+    "<svg xmlns=\"http://www.w3.org/2000/svg\"><title><!-- two -->a</title>",
+    "<style><![CDATA[ a { fill: red } /* three */ ]]></style>",
+    "<script><!-- four -->f(); // five",
+    "</script><path d=\"M0 0\" onclick=\"f()\"/><script><![CDATA[ f(); /* six */ ]]></script></svg>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     2,
+     1
+    ],
+    [
+     "comment",
+     3,
+     48
+    ],
+    [
+     "comment",
+     4,
+     34
+    ],
+    [
+     "comment",
+     5,
+     9
+    ],
+    [
+     "comment",
+     5,
+     27
+    ],
+    [
+     "comment",
+     6,
+     63
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "SVG that starts with a template comment",
+   "file": "a.svg",
+   "lines": [
+    "{# one #}",
+    "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [
+    [
+     "comment",
+     1,
+     1
+    ]
+   ],
+   "unread": 0,
+   "unproven": 0
+  },
+  {
+   "name": "a file without comment stays not covered",
+   "file": "a.html",
+   "lines": [
+    "<p>a</p>",
+    ""
+   ],
+   "status": "uncovered",
+   "findings": [],
+   "unread": 0,
+   "unproven": 0
+  }
+ ]
+}
