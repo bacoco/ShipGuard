@@ -964,5 +964,1065 @@
     "bash": [
       "42"
     ]
+  },
+  {
+    "file": "read-variable.sh",
+    "lines": [
+      "s=\"ready green 30\"",
+      "read -r a b c <<< \"$s\"",
+      "echo \"$a,$b,$c\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "ready,green,30"
+    ]
+  },
+  {
+    "file": "read-in-function.sh",
+    "lines": [
+      "step() {",
+      "  local a b c",
+      "  a=\"ready green 30\"",
+      "  while :; do",
+      "    read -r a b c <<< \"$a\" || return 1",
+      "    break",
+      "  done",
+      "  echo \"$a,$b,$c\"",
+      "}",
+      "step"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "ready,green,30"
+    ]
+  },
+  {
+    "file": "read-split.sh",
+    "lines": [
+      "csv='x,y z'",
+      "IFS=, read -ra parts <<< \"$csv\"",
+      "echo \"${parts[1]}\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "y z"
+    ]
+  },
+  {
+    "file": "read-substitution.sh",
+    "lines": [
+      "read -r a b <<< \"$(printf '%s\\n' 'p q')\"",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-after-option.sh",
+    "lines": [
+      "step() {",
+      "  local -r found=$(printf \"%s\\n\" \"Ready green\" | grep -i ready)",
+      "  local a b",
+      "  read -r a b <<< \"$found\"",
+      "  echo \"$a,$b\"",
+      "}",
+      "step"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "Ready,green"
+    ]
+  },
+  {
+    "file": "read-literal-text.sh",
+    "lines": [
+      "read -r a <<< '$(echo RAN) # kept'",
+      "echo \"$a\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "$(echo RAN) # kept"
+    ]
+  },
+  {
+    "file": "read-then-comment.sh",
+    "lines": [
+      "s='p q'",
+      "read -r a b <<< \"$s\" # note",
+      "echo \"$a,$b\""
+    ],
+    "status": "violations",
+    "findings": [
+      "comment@2"
+    ],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-integer.sh",
+    "lines": [
+      "declare -i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-local.sh",
+    "lines": [
+      "step() {",
+      "  local -r b=1",
+      "  local -ai a",
+      "  read -r a <<< 'a[$(echo RAN >&2)]'",
+      "}",
+      "step"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-continued.sh",
+    "lines": [
+      "declare -\\",
+      "i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-dynamic.sh",
+    "lines": [
+      "flag=-i",
+      "declare \"$flag\" a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-integer-special.sh",
+    "lines": [
+      "read -r OPTIND <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-dynamic-name.sh",
+    "lines": [
+      "name=OPTIND",
+      "read -r \"$name\" <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-function.sh",
+    "lines": [
+      "read() { bash; }",
+      "read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-function-keyword.sh",
+    "lines": [
+      "function read { bash; }",
+      "read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias read='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-group.sh",
+    "lines": [
+      "{ read -r a; bash; } <<< $'first\\necho RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-here-document.sh",
+    "lines": [
+      "read -r -d '' a <<'X'",
+      "echo RAN # note",
+      "X",
+      "eval \"$a\""
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-nameref.sh",
+    "lines": [
+      "declare -n a=OPTIND",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-quoted-declare.sh",
+    "lines": [
+      "'declare' -i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-escaped-declare.sh",
+    "lines": [
+      "dec\\lare -i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-quoted-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias 'read'='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-escaped-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias re\\ad='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-dynamic-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "name=read",
+      "alias \"$name\"='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-subscript.sh",
+    "lines": [
+      "IFS='|' read -r a 'b[a]' <<< 'x[$(echo RAN >&2)]|value # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-declare-in-variable.sh",
+    "lines": [
+      "d=declare",
+      "$d -i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-external.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "bin/read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "enable -n read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-attached-integer-name.sh",
+    "lines": [
+      "read -raOPTIND <<< 'p q'",
+      "echo done"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "done"
+    ]
+  },
+  {
+    "file": "read-longer-name.sh",
+    "lines": [
+      "read -r RANDOM_COLOR ELAPSED_SECONDS <<< \"red 3\"",
+      "echo \"$RANDOM_COLOR,$ELAPSED_SECONDS\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "red,3"
+    ]
+  },
+  {
+    "file": "read-options.sh",
+    "lines": [
+      "read -r -d ';' -p 'a name: ' -n 9 a b <<< 'p q;r'",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-builtin.sh",
+    "lines": [
+      "builtin read -r a b <<< 'p q'",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-through-env.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "export PATH=\"$PWD/bin:$PATH\"",
+      "env read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-dynamic-option.sh",
+    "lines": [
+      "opts='x OPTIND'",
+      "read -p $opts <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-unknown-option.sh",
+    "lines": [
+      "read -Z a <<< 'p q'",
+      "echo done"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "done",
+      "read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]"
+    ]
+  },
+  {
+    "file": "read-integer-dynamic-local.sh",
+    "lines": [
+      "step() {",
+      "  local \"$1\" a",
+      "  read -r a <<< 'a[$(echo RAN >&2)]'",
+      "}",
+      "step -i"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-beside-declarations.sh",
+    "lines": [
+      "show() { echo \"$1\"; }",
+      "step() {",
+      "  local dc=(one two) a b",
+      "  declare -f show > /dev/null",
+      "  read -r a b <<< \"p q\"",
+      "  echo \"$a,$b,${dc[1]}\"",
+      "}",
+      "step",
+      "echo /opt/local \"$PWD\" > /dev/null"
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q,two"
+    ]
+  },
+  {
+    "file": "read-srandom.sh",
+    "lines": [
+      "read -r SRANDOM <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-command-function.sh",
+    "lines": [
+      "command() { bash -s; }",
+      "command read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-builtin-function.sh",
+    "lines": [
+      "function builtin { bash -s; }",
+      "builtin read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-brace-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias re{ad,x}='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias-among-others.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias x=y read='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-brace-attribute.sh",
+    "lines": [
+      "step() {",
+      "  local {-i,a}",
+      "  read -r a <<< 'a[$(echo RAN >&2)]'",
+      "}",
+      "step"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-octal-declare.sh",
+    "lines": [
+      "$'\\144eclare' -i a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-hex-attribute.sh",
+    "lines": [
+      "declare $'\\x2di' a",
+      "read -r a <<< 'a[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-by-variable.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "n=read; enable -n \"$n\"",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-end-of-options.sh",
+    "lines": [
+      "read -r -- a b <<< 'p q'",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-beside-same-word.sh",
+    "lines": [
+      "read=0",
+      "blue=$'\\033[34m'",
+      "systemctl() { :; }",
+      "systemctl enable --now demo && read -r a b <<< 'p q'",
+      "echo \"$a,$b,$read\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q,0"
+    ]
+  },
+  {
+    "file": "read-disabled-after-keyword.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "if true; then enable -n read; fi",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-in-condition.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "if enable -n read; then :; fi",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-after-assignment.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "X='a b' enable -n read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-by-braces.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "{enable,-n,read}",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-command-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias command='bash -s'",
+      "command read -r a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-brace-alias-among-others.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias x=y re{ad,z}='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias-in-variable.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "d='read=bash -s'",
+      "alias \"$d\"",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-alias-table.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "BASH_ALIASES[read]='bash -s'",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-disabled-by-option-in-variable.sh",
+    "lines": [
+      "mkdir bin",
+      "printf '%s\\n' bash > bin/read",
+      "chmod +x bin/read",
+      "PATH=\"$PWD/bin:$PATH\"",
+      "o=-n; X=1 enable $o read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-beside-other-alias.sh",
+    "lines": [
+      "shopt -s expand_aliases",
+      "alias ll=\"ls -l ${HOME}\"",
+      "read -r a b <<< 'p q'",
+      "echo \"$a,$b\""
+    ],
+    "status": "clean",
+    "findings": [],
+    "bash": [
+      "p,q"
+    ]
+  },
+  {
+    "file": "read-null-in-declare.sh",
+    "lines": [
+      "step() {",
+      "  $'local\\0ignored' -i a",
+      "  read -r a <<< 'a[$(echo RAN >&2)]'",
+      "}",
+      "step"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-declare-redirected.sh",
+    "lines": [
+      "declare -a >/dev/null -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-redirected.sh",
+    "lines": [
+      "f() {",
+      "  local >> \"a b\" -a 2>&1 -n a",
+      "  read -r a <<< \"$1\"",
+      "}"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-ordinary.sh",
+    "lines": [
+      "f() {",
+      "  local count=$(wc -l < \"$1\") name >> \"$2\"",
+      "  local -a list 2>/dev/null",
+      "  grep -n a < \"$1\" > \"$2\"",
+      "  read -r name <<< \"$3\"",
+      "}"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "read-attached-local.sh",
+    "lines": [
+      "f() {",
+      "  local>/dev/null -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-attached-enable.sh",
+    "lines": [
+      "enable>/dev/null -n read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-quoted-target.sh",
+    "lines": [
+      "echo '>'",
+      "declare > '/dev/null' -a 2>&1 -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'",
+      "echo '>'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-spaced-target.sh",
+    "lines": [
+      "echo '>' ; declare >\"$HOME/a b;c\" -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'",
+      "echo '>'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ansi-local.sh",
+    "lines": [
+      "f() {",
+      "  $'local'>/dev/null -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-late-declare.sh",
+    "lines": [
+      "f() { read -r a <<< 'x[$(echo RAN >&2)]'; }",
+      "declare>/dev/null -i a",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-brace-local.sh",
+    "lines": [
+      "f() {",
+      "  {local,-i,a}",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ordinary-redirections.sh",
+    "lines": [
+      "if declare -F start >/dev/null; then start; fi",
+      "systemctl enable>/dev/null demo",
+      "local_count=1 >&2",
+      "declare -a list 2>/dev/null",
+      "declare -p list >/dev/null 2>&1 || echo -n none",
+      "read -r name <<< \"$1\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "read-spaced-enable.sh",
+    "lines": [
+      "enable >\"$HOME/a b;c\" -n read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ansi-error.sh",
+    "lines": [
+      "f() {",
+      "  $'local' 2>&1 -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ansi-both.sh",
+    "lines": [
+      "f() {",
+      "  $'local' &>/dev/null -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-declare-dynamic-option.sh",
+    "lines": [
+      "o=-i",
+      "declare >\"$HOME/a b;c\" $o a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-dynamic-option.sh",
+    "lines": [
+      "f() {",
+      "  local >\"$HOME/a b;c\" $1 a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f -i"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-shown-text.sh",
+    "lines": [
+      "echo 'read() x' \"alias read=bash\"",
+      "printf '%s' 'declare -i a'",
+      ": 'enable -n read'",
+      "read -r name <<< \"ordinary\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@3"
+    ]
+  },
+  {
+    "file": "read-shown-then-run.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "eval \"$(f)\"",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-then-sourced.sh",
+    "lines": [
+      "echo 'declare -i a' > demo.sh",
+      ". ./demo.sh",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-to-command.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "E=eval",
+      "$E \"$(f)\"",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-in-pipeline.sh",
+    "lines": [
+      "echo 'declare -i a' | tee demo.sh >/dev/null",
+      "E=.",
+      "\"$E\" ./demo.sh",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-inside.sh",
+    "lines": [
+      "echo \"$(declare -i a; read -r a <<< 'x[$(echo RAN >&2)]')\""
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-beside.sh",
+    "lines": [
+      "echo 'x'; declare -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-trap.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "trap \"$(f)\" DEBUG",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
   }
 ]

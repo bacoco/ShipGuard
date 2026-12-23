@@ -3,10 +3,37 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..7b4b93738833135b0ca312a12318d80adcb4910b`.
+covering `v2.19.0..7c63dc8225cb5cff05d5b09b66216beda7b32180`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.13.3 (`7c63dc8`)
+- Record the third review of D25 (`efce2cf`)
+- Ignore texts that a file only prints when it looks for declarations (`018e0a6`)
+- Restore a case overwritten by a new one of the same name (`820abc9`)
+- Read redirections of declarations with the words of the command (`cd92beb`)
+- Extend the 2.19.1 entries through dd9729b (`89ab2a3`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`dd9729b`)
+- Record the second review of this decision (`a389b21`)
+- Refuse options placed after a redirection of declare (`fc26846`)
+- Extend the 2.19.1 entries through 7a323fd (`f57b833`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`7a323fd`)
+- Refuse here-strings to read beside a null character (`958fe53`)
+- Extend the 2.19.1 entries through 5c54460 (`7e6d544`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`5c54460`)
+- Refuse here-strings to read after more ways to change it (`7731fb2`)
+- Extend the 2.19.1 entries through fb00765 (`76b7ba0`)
+- Pin release inputs to the twice reviewed pdd-analyzers 0.13.3 tree (`fb00765`)
+- Close the read cases found by the second review (D25) (`d2384d4`)
+- Extend the 2.19.1 entries through c1c911a (`7cb7107`)
+- Pin release inputs to the reviewed pdd-analyzers 0.13.3 tree (`c1c911a`)
+- Prove that read assigns to a plain variable (D25, review) (`586d694`)
+- Extend the 2.19.1 entries through bd8d2b8 (`b6d9ccb`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`bd8d2b8`)
+- Raise pdd-analyzers to 0.13.3 and add the read evidence (D25) (`ff57f22`)
+- Read a here-string given to read as an assignment (`11ce026`)
+- Correct the D23 smoke-test evidence sentence (review B on df10a26) (`2d26e1d`)
+- Extend the 2.19.1 entries through 7b4b937 (`df10a26`)
 - Pin release inputs to the final pdd-analyzers 0.13.2 tree (`7b4b937`)
 - Prove a dynamic attribute name only through a simple comprehension (`ef80c82`)
 - Extend the 2.19.1 entries through 97a30b5 (`9c4e802`)

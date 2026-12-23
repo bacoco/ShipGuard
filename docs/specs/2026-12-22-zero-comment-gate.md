@@ -721,8 +721,60 @@ The Dev pre-commit check refused `README.md` as a whole. It held 36 comments in 
 - **Six-module table:** now native `###` sections with the same text.
 - **`audit-results.toon` sample:** shown as three lines of inline code separated by Markdown hard line breaks, each line identical byte for byte. A fenced block cannot be used: an unlabeled, `text` or `console` block is probed as shell, and its `# bugs[…]` header reads as a comment, which leaves the file indeterminate. The `#` header is required data per `sg-code-audit/references/output-schema.md`.
 
+## D25. A here-string given to `read` is an assignment
+
+### Problem
+
+`read -r state health period <<< "$state"` made a script `indeterminate` in 0.13.2 with "here-document read through read, which may run it". The analyzer did not know the `read` builtin, so it used the answer for unknown commands. The builtin splits its input into variables and does not run it: the refusal was a false positive.
+
+### Cases (fictional content, run by `bash` 3.2 and 5.2.37; "runs" means that the input printed `RAN`)
+
+| Case; real behavior | 0.13.2 | Now |
+|---|---|---|
+| `read -r a b c <<< "$s"`, `IFS=, read -ra parts <<< "$csv"`, `read -r a b <<< "$(…)"`; assigned | `indeterminate` | `clean` |
+| `read -r a <<< '$(echo RAN) # kept'`; prints the text unchanged | `indeterminate` | `clean`, in inventory |
+| `read -r a b <<< "$s" # note` | `indeterminate` | `comment` found |
+| `declare -i a` (also `local -ai`, a flag in a variable, a continued line), then `read -r a <<< 'a[$(…)]'`; runs | `indeterminate` | `indeterminate` |
+| `read -r OPTIND <<< 'a[$(…)]'`, the same through `"$name"`; runs | `indeterminate` | `indeterminate` |
+| `read() { bash; }`, `function read { …; }`, `alias read='bash -s'`; runs | `indeterminate` | `indeterminate` |
+| `'declare' -i a`, `dec\lare -i a`, `d=declare; $d -i a`, `declare -n a=OPTIND` (5.2 only), then `read -r a <<< 'a[$(…)]'`; runs | `indeterminate` | `indeterminate` |
+| `alias 'read'='bash -s'`, `alias re\ad=…`, `alias "$name"=…`, `enable -n read`, `bin/read a <<< …`, `env read a <<< …`; runs | `indeterminate` | `indeterminate` |
+| `IFS='\|' read -r a 'b[a]' <<< 'x[$(…)]\|value'`; runs | `indeterminate` | `indeterminate` |
+| `read -r RANDOM_COLOR <<< red`, `read -r -d ';' -p 'a name: ' a b <<< …`, `builtin read a <<< …`; assigned | `indeterminate` | `clean` |
+| `{ read -r a; bash; } <<< …`; the rest of the input runs | `indeterminate` | `indeterminate` |
+| `read -r -d '' a <<'X'` then `eval "$a"`; runs | `indeterminate` | `indeterminate` |
+
+- Choice: a here-string whose reader is `read` is data, like `a=text`, when four facts hold.
+  1. The command is the builtin: written `read` without a path, alone or after `command` or `builtin`.
+  2. Its options are known, and every argument is a literal word.
+  3. Every target is a plain variable name. A subscript is refused, because `bash` evaluates it. So are the exact names that `bash` treats as integers (`OPTIND`, `HISTCMD`, `RANDOM`, `SRANDOM`, `SECONDS`, `LINENO`, `BASHPID`).
+  4. Once escapes are decoded and quotes removed, the file does not redefine or alias `read`, `command` or `builtin`, does not use the `enable` builtin, and gives neither the integer attribute (`-i`) nor a name reference (`-n`) with `declare`, `typeset` or `local`. An assignment to such a variable can evaluate its text and run a command.
+
+  Otherwise the refusal stays, with the same reason.
+- Review: the first version (`b6d9ccb`) searched the arguments for dangerous names and the raw text for dangerous spellings. CodeRabbit showed four inputs that ran while the file was `clean`: a quoted `declare` or alias, a name reference, a subscript, and an external `read`. It also showed ordinary names such as `RANDOM_COLOR` refused, and the search repeated for each `read`. Targets are now proven, and the search runs once per file. A second review, by an independent Claude, added `SRANDOM`, functions named `command` or `builtin`, names built by brace expansion or by octal and hexadecimal escapes, and `enable -n "$n"`. It also showed the rule disabled by a variable named `read` or by `systemctl enable`, and one slow pattern. A third pass by the same reviewer added `enable` after a keyword or an assignment (a regression of the second version), an alias of `command` or `builtin`, a brace expansion in a later operand of `alias`, and a pattern that was quadratic on blank lines. CodeRabbit then showed `$'local\0…' -i a`, which `bash` cuts at the null character: a file that writes one is refused.
+- Choice: a here-document given to `read` stays `indeterminate`. It is the usual way to load a multi-line program into a variable, and accepting it would let comments through that are refused today.
+- Alternatives rejected:
+  - adding `read` to the commands that ignore their input: the integer, redefinition and here-document cases above would become `clean`;
+  - accepting a here-string only when it holds no `#`: D18 removed marker conditions because they do not establish what runs;
+  - an exemption by path, file name or project: it would hide real comments.
+- Not a false positive: the `#!` line. The rule counts it "without exception", so `shebang` is unchanged. A script without it is started as `bash script`. Started directly, it runs in `/bin/sh` from zsh, and a direct `execve` fails with `ENOEXEC`.
+- Tests: 59 executed witnesses are in `fixtures/regression-corpus.json`, each with its `bash` output. The smoke test fails on 0.13.2, and when any one of the conditions above is removed in a throwaway copy.
+- Limits:
+  - a loop fed by a here-string (`while read …; do …; done <<< "$x"`) stays `indeterminate`: its body can read the same input;
+  - text stored by `read` and run later by `eval` is in `inventory`, like any text stored in a variable;
+  - a function, alias or integer attribute set by another sourced file is not seen;
+  - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
+  - of the integer names, `OPTIND`, `HISTCMD`, `RANDOM` and `SRANDOM` run their input on `bash` 5.2, the first two on 3.2. The three others are refused as a precaution.
+- Second review, by an independent Codex on `f57b833`: `declare -a >/dev/null -i a` was `clean`, although the option after the redirection makes `read` run its input. A redirection between the options of `declare`, `typeset` or `local` is now read. Three cases are added to the corpus, one of them ordinary.
+- Third review, by CodeRabbit and Codex on `89ab2a3`:
+  - a redirection attached to a word (`declare>/dev/null -i a`) or with a quoted target was missed, and so was `{local,-i,a}`. The words of each command are now examined, in addition to the text;
+  - the pattern for redirections took exponential time, and reading options took quadratic time. Both are now linear: 15,000 options take less than a second;
+  - a text that is only printed (`echo 'declare -i a'`, `printf`, `:`) no longer makes the file `indeterminate`. This holds only when the file has no `eval`, `source`, `.`, `trap` or `alias` command and no command whose name is computed, and when the text is neither redirected nor sent to another command. Otherwise the text could be run later.
+  Each refused case was run by bash and does run the text. The corpus holds 165 cases.
+- Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.2).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.13.3).
