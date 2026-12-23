@@ -199,7 +199,7 @@ export function programs(ts, file, at) {
       });
     } else ts.forEachChild(target, item => { if (ts.isIdentifier(item)) assign(item.text, null); });
   };
-  const flagged = items => items.some(item => ts.isSpreadElement(item) || (ts.isStringLiteralLike(item) && flag.test(item.text)));
+  const flagged = items => items.some(item => ts.isStringLiteralLike(item) && flag.test(item.text));
   const sink = (node, entry) => { const { line, column } = at(node.getStart(file)); sinks.push({ ...entry, at: [line, column] }); };
   const list = (node, items) => { if (flagged(items)) sink(node, { argv: items.map(value), input: null, unproven: true }); };
   const call = node => {
