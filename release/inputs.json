@@ -6,7 +6,7 @@
   },
   "analyzers": {
     "version": "0.16.0",
-    "source_sha256": "7e399ff3a0dc7a2d756e3ab9ca9452e13be4269cbdea569e011441273ab6ea4d",
+    "source_sha256": "866ff2d18cee938245fa7b07f7fbca7a449f52794a1f549168b71e5193e0d86a",
     "rule": {
       "version": "1.0.0",
       "sha256": "5b8b5a7af37745dab26302f56baa6543b06fb2270fd0b5bf305d6fe44f3164d0"
