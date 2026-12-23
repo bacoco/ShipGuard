@@ -809,6 +809,11 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
   - of the integer names, `OPTIND`, `HISTCMD`, `RANDOM` and `SRANDOM` run their input on `bash` 5.2, the first two on 3.2. The three others are refused as a precaution.
 - Second review, by an independent Codex on `f57b833`: `declare -a >/dev/null -i a` was `clean`, although the option after the redirection makes `read` run its input. A redirection between the options of `declare`, `typeset` or `local` is now read. Three cases are added to the corpus, one of them ordinary.
+- Third review, by CodeRabbit and Codex on `89ab2a3`:
+  - a redirection attached to a word (`declare>/dev/null -i a`) or with a quoted target was missed, and so was `{local,-i,a}`. The words of each command are now examined, in addition to the text;
+  - the pattern for redirections took exponential time, and reading options took quadratic time. Both are now linear: 15,000 options take less than a second;
+  - a text that is only printed (`echo 'declare -i a'`, `printf`, `:`) no longer makes the file `indeterminate`. This holds only when the file has no `eval`, `source`, `.`, `trap` or `alias` command and no command whose name is computed, and when the text is neither redirected nor sent to another command. Otherwise the text could be run later.
+  Each refused case was run by bash and does run the text. The corpus holds 165 cases.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## D26. A workflow `run` block is read by the shell of its step
@@ -947,7 +952,7 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - deciding from the look of a text: a test sample, a prompt or a sentence such as `Select a model -- then update it` looks like a program too, and D18 already refused verdicts of that kind;
   - making unread programs `indeterminate`: it would refuse files that hold no comment, for a doubt of the tool;
   - reading other files to follow imports: a report only covers the files it was given.
-- Tests: `embedded-smoke-test.mjs` runs the 111 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
+- Tests: `embedded-smoke-test.mjs` runs the 122 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
 - Evidence on real files, read without publishing them: 7400 Python, JavaScript, TypeScript and shell files, compared with the previous version. No finding is lost and no status becomes an error or a doubt. There are 26 new findings, all comments (7 distinct texts, repeated in copies of the same files), 12 `unproven-program` and 91 `unread-program`.
 - When the values cannot be followed at all, the file keeps the result it had without this decision, and one `unread-program` is listed at its first line.
 - Limits:
@@ -963,6 +968,12 @@ SQL, JavaScript, Python or shell written in a string went to `inventory` and the
   - Missed comments: a JavaScript program that holds only a comment; short statements such as `SELECT NULL -- why`, when the object is named like a database; a local function called by another name (`g = f`).
   - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds. While correcting them, the test of an addition of 2000 texts failed 3 times in 15 on a loaded computer, for lack of stack; the JavaScript file is now read without recursion, and 6000 texts pass.
   - 2466 real files, one in three of the first measure, were compared with the reviewed version: no finding and no status changes, 21 more `unread-program`.
+- Third review, by Codex on `464daea`: five defects, all corrected.
+  - `exec("… # real")` followed by `exec = print` was only listed, because a replaced name was looked for in the whole file. The analyzer now reads what the name holds when the call runs. A replacement made inside a function can run at any time, so it still counts for the whole file.
+  - `n * "… # real\n"` was neither reported nor listed. A repeated text is now read when the count is a known positive number, listed when the count is unknown, and ignored when it is zero.
+  - `db.execute("Select a model -- then update it")` was reported although `db` is an object of a class of the file that only prints the text. The body of such a class now decides. If its method runs the text, the comment is still reported.
+  - 700 conditions in a row gave a result that depended on the Python version. They are now read in a loop: the result is the same with 3.9, 3.10, 3.11, 3.12, 3.13 and 3.14.
+  - 3614 real files were compared with the reviewed version: no finding and no status changes.
 - Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
 
 ## D31. Comments are searched in HTML, CSS, Swift, TOML, Dockerfile and SVG files
@@ -984,11 +995,12 @@ These files were `uncovered` without being read. A caller that lets uncovered fi
   - giving `clean` to these files: it needs a full parser of each format, and visible text can still hold an explanation;
   - reading every `.xml`: a signed document cannot be changed, and its comments are part of the signed file in some cases;
   - adding a parser as a dependency for each format.
-- Tests: `fixtures/searched-corpus.json` holds 39 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
+- Tests: `fixtures/searched-corpus.json` holds 41 files. 62 of 64 deliberate faults are detected; the two others change no result in these files.
 - Evidence on real files, read without publishing them, without a single difference: 1178 CSS files (10397 comments) against PostCSS; 738 HTML files against the parser of Python, for `<!-- -->`; 1200 SVG files against expat (only 2 comments); 62 TOML files against `tomli`; 499 Swift files (3045 comments) against SourceKit. No Docker parser was available.
 - Limits: `<! … >`, `<? … ?>` and other malformed HTML comments, SCSS, Less, Vue, JSX in HTML, XML, Makefiles, `.gitignore`, `requirements.txt` and other formats are not read. An attribute that holds `&` is not read, and neither are the other comment forms of templates (`{% comment %}`, `{{!-- --}}`).
 - Consequence for adopters: third-party style sheets with a license notice are now findings, as third-party JavaScript already was. See D32.
 - Second review, by an independent Codex on `e8f84a3`: in a Dockerfile, `RUN echo 'a <<EOF'` opened a here-document that does not exist, and the comment below it was missed. Quotes are now respected. In an SVG, `<!-- -->` written in a string of a CDATA section was reported; it is text, and is now left alone. Five cases are added.
+- Third review, by Codex on `4e9867a`: in an SVG, `</script>` written inside a CDATA section or an XML comment ended the script, so a true comment was missed and a false one was reported. The end of a script or a style is now found as an XML reader does. On 900 valid XML files made at random, the comments found are the same as those of expat. Two cases are added.
 - Version: `pdd-analyzers` 0.18.0, because findings appear in files that had none.
 
 ## D32. A finding that a tool or a license needs is named
