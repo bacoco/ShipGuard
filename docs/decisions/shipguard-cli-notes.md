@@ -159,7 +159,7 @@ The source files listed here hold no comments. These explanations were written i
 ### `captureScreenshot`
 
 - The result must belong to this attempt, including when the bridge fails.
-- The page must have drawn two frames first, see [the page reached by the click](replay-screenshot-page.md).
+- After a step that can change the page, the page must have drawn two frames first, see [the page reached by the click](replay-screenshot-page.md).
 
 ### `runStep`
 

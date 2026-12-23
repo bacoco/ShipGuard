@@ -831,7 +831,7 @@ assert(runJson.lanes.audit.status === 'not-applicable', 'run: audit lane declare
 const FAKE_F = join(mkdtempSync(join(tmpdir(), 'sg-fbin-')), 'fake-agent-browser');
 wf(FAKE_F, '#!/bin/sh\nif [ -n "$SG_BROWSER_CALLS" ]; then printf \'%s|%s\\n\' "$1" "$AGENT_BROWSER_SESSION" >> "$SG_BROWSER_CALLS"; fi\ncase "$1" in\n  snapshot) printf \'%s\\n\' \'- heading "Ok" @e1\' ;;\n'
   + `  screenshot) if [ "$SG_EMPTY_SHOT" = 1 ]; then : > "$2"; elif [ -n "$SG_SHOT_FILE" ]; then cp "$SG_SHOT_FILE" "$2"; else cp ${goodShotShell} "$2"; fi ;;\n`
-  + '  eval) if [ -n "$SG_NAVIGATED" ] && [ ! -e "$SG_NAVIGATED" ]; then : > "$SG_NAVIGATED"; echo "CDP error (Runtime.evaluate): Inspected target navigated or closed" >&2; exit 1; fi ;;\n'
+  + '  eval) if [ -n "$SG_PAGES" ]; then page=$(head -n 1 "$SG_PAGES"); sed 1d "$SG_PAGES" > "$SG_PAGES.next"; mv "$SG_PAGES.next" "$SG_PAGES"; if [ "$page" = replaced ]; then echo "CDP error (Runtime.evaluate): Inspected target navigated or closed" >&2; exit 1; fi; echo "$page"; fi ;;\n'
   + '  get) [ "$2" = url ] && printf \'%s\\n\' \'http://127.0.0.1/ok.html\' ;;\nesac\nexit 0\n');
 chmodSync(FAKE_F, 0o755);
 const OK_MANIFEST = 'name: "Ok"\nsteps:\n  - action: open\n    url: "{base_url}/ok.html"\n  - action: assert_text\n    text: "Ok"\n';
@@ -894,11 +894,18 @@ const fExpectedMismatch = runFixture({ files: { 'pages/mismatch.yaml':
 assert(fExpectedMismatch.code === EXIT.FINDINGS && fExpectedMismatch.visual?.tests?.[0]?.status === 'FAIL',
   'exit: documented expected mismatch -> 1 and FAIL');
 
-const drawnCalls = join(auditDir, 'drawn-browser-calls');
-const fDrawn = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'],
-  env: { SG_BROWSER_CALLS: drawnCalls, SG_NAVIGATED: join(auditDir, 'navigated') } });
-assert(fDrawn.code === EXIT.CLEAN && /\neval\|\S+\neval\|\S+\nscreenshot\|/.test(rf(drawnCalls, 'utf8')),
-  'capture: a page replaced while it is drawn is waited for again before the screenshot');
+const drawnCalls = join(auditDir, 'drawn-browser-calls'), drawnPages = join(auditDir, 'drawn-pages');
+wf(drawnPages, 'replaced\nreplaced\ntrue\n');
+const fDrawn = runFixture({ files: { 'pages/ok.yaml': `${OK_MANIFEST}  - action: click\n    target: "Ok"\n` }, flags: ['--no-crawl'],
+  env: { SG_BROWSER_CALLS: drawnCalls, SG_PAGES: drawnPages } });
+const drawnOrder = rf(drawnCalls, 'utf8').split('\n').map(line => line.split('|')[0])
+  .filter(command => ['click', 'eval', 'screenshot'].includes(command)).join(' ');
+assert(fDrawn.code === EXIT.CLEAN && drawnOrder === 'click eval eval eval screenshot',
+  'capture: after a click, the screenshot waits until a page answers that is not being replaced');
+const openCalls = join(auditDir, 'open-browser-calls');
+const fOpened = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'], env: { SG_BROWSER_CALLS: openCalls } });
+assert(fOpened.code === EXIT.CLEAN && /^screenshot\|/m.test(rf(openCalls, 'utf8')) && !/^eval\|/m.test(rf(openCalls, 'utf8')),
+  'capture: a page that was only opened is captured without waiting');
 
 const fTool = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'], env: { SG_EMPTY_SHOT: '1' } });
 assert(fTool.code === EXIT.INFRA, 'exit: a per-test tooling ERROR -> 2 (unchanged)');
@@ -1040,6 +1047,14 @@ try {
     ab('click', liveRef);
     assert(ab('get', 'text', '#o').trim() === 'HIT', 'live: ref returned by matchSnapshotRef is clickable');
   }
+  const stillPage = join(liveDir, 'still.html');
+  wf(stillPage, '<!doctype html><button>Stay here</button><script>window.requestAnimationFrame = window.setTimeout = () => 0</script>');
+  const fStill = runFixture({ files: { 'pages/still.yaml':
+    `name: "Still"\ntimeout: 10s\nsteps:\n  - action: open\n    url: "file://${stillPage}"\n  - action: click\n    target: "Stay here"\n` },
+    flags: ['--no-crawl'], env: { SHIPGUARD_AGENT_BROWSER: abBin } });
+  const stillTest = fStill.visual?.tests?.[0];
+  assert(fStill.code === EXIT.CLEAN && stillTest?.status === 'PASS' && Boolean(stillTest.screenshot),
+    `live: a page that never draws a frame is still captured (${stillTest?.failure_reason || stillTest?.status})`);
 } catch (e) {
   const reason = String(e.stderr || e.message).trim().split('\n')[0];
   if (liveOpened) assert(false, `live: browser command failed after open (${reason})`);

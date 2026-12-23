@@ -1049,19 +1049,32 @@ function durationMs(raw) {
   return m ? Number(m[1]) * (m[2] === 's' ? 1000 : 1) : NaN;
 }
 
-const PAGE_DRAWN = 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))';
+const PAGE_ACTIONS = ['click', 'fill', 'select', 'upload', 'press', 'back', 'forward'];
 const PAGE_DRAWN_ATTEMPTS = 10;
+const PAGE_DRAWN_LIMIT_MS = 500;
+const pageDrawn = limit => `new Promise(done => {
+  AbortSignal.timeout(${Math.ceil(limit)}).onabort = () => done(false);
+  requestAnimationFrame(() => requestAnimationFrame(() => done(true)));
+})`;
+
+function waitForDrawnPage(deadline) {
+  for (let attempt = 0; attempt < PAGE_DRAWN_ATTEMPTS; attempt++) {
+    const left = deadline - Date.now();
+    if (left < 1) return;
+    const drawn = browser(['eval', pageDrawn(Math.min(PAGE_DRAWN_LIMIT_MS, left / 4))], { timeout: Math.min(60000, left) });
+    if (drawn.ok || !/navigated/i.test(drawn.stderr + drawn.stdout)) return;
+  }
+}
 
 function captureScreenshot(file, ctx, full = false) {
   mkdirSync(dirname(file), { recursive: true });
   if (existsSync(file)) unlinkSync(file);
-  const runBrowser = args => browser(args,
-    { timeout: Math.max(1, Math.min(60000, (ctx.deadline ?? Infinity) - Date.now())) });
-  for (let attempt = 0; attempt < PAGE_DRAWN_ATTEMPTS; attempt++) {
-    const drawn = runBrowser(['eval', PAGE_DRAWN]);
-    if (drawn.ok || !/navigated/i.test(drawn.stderr + drawn.stdout)) break;
-  }
-  const r = runBrowser(['screenshot', file, ...(full ? ['--full'] : [])]);
+  const deadline = ctx.deadline ?? Infinity;
+  if (ctx.pageMayChange) waitForDrawnPage(deadline);
+  ctx.pageMayChange = false;
+  if (Date.now() >= deadline) return { ok: false, kind: 'tool', reason: 'manifest timeout exceeded before screenshot' };
+  const r = browser(['screenshot', file, ...(full ? ['--full'] : [])],
+    { timeout: Math.max(1, Math.min(60000, deadline - Date.now())) });
   const v = validateScreenshot(file);
   return r.ok && v.ok ? { ok: true } : { ok: false, kind: 'tool', reason: `screenshot invalid (${r.ok ? v.reason : r.stderr || r.stdout})` };
 }
@@ -1093,6 +1106,7 @@ async function runStep(step, ctx) {
   const action = step.action;
   const runBrowser = args => browser(args,
     { timeout: Math.max(1, Math.min(60000, (ctx.deadline ?? Infinity) - Date.now())) });
+  if (action === 'open' || PAGE_ACTIONS.includes(action)) ctx.pageMayChange = action !== 'open';
   switch (action) {
     case 'open': {
       if (step.url == null) return { ok: false, kind: 'declaration', reason: 'open requires a non-empty url' };
