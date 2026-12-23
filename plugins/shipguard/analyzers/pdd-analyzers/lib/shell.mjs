@@ -22,6 +22,7 @@ const readChanges = [
   /(?<![\w./-])alias\s+[^=\s]*[$`{]/,
   /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`{]|-\w*([in]|[$`{]))/,
   /(?<![\w./-])(declare|typeset)(?![\w./-]|[ \t]+[-+\w])/,
+  /(?<![\w./-])(declare|typeset|local)[ \t](?:[^\n;()|&`<>]|&>)*[<>]+[&|]?[ \t]*[^\s<>](?:[^\n;|&]|[<>]&|&>)*[ \t]([$`{]|-\w*([in]|[$`{]))/,
 ];
 const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)((read|command|builtin)=|[^=\s$`{]*[$`{][^=\s]*=)/m];
 const escape = /\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/g;
