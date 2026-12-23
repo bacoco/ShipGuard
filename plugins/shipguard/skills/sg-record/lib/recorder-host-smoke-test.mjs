@@ -1,10 +1,7 @@
-#!/usr/bin/env node
-// Exercise the real recorder main/bridge lifecycle with an isolated Playwright
-// boundary. Browser capture itself is covered by recorder-audit-browser-smoke-test.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, lstatSync, statSync, symlinkSync, linkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir } from '../../../cli/test-temp.mjs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here=dirname(fileURLToPath(import.meta.url));
@@ -79,8 +76,6 @@ check('CE-01 CDP failure saves captured steps and auth, with a failing exit stat
  assert.ok(saved.includes('action: open'));assert.ok(saved.includes('Alpha'));
  assert.deepEqual(JSON.parse(readFileSync(authPath,'utf8')),{cookies:[],origins:[]});
 });
-// All targets use the real CLI and a fake Playwright boundary: no DNS, TLS
-// connection, credentials, or browser trust settings are involved.
 for(const [label,target,storage] of [
  ['remote','https://recorder.example.invalid/start',null],
  ['remote-storage','https://recorder.example.invalid/start',authPath],
@@ -207,4 +202,4 @@ check('Windows branch simulation preserves the existing export path with a clear
  assert.equal(readFileSync(path, 'utf8'), JSON.stringify(exportedState, null, 2));
  assert.equal(statSync(path).mode & 0o777, 0o644);
 });
-console.log('Fixture: '+root);process.exitCode=failures?1:0;
+process.exitCode=failures?1:0;

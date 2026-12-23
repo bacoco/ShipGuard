@@ -1,13 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard scout offline/dry-run smoke test.
- *
- * Validates the offline repo fixture against the documented shape
- * (repos[].{full_name,url,readme,files[].{path,content}}) and verifies it
- * produces a local scout report reflecting the fixture inputs — without
- * GitHub, network, issues, or techniques-library writes.
- */
-
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -126,7 +116,6 @@ function writeReport(root, fixturePath, data) {
 function main() {
   const options = parseArgs();
   let root = null;
-  let passed = false;
   try {
     const fixture = loadFixture(options.from);
     root = mkdtempSync(join(tmpdir(), 'shipguard-scout-smoke-'));
@@ -150,11 +139,10 @@ function main() {
       assert(report.includes(finding.name), `report missing technique name: ${finding.name}`);
     }
 
-    passed = true;
     console.log('scout offline dry-run smoke test passed');
     if (options.debug) console.error(`scout temp dir=${root}`);
   } finally {
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`scout smoke temp dir kept: ${root}`);

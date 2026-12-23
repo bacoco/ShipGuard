@@ -1,11 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard monitor endpoint smoke test.
- *
- * Starts the review server in an isolated fixture and exercises the audit
- * monitor API: start, agent updates, status, completion, and persistence.
- */
-
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { request as httpRequest } from 'http';
 import { tmpdir } from 'os';
@@ -68,7 +60,7 @@ function formatFailure(error, root, port, log) {
     : '';
   return [
     error.message,
-    `Fixture: ${root || '(not created)'}`,
+    `Fixture: ${root || '(released after the failure)'}`,
     root ? `Rerun server: cd ${root} && node build-review.mjs --serve --port=${port}` : null,
     sandboxHint.trim() || null,
     'Server output:',
@@ -97,7 +89,6 @@ async function request(port, method, path, body = null) {
       res.on('end', () => {
         let json = null;
         try { json = text ? JSON.parse(text) : null; } catch {
-          // non-JSON response
         }
         resolve({ status: res.statusCode, body: text, json });
       });
@@ -127,18 +118,16 @@ async function waitForServer(port) {
       const res = await request(port, 'GET', '/health');
       if (res.status === 200) return;
     } catch {
-      // keep polling
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error('review server did not become ready');
 }
 
-function createFixture() {
+function createFixture(root) {
   assert(existsSync(SOURCE_BUILD), `Missing ${SOURCE_BUILD}`);
   assert(existsSync(SOURCE_TEMPLATE), `Missing ${SOURCE_TEMPLATE}`);
 
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-monitor-smoke-'));
   copyFileSync(SOURCE_BUILD, join(root, 'build-review.mjs'));
   copyFileSync(SOURCE_TEMPLATE, join(root, '_review-template.html'));
   mkdirSync(join(root, 'pages'), { recursive: true });
@@ -151,7 +140,6 @@ function createFixture() {
     '    url: /',
     '',
   ].join('\n'), 'utf8');
-  return root;
 }
 
 async function main() {
@@ -160,9 +148,9 @@ async function main() {
   let port = null;
   let server = null;
   let log = null;
-  let passed = false;
   try {
-    root = createFixture();
+    root = mkdtempSync(join(tmpdir(), 'shipguard-monitor-smoke-'));
+    createFixture(root);
     port = options.port || DEFAULT_PORT_BASE + Math.floor(Math.random() * 10000);
     console.error(`monitor smoke test: fixture=${root} port=${port}`);
     server = spawn(process.execPath, ['build-review.mjs', '--serve', `--port=${port}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -259,8 +247,6 @@ async function main() {
     assert(reviewHtml.includes("monitor.status === 'paused_quota'"), 'dashboard does not recognize quota pause');
     assert(reviewHtml.includes('AUDIT PAUSED'), 'dashboard does not render a paused audit state');
 
-    // A new run reuses zone IDs; late events from the previous run must not
-    // overwrite its agents, complete it, or resume it from a quota pause.
     const currentIdentity = {
       run_id: 'audit-monitor-next',
       base_sha: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
@@ -301,7 +287,6 @@ async function main() {
     res = await request(port, 'GET', '/api/monitor/status');
     assert(res.json.status === 'running', 'matching update did not resume the next run');
 
-    // Preserve legacy clients that omit run identity and completion status.
     res = await request(port, 'POST', '/api/monitor/agent-update', {
       agent_id: 'z1', status: 'completed', bugs_found: 2,
     });
@@ -313,15 +298,14 @@ async function main() {
     assert(res.json.run_id === currentIdentity.run_id, 'legacy completion changed current run identity');
     assert(res.json.base_sha === currentIdentity.base_sha, 'legacy completion changed current base');
     assert(res.json.agents.z1.bugs_found === 2, 'legacy update was not applied');
-    passed = true;
     console.log('monitor smoke test passed');
     if (options.debug) console.error(log.tail());
   } catch (error) {
-    throw new Error(formatFailure(error, root, port, log));
+    throw new Error(formatFailure(error, options.keepTmp || options.debug ? root : null, port, log));
   } finally {
     if (server) server.kill('SIGTERM');
-    if (root && passed && !options.keepTmp && !options.debug) {
-      rmSync(root, { recursive: true, force: true });
+    if (root && !options.keepTmp && !options.debug) {
+      rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     } else if (root) {
       console.error(`monitor smoke test fixture kept: ${root}`);
     }

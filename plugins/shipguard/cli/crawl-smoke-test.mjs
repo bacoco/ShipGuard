@@ -1,10 +1,6 @@
-#!/usr/bin/env node
-// crawl-smoke-test.mjs — extractAssets pure tests + end-to-end crawl on a fixture site
 import { extractAssets, crawl, isFollowablePage, resolveMaxPages, DEFAULT_MAX_PAGES, resolveResourceBudget, DEFAULT_RESOURCE_BUDGET_MS, RESOURCE_CONCURRENCY, EXIT } from './shipguard.mjs';
 import { spawn } from 'child_process';
 
-// async subprocess runner — execFileSync would block the event loop and
-// deadlock the in-process fixture HTTP server the CLI needs to reach
 function runCli(args, cwd) {
   return new Promise((resolve) => {
     const child = spawn('node', args, { cwd, stdio: 'ignore' });
@@ -12,7 +8,7 @@ function runCli(args, cwd) {
   });
 }
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
+import { tmpdir } from './test-temp.mjs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
@@ -22,7 +18,6 @@ const CLI = join(HERE, 'shipguard.mjs');
 let fails = 0;
 const assert = (c, l) => { if (c) console.log(`  PASS ${l}`); else { console.error(`  FAIL ${l}`); fails++; } };
 
-// ── extractAssets ──
 const assets = extractAssets(`
   <img src="/img/ok.png"><img src="missing.png">
   <script src="app.js"></script>
@@ -42,7 +37,6 @@ assert(!urls.some((u) => u.includes('example.com')), 'extract: cross-origin skip
 assert(!urls.some((u) => u.startsWith('mailto:')), 'extract: mailto skipped');
 assert(assets.find((a) => a.url.endsWith('clip.mp4')).tag === 'source', 'extract: tag recorded');
 
-// multiple URL attributes on ONE tag must all be captured
 const multi = extractAssets('<video src="clip.mp4" poster="poster.jpg"></video>', 'http://127.0.0.1:9999/');
 assert(multi.some((a) => a.url.endsWith('clip.mp4')) && multi.some((a) => a.url.endsWith('poster.jpg')),
   'extract: src AND poster on the same tag');
@@ -51,13 +45,11 @@ const attrCases = extractAssets('<img src=/unquoted.png><a href="/search?q=1&amp
 assert(attrCases.some(a => a.url.endsWith('/unquoted.png')) && attrCases.some(a => a.url.endsWith('/image.png'))
   && attrCases.some(a => a.url.endsWith('/search?q=1&page=2')), 'r1-z01-013: unquoted URLs and HTML entities decode before resolution');
 
-// clean-URL page-follow rules
 assert(isFollowablePage('http://x/page.html') && isFollowablePage('http://x/docs/') && isFollowablePage('http://x/about'),
   'follow: html, directory, clean URL');
 assert(!isFollowablePage('http://x/logo.png') && !isFollowablePage('http://x/clip.mp4'),
   'follow: asset extensions excluded');
 
-// ── #197: simulated slow resources, including HEAD -> GET fallback ──
 assert(resolveResourceBudget({}) === 30000 && DEFAULT_RESOURCE_BUDGET_MS === 30000,
   'resource budget: default 30 seconds');
 assert(resolveResourceBudget({ crawl: { resource_budget_ms: 80 } }) === 80,
@@ -126,7 +118,6 @@ try {
     && exhausted.truncated.resource_budget_ms === 100 && exhausted.truncated.reason.includes('coverage is partial'),
     'resource budget: retains measured failures and declares unchecked resources/pages without fake status-0 failures');
 
-  // Expiration also covers the GET fallback, without counting its HEAD as a completed check.
   mode = 'complete'; requests = [];
   const fallback = await crawl(`${slowBase}next.html`, { resourceBudgetMs: 8 });
   assert(fallback.truncated?.resources_unchecked > 0 && active === 0
@@ -134,7 +125,6 @@ try {
     'resource budget: GET fallback shares the deadline and cancellation is not a finding');
 } finally { globalThis.fetch = realFetch; }
 
-// Both CLI entry points persist incomplete coverage and return declaration exit 3.
 const budgetServer = http.createServer((req, res) => {
   if (req.url === '/') {
     res.setHeader('content-type', 'text/html');
@@ -162,7 +152,6 @@ try {
     'cmdRun: resource exhaustion reaches the crawl lane and exit aggregation');
 } finally { budgetServer.closeAllConnections(); budgetServer.close(); }
 
-// Redirected HTML resolves relative assets against the final response URL.
 const redirectServer = http.createServer((req, res) => {
   if (req.url === '/docs') { res.writeHead(302, { location: '/docs/' }); return res.end(); }
   res.setHeader('content-type', 'text/html');
@@ -175,8 +164,6 @@ const redirected = await crawl(`http://127.0.0.1:${redirectServer.address().port
 assert(redirected.pages === 2 && redirected.broken.length === 0, 'r1-z01-012: redirected page keeps its directory when resolving links');
 redirectServer.close();
 
-// Redirect checks use two harmless loopback origins. The second must never
-// receive a request, even through a same-origin hop or a HEAD -> GET fallback.
 let outsideRequests = 0;
 const outsideServer = http.createServer((req, res) => {
   outsideRequests++;
@@ -239,7 +226,6 @@ try {
   outsideServer.closeAllConnections(); outsideServer.close();
 }
 
-// A failed collection after the initial health probe must dominate a passing visual lane.
 const collectionRoot = mkdtempSync(join(tmpdir(), 'sg-collect-error-'));
 mkdirSync(join(collectionRoot, 'visual-tests', 'pages'), { recursive: true });
 let collectionGets = 0;
@@ -263,7 +249,6 @@ assert(collectionCode === EXIT.INFRA && collectionRun.lanes.crawl.remedy === 'in
   'r1-z01-001: collection error stays infrastructure even beside a passing visual lane');
 collectionServer.close();
 
-// ── fixture site: index links page2; page2 has one broken img ──
 const site = mkdtempSync(join(tmpdir(), 'sg-site-'));
 writeFileSync(join(site, 'index.html'), '<html><a href="page2.html">p2</a><img src="ok.png"></html>');
 writeFileSync(join(site, 'page2.html'), '<html><img src="ghost.png"></html>');
@@ -285,7 +270,6 @@ assert(result.broken.length === 1 && result.broken[0].url.endsWith('/ghost.png')
   'crawl: broken img found with status 404');
 assert(result.broken[0].found_on.endsWith('/page2.html'), 'crawl: found_on recorded');
 
-// ── cmdCrawl subprocess: writes artifact, exits 1 on findings ──
 const proj = mkdtempSync(join(tmpdir(), 'sg-crawlproj-'));
 mkdirSync(join(proj, 'visual-tests'), { recursive: true });
 writeFileSync(join(proj, 'visual-tests', '_config.yaml'), `base_url: "${base}"\n`);
@@ -294,14 +278,12 @@ assert(code === EXIT.FINDINGS, 'cmdCrawl: broken asset -> exit 1');
 const artifact = JSON.parse(readFileSync(join(proj, 'visual-tests', '_results', 'crawl-results.json'), 'utf8'));
 assert(artifact.schema_version === '1.0' && artifact.broken.length === 1, 'cmdCrawl: artifact written');
 
-// ── unreachable base_url -> exit 2 ──
 const proj2 = mkdtempSync(join(tmpdir(), 'sg-crawlproj2-'));
 mkdirSync(join(proj2, 'visual-tests'), { recursive: true });
 writeFileSync(join(proj2, 'visual-tests', '_config.yaml'), 'base_url: "http://127.0.0.1:1"\n');
 const code2 = await runCli([CLI, 'crawl'], proj2);
 assert(code2 === EXIT.INFRA, 'cmdCrawl: unreachable base_url -> exit 2');
 
-// ── #117: a linked HTTP error is neither a second finding nor a crawled page ──
 writeFileSync(join(site, 'missing-link.html'), '<html><a href="absent.html">missing</a></html>');
 const missingBase = `${base}missing-link.html`;
 const missing = await crawl(missingBase);
@@ -333,7 +315,6 @@ const frame = await crawl(`${base}missing-frame.html`);
 assert(frame.pages === 1 && frame.broken.length === 1 && frame.broken[0].tag === 'iframe',
   'crawl: linked iframe HTTP 404 preserves its original finding only');
 
-// HEAD and GET can disagree: retain the visit and any distinct GET failure.
 let headStatus = 200;
 let getStatus = 404;
 const serverH = http.createServer((req, res) => {
@@ -363,10 +344,6 @@ assert(differentFailure.pages === 1 && differentFailure.broken.length === 2
   'crawl: a distinct GET failure is not hidden by the HEAD finding');
 serverH.close();
 
-// ── logic-007: reaching the page cap is DECLARED, never silent ──
-// A site larger than the cap is not defective, so truncation is a fact in the
-// artifact (reason-carrying, like a non-"ran" lane in run.json) and not a
-// failure — but it must never be indistinguishable from a complete crawl.
 assert(resolveMaxPages({}, {}) === DEFAULT_MAX_PAGES && DEFAULT_MAX_PAGES === 200, 'maxPages: default 200 when unset');
 assert(resolveMaxPages({ crawl: { max_pages: 50 } }, {}) === 50, 'maxPages: crawl.max_pages honoured');
 assert(resolveMaxPages({ crawl: { max_pages: 50 } }, { 'max-pages': '7' }) === 7, 'maxPages: --max-pages overrides config');
@@ -381,29 +358,18 @@ assert(bounded.truncated && typeof bounded.truncated.reason === 'string' && boun
   'crawl: truncation carries a reason (run.json non-ran-lane motif)');
 assert(result.truncated === undefined, 'crawl: complete crawl carries NO truncated field');
 
-// cmdCrawl end to end: capped run declares truncation and returns exit 3 (incomplete
-// evidence); raising the cap un-truncates it and finds the real bug.
 const projT = mkdtempSync(join(tmpdir(), 'sg-crawltrunc-'));
 mkdirSync(join(projT, 'visual-tests'), { recursive: true });
 writeFileSync(join(projT, 'visual-tests', '_config.yaml'), `base_url: "${base}"\ncrawl:\n  max_pages: 1\n`);
 const codeT = await runCli([CLI, 'crawl'], projT);
 const artT = JSON.parse(readFileSync(join(projT, 'visual-tests', '_results', 'crawl-results.json'), 'utf8'));
 assert(!!artT.truncated && artT.truncated.max_pages === 1, 'cmdCrawl: truncation written to crawl-results.json');
-// The crawler declares the gap; the exit aggregation decides what it costs.
-// A crawl bounded below the site never covered the site, and "incomplete is
-// never clean" — so not 0. Not 2 either: re-running an unchanged truncated
-// crawl stops at exactly the same page, and 2's whole sentence is "retry".
-// 3 is the code whose sentence is "fix a declared file", which is the only
-// thing that can actually widen the coverage.
 assert(codeT === EXIT.CONFIG, 'cmdCrawl: a crawl bounded below the site -> exit 3, never a clean 0');
 const codeT2 = await runCli([CLI, 'crawl', '--max-pages=10'], projT);
 const artT2 = JSON.parse(readFileSync(join(projT, 'visual-tests', '_results', 'crawl-results.json'), 'utf8'));
 assert(artT2.truncated === undefined, 'cmdCrawl: raising the cap clears the truncation (no permanent red)');
 assert(codeT2 === EXIT.FINDINGS, 'cmdCrawl: the page beyond the old cap yields its real finding');
 
-// ── logic-008: a page that cannot be fetched is a finding, not a crawled page ──
-// The asset half of crawl() already treats status 0 as broken; the page half
-// discarded it. Fixture: HEAD answers 200, GET drops the connection.
 const siteD = mkdtempSync(join(tmpdir(), 'sg-deadsite-'));
 writeFileSync(join(siteD, 'index.html'), '<html><a href="dead.html">d</a></html>');
 const serverD = http.createServer((req, res) => {

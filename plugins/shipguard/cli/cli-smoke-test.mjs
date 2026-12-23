@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// cli-smoke-test.mjs — pure-function + subprocess tests for shipguard.mjs
 import {
   yamlParse, EXIT, validateConfig, resolveProfile, KNOWN_CHECKS,
   tolerantJson, normalizeConsole, validateScreenshot, matchSnapshotRef, buildRunJson,
@@ -9,7 +7,7 @@ import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { mkdtempSync, readFileSync as rf, writeFileSync as wf, existsSync as ex, mkdirSync, symlinkSync, copyFileSync, chmodSync } from 'fs';
-import { tmpdir } from 'os';
+import { tmpdir } from './test-temp.mjs';
 import zlib from 'zlib';
 import { syncBuiltinESMExports } from 'module';
 import { actionsToYaml } from '../skills/sg-record/lib/actions-to-yaml.mjs';
@@ -23,7 +21,6 @@ function assert(cond, label) {
 }
 function deepEq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 
-// ── yamlParse: config v2 shape ──
 const cfg = yamlParse(`
 version: 2
 base_url: "http://localhost:3000"
@@ -54,7 +51,6 @@ assert(cfg.profiles['site-accessible'].scope === 'site-accessible', 'yaml: 2-lev
 assert(deepEq(cfg.profiles['site-accessible'].checks, ['page-load', 'local-assets']), 'yaml: nested block list');
 assert(deepEq(cfg.profiles.all.checks, ['page-load', 'screenshots']), 'yaml: inline list');
 
-// ── yamlParse: manifest shape (steps list of maps) ──
 const man = yamlParse(`
 name: "Home page"
 priority: high
@@ -72,7 +68,6 @@ assert(man.steps[0].action === 'open' && man.steps[0].url === '{base_url}/index.
 assert(man.steps[1].screenshot === 'home.png', 'yaml: list-of-maps item 2');
 assert(man.requires_auth === false, 'yaml: boolean');
 
-// ── sg-record → CLI scalar round-trip (#193) ──
 const recordedValues = [
   'Première ligne\nseconde\tcolonne\r\n"cité" # contenu',
   String.raw`C:\notes\draft \n \r \t \x41 \"fin"`,
@@ -104,23 +99,19 @@ for (const [label, text] of [
   assert(rejected, `yaml: ${label} remains rejected`);
 }
 
-// ── exit codes constant ──
 assert(EXIT.CLEAN === 0 && EXIT.FINDINGS === 1 && EXIT.INFRA === 2 && EXIT.CONFIG === 3, 'EXIT contract');
 
-// ── subprocess: --help exits 0 and prints subcommands ──
 const help = execFileSync('node', [CLI, '--help'], { encoding: 'utf8' });
 for (const cmd of ['init', 'serve', 'stop', 'crawl', 'run', 'review']) {
   assert(help.includes(cmd), `help mentions ${cmd}`);
 }
 assert(help.includes('exit codes'), 'help documents exit codes');
 
-// ── subprocess: unknown subcommand exits 3 ──
 let code = 0;
 try { execFileSync('node', [CLI, 'frobnicate'], { encoding: 'utf8', stdio: 'pipe' }); }
 catch (e) { code = e.status; }
 assert(code === EXIT.CONFIG, 'unknown subcommand -> exit 3');
 
-// ── validateConfig ──
 assert(validateConfig({ base_url: 'http://x' }).length === 0, 'config: minimal v1 config valid');
 assert(validateConfig({ app: { start: 'python3 -m http.server {port}' } }).length === 0, 'config: app.start without base_url valid');
 assert(validateConfig({}).length === 1, 'config: needs base_url or app.start');
@@ -135,7 +126,6 @@ assert(validateConfig({ base_url: 'https://staging.example.com:8443/app' }).leng
 assert(validateConfig({ base_url: 'http://127.0.0.1:{port}', app: { start: 'python3 -m http.server {port}' } }).length === 0,
   'config: {port} placeholder in base_url still valid');
 
-// ── resolveProfile ──
 const cfg2 = { base_url: 'http://x', profiles: { acc: { scope: 'site-accessible', checks: ['page-load'] } } };
 const p1 = resolveProfile(cfg2, 'acc');
 assert(p1.errors.length === 0 && p1.scope === 'site-accessible' && deepEq(p1.checks, ['page-load']), 'profile: named');
@@ -143,7 +133,6 @@ const p2 = resolveProfile(cfg2, null);
 assert(p2.errors.length === 0 && p2.scope === 'all' && deepEq(p2.checks, KNOWN_CHECKS), 'profile: default = all checks');
 assert(resolveProfile(cfg2, 'ghost').errors.length === 1, 'profile: unknown -> error');
 
-// ── init: scaffolds and is idempotent ──
 const tmp = mkdtempSync(join(tmpdir(), 'sg-init-'));
 execFileSync('node', [CLI, 'init'], { cwd: tmp, encoding: 'utf8' });
 assert(ex(join(tmp, 'visual-tests', '_config.yaml')), 'init: config scaffolded');
@@ -157,13 +146,11 @@ assert(rf(join(tmp, 'visual-tests', '_config.yaml'), 'utf8').includes('keep-me')
 const gi2 = rf(join(tmp, '.gitignore'), 'utf8');
 assert(gi1 === gi2, 'init: gitignore idempotent');
 
-// ── missing config -> exit 3 for crawl ──
 let code3 = 0;
 try { execFileSync('node', [CLI, 'crawl'], { cwd: mkdtempSync(join(tmpdir(), 'sg-noconf-')), encoding: 'utf8', stdio: 'pipe' }); }
 catch (e) { code3 = e.status; }
 assert(code3 === EXIT.CONFIG, 'crawl without config -> exit 3');
 
-// ── unusable base_url -> exit 3 (config), not an uncaught throw in startApp ──
 const projBad = mkdtempSync(join(tmpdir(), 'sg-badurl-'));
 mkdirSync(join(projBad, 'visual-tests'), { recursive: true });
 wf(join(projBad, 'visual-tests', '_config.yaml'), 'base_url: "127.0.0.1:4711"\napp:\n  start: "python3 -m http.server 4711"\n');
@@ -172,7 +159,6 @@ try { execFileSync('node', [CLI, 'run', '--no-crawl'], { cwd: projBad, encoding:
 catch (e) { code4 = e.status; }
 assert(code4 === EXIT.CONFIG, 'run: unusable base_url -> exit 3');
 
-// ── valueless --scope -> exit 3, never a silent empty selection ──
 const projScope = mkdtempSync(join(tmpdir(), 'sg-scope-'));
 mkdirSync(join(projScope, 'visual-tests'), { recursive: true });
 wf(join(projScope, 'visual-tests', '_config.yaml'), 'base_url: "http://127.0.0.1:1"\n');
@@ -181,13 +167,11 @@ try { execFileSync('node', [CLI, 'run', '--scope', '--no-crawl'], { cwd: projSco
 catch (e) { code5 = e.status; }
 assert(code5 === EXIT.CONFIG, 'run: valueless --scope -> exit 3');
 
-// ── tolerantJson ──
 assert(deepEq(tolerantJson('{"a":1}'), { a: 1 }), 'tolerantJson: plain object');
 assert(deepEq(tolerantJson('"{\\"a\\":1}"'), { a: 1 }), 'tolerantJson: escaped JSON string unwrapped');
 assert(tolerantJson('not json at all') === null, 'tolerantJson: garbage -> null');
 assert(deepEq(tolerantJson('  [1,2] '), [1, 2]), 'tolerantJson: array with whitespace');
 
-// ── normalizeConsole ──
 const cons = normalizeConsole(`[error] Failed to load resource: 404 (Not Found)
 [warning] Deprecated API
 info: fine
@@ -197,9 +181,7 @@ assert(cons[0].level === 'error' && cons[0].text.includes('404'), 'console: erro
 assert(cons[1].level === 'warn', 'console: warning normalized to warn');
 assert(cons[2].level === 'error' && cons[2].text.includes('TypeError'), 'console: pageerror -> error');
 
-// ── validateScreenshot ──
 const shotDir = mkdtempSync(join(tmpdir(), 'sg-shot-'));
-// Real 2x2 RGB PNG emitted by agent-browser 0.39.1 (two IDAT chunks).
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGJh+M8ABEwMYAAAAAD//yRdExIAAAAGSURBVAMADEgBBnJFnNoAAAAASUVORK5CYII=';
 const png = Buffer.from(PNG_BASE64, 'base64');
 const goodShot = join(shotDir, 'good.png');
@@ -217,7 +199,6 @@ const invalidShots = {
   'trailing bytes': Buffer.concat([png, Buffer.from([0])]),
 };
 invalidShots['bad CRC'][29] ^= 1;
-// Complete chunk framing and CRCs isolate dimension and compressed-data checks.
 for (const [label, base64] of [
   ['zero width', 'iVBORw0KGgoAAAANSUhEUgAAAAAAAAACCAIAAAD5IUpOAAAAEUlEQVR4nGNh+M8ABEwMYAAADEgBBuenLbEAAAAASUVORK5CYII='],
   ['zero height', 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAAACAIAAACwHDt4AAAAEUlEQVR4nGNh+M8ABEwMYAAADEgBBuenLbEAAAAASUVORK5CYII='],
@@ -239,8 +220,6 @@ assert(Array.from({ length: png.length - 1 }, (_, i) => i + 1).every(length => {
 }), 'screenshot: every truncated prefix of the real PNG is rejected');
 assert(rf(goodShot).equals(png), 'screenshot: validation preserves stored bytes');
 
-// Encode complete PNGs with correct CRCs so memory guards, not broken framing,
-// decide the result. A lying IHDR deliberately describes fewer rows than IDAT.
 function memoryTestPng(width, height, pixels, depth = 8, color = 2) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type), data]);
@@ -261,15 +240,12 @@ function memoryTestPng(width, height, pixels, depth = 8, color = 2) {
     chunk('IDAT', zlib.deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
 }
 const bombShot = join(shotDir, 'pixel-bomb.png');
-// 90 million 1-bit pixels expand to valid rows from a tiny compressed file.
 wf(bombShot, memoryTestPng(10000, 9000, Buffer.alloc(9000 * (1 + 1250)), 1, 0));
 const lyingShot = join(shotDir, 'lying-header.png');
 wf(lyingShot, memoryTestPng(1, 1, Buffer.alloc(4 * 1024 * 1024)));
 const tallShot = join(shotDir, 'tall.png');
 const tallRowBytes = 1 + 1440 * 3;
 wf(tallShot, memoryTestPng(1440, 20000, Buffer.alloc(20000 * tallRowBytes)));
-// Observe the real inflater used by the imported validator: the pixel guard
-// must run before inflation, and a small IHDR must not permit a large output.
 const originalInflate = zlib.inflateSync;
 const inflationLimits = [];
 zlib.inflateSync = (data, options) => {
@@ -294,12 +270,9 @@ try {
   syncBuiltinESMExports();
 }
 
-// Real 2x2 RGB JPEG, encoded from the PNG screenshot by macOS sips.
-// Keep the .png path: agent-browser's user config can override its encoding.
 const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAqADAAQAAAABAAAAAgAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAAgACAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A+L6KKK/lM/38P//Z', 'base64');
 const goodJpeg = join(shotDir, 'jpeg.png');
 wf(goodJpeg, jpeg);
-// Real 2x2 progressive JPEG encoded by Pillow/libjpeg; no runtime dependency.
 const progressiveJpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wgARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAVAQEBAAAAAAAAAAAAAAAAAAAFBv/aAAwDAQACEAMQAAABigy4/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9oADAMBAAIAAwAAABAH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPxB//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPxB//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxB//9k=', 'base64');
 for (const [label, bytes] of [['sequential', jpeg], ['progressive', progressiveJpeg]]) {
   const file = join(shotDir, `jpeg-${label}.png`);
@@ -336,7 +309,6 @@ for (const [label, bytes] of Object.entries(invalidJpegs)) {
   assert(!result.ok && result.size === bytes.length && result.reason === 'invalid JPEG',
     `screenshot: ${label} rejected`);
 }
-// Additional validJpeg marker/table/restart-interval coverage (#265).
 const jpegHead = jpeg.subarray(0, scanStart);
 const jpegTail = jpeg.subarray(-2);
 const makeJpeg = scan => Buffer.concat([jpegHead, scan, jpegTail]);
@@ -439,7 +411,7 @@ const badExtraJpegs = {
     const n = out[pSos + 4];
     out[pSos + 5 + n * 2] = 0x00;
     out[pSos + 6 + n * 2] = 0x00;
-    out[pSos + 7 + n * 2] = 0x31; // ah=3, al=1 (gap > 1)
+    out[pSos + 7 + n * 2] = 0x31;
     return out;
   })(),
 };
@@ -450,12 +422,6 @@ for (const [label, bytes] of Object.entries(badExtraJpegs)) {
   assert(!result.ok && result.reason === 'invalid JPEG', `screenshot: ${label} rejected`);
 }
 
-// ── matchSnapshotRef ──
-// Line shape copied from real `agent-browser 0.27.0 snapshot -i` output (element
-// names kept from the original fixture). The previous fixture invented an `@eN`
-// snapshot shape the binary never emits, so these assertions only ever proved
-// the parser agreed with whoever wrote the fixture. The live probe at the end of
-// this file is what actually pins the shape to the installed binary.
 const snap = `- heading "Espace client" [level=1, ref=e1]
 - button "Nouvelle conversation" [ref=e3]
 - combobox [expanded=false, ref=e5]: Alpha
@@ -464,21 +430,14 @@ const snap = `- heading "Espace client" [level=1, ref=e1]
 assert(matchSnapshotRef(snap, 'Nouvelle conversation') === '@e3', 'snapshot: match by text');
 assert(matchSnapshotRef(snap, 'accueil') === '@e7', 'snapshot: case-insensitive');
 assert(matchSnapshotRef(snap, 'Inexistant') === null, 'snapshot: no match -> null');
-// The ref is returned as `@eN` because that is the only spelling the consuming
-// commands accept: `agent-browser click e9` answers "Unknown ref", and
-// `click "[ref=e9]"` is parsed as a CSS attribute selector and finds nothing.
 assert(/^@e\d+$/.test(matchSnapshotRef(snap, 'Alpha') || ''), 'snapshot: ref returned in @eN command form');
-// Older agent-browser emitted the bare token; keep reading it.
 const legacySnap = `- button "Nouvelle conversation" @e3
 - link "Accueil" @e7`;
 assert(matchSnapshotRef(legacySnap, 'Nouvelle conversation') === '@e3', 'snapshot: legacy @eN still matched');
 assert(matchSnapshotRef(legacySnap, 'Introuvable') === null, 'snapshot: legacy no match -> null');
-// An accessible name (or a `-u` url) that itself contains `ref=eN` must not
-// shadow the line's real ref.
 const trapSnap = '- link "Weird ref=e99 link" [ref=e6, url=file:///deep/link?ref=e99]';
 assert(matchSnapshotRef(trapSnap, 'Weird ref=e99 link') === '@e6', 'snapshot: quoted/url ref decoy ignored');
 
-// ── buildRunJson ──
 const run = buildRunJson({
   scope: { type: 'profile', value: 'site-accessible' },
   lanes: {
@@ -492,7 +451,6 @@ let threw = false;
 try { buildRunJson({ scope: {}, lanes: { visual: { status: 'skipped' } } }); } catch { threw = true; }
 assert(threw, 'run.json: non-ran lane without reason throws');
 
-// ── loadManifests: scope filtering ──
 const projR = mkdtempSync(join(tmpdir(), 'sg-run-'));
 mkdirSync(join(projR, 'visual-tests', 'site-accessible'), { recursive: true });
 mkdirSync(join(projR, 'visual-tests', 'site-inaccessible'), { recursive: true });
@@ -511,16 +469,13 @@ assert(scoped.length === 1 && scoped[0].id === 'site-accessible/index', 'manifes
 assert(MECHANICAL_ACTIONS.includes('open') && !MECHANICAL_ACTIONS.includes('llm-check'), 'mechanical actions list');
 assert(AGENT_ACTIONS.includes('llm-check') && AGENT_ACTIONS.includes('include')
   && !AGENT_ACTIONS.some((a) => MECHANICAL_ACTIONS.includes(a)), 'agent actions list: declared, and disjoint from mechanical');
-// A healthy suite reports no lost coverage — deprecated is excluded silently.
 assert(loadManifests(projR, 'all').unloadable.length === 0, 'manifests: a deprecated manifest is not reported as lost coverage');
 
-// ── loadManifests: a manifest that cannot be loaded is reported, not dropped ──
 const projU = mkdtempSync(join(tmpdir(), 'sg-unloadable-'));
 mkdirSync(join(projU, 'visual-tests', 'pages'), { recursive: true });
 wf(join(projU, 'visual-tests', '_config.yaml'), 'base_url: "http://127.0.0.1:1"\n');
 wf(join(projU, 'visual-tests', 'pages', 'ok.yaml'),
   'name: "Ok"\nsteps:\n  - action: open\n    url: "{base_url}/ok.html"\n');
-// A leading document marker is outside this parser subset and is rejected.
 wf(join(projU, 'visual-tests', 'pages', 'login.yaml'),
   '---\nname: "Login"\nsteps:\n  - action: open\n    url: "{base_url}/login.html"\n');
 wf(join(projU, 'visual-tests', 'pages', 'old.yaml'), 'name: "Old"\ndeprecated: true\nsteps: []\n');
@@ -528,13 +483,7 @@ const loadedU = loadManifests(projU, 'all');
 assert(loadedU.entries.length === 1 && loadedU.entries[0].id === 'pages/ok', 'manifests: unloadable stays out of the suite');
 assert(loadedU.unloadable.length === 1 && loadedU.unloadable[0].path === 'pages/login.yaml'
   && loadedU.unloadable[0].reason === 'manifest_unreadable', 'manifests: unloadable is reported with its path and reason');
-// The scope filter runs after the parse gate, so a lost manifest is declared
-// whatever the scope — it has no readable path/url pair to filter it on.
 assert(loadManifests(projU, 'pages/ok').unloadable.length === 1, 'manifests: unloadable is scope-independent');
-// End to end, through a live app and a stand-in browser, so the run reaches the
-// visual lane instead of short-circuiting on an infra precondition (an
-// unreachable base_url or a missing browser would make this pass for the wrong
-// reason). Same app.start idiom as appserver-smoke-test.mjs.
 const APP_U = `node -e "require('http').createServer((q,s)=>{s.end('<html>Ok</html>')}).listen({port},'127.0.0.1')"`;
 wf(join(projU, 'visual-tests', '_config.yaml'),
   `version: 2\napp:\n  start: "${APP_U.replace(/"/g, '\\"')}"\n  healthcheck: "/"\n  startup_timeout_ms: 15000\n`);
@@ -562,7 +511,6 @@ assert(visU.scope.uncovered_routes.length === 1
 assert(visU.scope.full_suite_total === 2 && visU.scope.selected_total === 1,
   'run: full_suite_total counts the manifest that was meant to run, not only the one that could');
 
-// ── executeManifest: an unknown action is an invalid manifest, never a PASS ──
 const invalid = await executeManifest(
   { id: 'pages/typo', url: '', manifest: { name: 'Typo', steps: [{ action: 'assert_txt', text: 'Home' }] } },
   { baseUrl: 'http://127.0.0.1:1', config: {}, checks: [], screenshotsDir: join(projU, 'visual-tests', '_results') });
@@ -574,8 +522,6 @@ const agentOnly = await executeManifest(
 assert(!agentOnly.manifest_error && agentOnly.llm_steps_pending === 1,
   'steps: a declared agent-owned action is pending agent work, not an invalid manifest');
 
-// The documented expected field must drive the verdict. This stand-in browser
-// supplies deterministic captures; these are contract tests, not UI evidence.
 const savedBrowser = process.env.SHIPGUARD_AGENT_BROWSER;
 process.env.SHIPGUARD_AGENT_BROWSER = FAKE_BIN;
 try {
@@ -610,8 +556,6 @@ try {
   else process.env.SHIPGUARD_AGENT_BROWSER = savedBrowser;
 }
 
-// ── recorded open URLs reach the real interpolator intact (#122) ──
-// Capture the browser arguments; no browser or network is involved.
 const URL_BIN = join(projU, 'recorded-url-browser');
 const URL_LOG = join(projU, 'recorded-url-args.jsonl');
 wf(URL_BIN, '#!/usr/bin/env node\n'
@@ -631,7 +575,6 @@ try {
     wf(URL_LOG, '');
     const manifest = yamlParse(actionsToYaml([{ type: 'open', url: recorded }],
       { name: 'recorded-url', baseUrl }));
-    // This contract concerns open; omit the generated trailing screenshot.
     manifest.steps = manifest.steps.filter(step => step.action === 'open');
     const result = await executeManifest(
       { id: 'pages/recorded-url', url: '', manifest },
@@ -645,7 +588,6 @@ try {
   else process.env.SHIPGUARD_AGENT_BROWSER = savedUrlBrowser;
 }
 
-// ── audited CLI regressions (r1-z01) ──
 const auditDir = mkdtempSync(join(tmpdir(), 'sg-cli-audit-'));
 const auditBin = join(auditDir, 'browser');
 const auditLog = join(auditDir, 'calls.jsonl');
@@ -678,8 +620,6 @@ const auditExec = (id, steps, extra = {}, checks = []) => executeManifest(
   { baseUrl: 'http://example.test', config: {}, checks, screenshotsDir: auditShotDir, projectRoot: auditDir });
 process.env.SHIPGUARD_AGENT_BROWSER = auditBin;
 try {
-  // Exercise the real recorder/parser/executor path up to the browser boundary.
-  // NUL is covered by the parser round-trip above; OS arguments cannot carry it.
   wf(auditLog, '');
   const recordedReplay = await executeManifest(
     { id: 'pages/recorded-escapes', url: '', manifest: {
@@ -706,8 +646,6 @@ try {
   } finally { delete process.env.SG_AUDIT_HISTORY_FAIL; }
   const query = await auditExec('pages/query', [{ action: 'assert_url', expected: '/dashboard' }]);
   assert(query.status === 'FAIL', 'r1-z01-004: a query redirect target cannot satisfy the current pathname');
-  // Missing/blank interpolated targets and required arguments must fail as declaration errors
-  // without picking the first unrelated button or passing an empty URL.
   wf(auditLog, '');
   const missingTarget = await auditExec('pages/missing-target', [{ action: 'click', target: '{data.absent}' }]);
   const missingTargetRaw = rf(auditLog, 'utf8').trim();
@@ -762,8 +700,6 @@ try {
     assert(pressFail.status === 'ERROR' && pressFail.failure_reason.includes('press stdout detail'),
       'issue-265: press failure on stdout keeps diagnostic');
   } finally { delete process.env.SG_AUDIT_PRESS_STDOUT_FAIL; }
-  // Astra #273 follow-ups: no credential leak in failure_reason, browser errors stdout fallback,
-  // explicit blank selector/target rejected, validation before target resolution, absolute browser URL.
   const credLeak = await executeManifest(
     { id: 'pages/cred-stale', url: '', manifest: { steps: [{ action: 'click', target: '{credentials.username}' }] } },
     { baseUrl: 'http://example.test', config: { credentials: { username: 'FAKE_USERNAME_123' } }, checks: [], screenshotsDir: auditShotDir, projectRoot: auditDir });
@@ -810,8 +746,6 @@ try {
     && cssCalls.findIndex(c => deepEq(c, ['focus', '#input'])) < cssCalls.findIndex(c => deepEq(c, ['press', 'Enter']))
     && cssCalls.some(c => deepEq(c, ['focus', '#input'])),
     'recorder integration: explicit CSS selector is replayed and press restores its focus');
-  // Recorded uploads keep their targets through the real YAML parser and
-  // executor, even when selectors contain quotes, backslashes, or YAML syntax.
   const uploadSelectors = ['#attachment', String.raw`input[type="file"][data-name="draft: #1\\final"]`];
   const recordedUpload = yamlParse(actionsToYaml(uploadSelectors.map(selector =>
     ({ type: 'upload', selector, files: ['attachment.txt'] })),
@@ -883,9 +817,6 @@ try {
   delete process.env.SG_AUDIT_SHOT_FAIL;
 }
 
-// ── run without agent-browser -> exit 2 (infra), run.json declares it ──
-// SHIPGUARD_AGENT_BROWSER points at a nonexistent binary (agent-browser shares
-// nvm's bin dir with node, so PATH restriction cannot hide one without the other).
 let codeR = 0;
 try {
   execFileSync('node', [CLI, 'run', '--scope=site-accessible', '--no-crawl'],
@@ -897,12 +828,6 @@ assert(runJson.lanes.visual.status === 'error' && runJson.lanes.visual.reason.in
   'run: run.json declares visual lane error with reason');
 assert(runJson.lanes.audit.status === 'not-applicable', 'run: audit lane declared not-applicable by CLI recette');
 
-// ── exit-code aggregation: each code is an instruction, not a severity ──────
-// 0 "nothing to see" | 1 "look at your product" | 2 "retry, the tooling broke"
-// | 3 "fix your declaration". The axis between 2 and 3 is whether re-running
-// unchanged could ever help. Precedence 2 > 3 > 1 > 0.
-// Each fixture is a full `run` over a real app and a stand-in browser, because
-// the aggregation reads lanes that only a real run produces.
 const FAKE_F = join(mkdtempSync(join(tmpdir(), 'sg-fbin-')), 'fake-agent-browser');
 wf(FAKE_F, '#!/bin/sh\nif [ -n "$SG_BROWSER_CALLS" ]; then printf \'%s|%s\\n\' "$1" "$AGENT_BROWSER_SESSION" >> "$SG_BROWSER_CALLS"; fi\ncase "$1" in\n  snapshot) printf \'%s\\n\' \'- heading "Ok" @e1\' ;;\n'
   + `  screenshot) if [ "$SG_EMPTY_SHOT" = 1 ]; then : > "$2"; elif [ -n "$SG_SHOT_FILE" ]; then cp "$SG_SHOT_FILE" "$2"; else cp ${goodShotShell} "$2"; fi ;;\n`
@@ -915,8 +840,6 @@ function runFixture({ files = {}, flags = [], env = {}, configExtra = '', builde
   mkdirSync(join(root, 'visual-tests'), { recursive: true });
   wf(join(root, 'visual-tests', '_config.yaml'),
     `version: 2\napp:\n  start: "${APP_U.replace(/"/g, '\\"')}"\n  healthcheck: "/"\n  startup_timeout_ms: 15000\n${configExtra}`);
-  // A project-local no-op builder keeps the dashboard out of every case that is
-  // not about the dashboard (it is also the only way to control its failure).
   if (builder !== null) wf(join(root, 'visual-tests', 'build-review.mjs'), builder);
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(dirname(join(root, 'visual-tests', rel)), { recursive: true });
@@ -935,35 +858,26 @@ assert(fPaths.code === EXIT.CLEAN && ex(join(fPaths.root, 'artifacts', 'summary.
   && ex(join(fPaths.root, 'artifacts', 'shots', fPaths.visual.tests[0].screenshot.split('/').pop())),
   'r1-z01-020: configured screenshots_dir and report_path drive the actual outputs');
 
-// a scope that selects nothing while the suite exists: the run asserted nothing
-// and the fix is the scope string, not a retry
 const fScope = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl', '--scope=pagez'] });
 assert(fScope.code === EXIT.CONFIG, 'exit: a scope that selects nothing -> 3, never a clean 0');
 assert(fScope.run?.lanes?.visual?.status === 'skipped' && fScope.run?.lanes?.visual?.remedy === 'declaration',
   'exit: the skipped visual lane names a declaration remedy');
 
-// a manifest this deterministic layer cannot evaluate is not a PASS, and a run
-// made only of those evaluated nothing
 const fLlm = runFixture({ files: { 'pages/llm.yaml': 'name: "L"\nsteps:\n  - action: llm-check\n    prompt: "ok?"\n' }, flags: ['--no-crawl'] });
 assert(fLlm.visual?.tests?.[0]?.status === 'SKIPPED', 'exit: a manifest with no mechanically evaluable step is SKIPPED, not PASS');
 assert(fLlm.visual?.summary?.skipped === 1, 'exit: summary.skipped counts it (previously hardcoded 0)');
 assert(fLlm.run?.lanes?.llm_checks?.status === 'needs-agent', 'exit: the pending agent work stays declared');
 assert(fLlm.code === EXIT.CONFIG, 'exit: a run in which no lane evaluated anything -> 3, never a clean 0');
 
-// a pending handoff BESIDE real mechanical work is not a fault: needs-agent is
-// a declared handoff like not-applicable, not an incomplete recette
 const fMixed = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST, 'pages/llm.yaml': 'name: "L"\nsteps:\n  - action: llm-check\n    prompt: "ok?"\n' }, flags: ['--no-crawl'] });
 assert(fMixed.code === EXIT.CLEAN, 'exit: a pending agent lane beside evaluated work stays 0');
 assert(fMixed.run?.lanes?.visual?.status === 'ran', 'exit: the visual lane ran because something was evaluated');
 
-// no manifests and no crawl: every individual skip is legitimate, their
-// conjunction is a run that asserted nothing
 const emptyCalls = join(auditDir, 'empty-browser-calls');
 const fEmpty = runFixture({ flags: ['--no-crawl'], env: { SG_BROWSER_CALLS: emptyCalls } });
 assert(!ex(emptyCalls), 'r1-z01-011: a run without browser work does not issue close or any browser command');
 assert(fEmpty.code === EXIT.CONFIG, 'exit: no lane evaluated anything -> 3');
 
-// an invalid manifest is closer to a bad config than to a broken machine
 const fInvalid = runFixture({ files: { 'pages/typo.yaml': 'name: "T"\nsteps:\n  - action: assert_txt\n    text: "Ok"\n' }, flags: ['--no-crawl'] });
 assert(fInvalid.code === EXIT.CONFIG, 'exit: an unknown action -> 3 (fix the manifest), not 2 (retry)');
 assert(fInvalid.run?.lanes?.visual?.remedy === 'declaration', 'exit: the errored visual lane names a declaration remedy');
@@ -979,8 +893,6 @@ const fExpectedMismatch = runFixture({ files: { 'pages/mismatch.yaml':
 assert(fExpectedMismatch.code === EXIT.FINDINGS && fExpectedMismatch.visual?.tests?.[0]?.status === 'FAIL',
   'exit: documented expected mismatch -> 1 and FAIL');
 
-// a tooling failure keeps 2, and outranks a declaration fault in the same run:
-// a human who fixes only the manifest still gets untrusted evidence
 const fTool = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'], env: { SG_EMPTY_SHOT: '1' } });
 assert(fTool.code === EXIT.INFRA, 'exit: a per-test tooling ERROR -> 2 (unchanged)');
 assert(fTool.run?.lanes?.visual?.remedy === 'infrastructure', 'exit: the errored visual lane names an infrastructure remedy');
@@ -1009,19 +921,11 @@ const fBoth = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST, 'pages/typo.ya
   flags: ['--no-crawl'], env: { SG_EMPTY_SHOT: '1' } });
 assert(fBoth.code === EXIT.INFRA, 'exit: tooling and declaration faults together -> 2 outranks 3');
 
-// logic-016: a dashboard that never built is a lane like any other, and
-// cmdReview already maps the same crash to EXIT.INFRA
 const fDash = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'], builder: 'process.exit(7);\n' });
 assert(fDash.code === EXIT.INFRA, 'exit: a dashboard that failed to build -> 2, never a clean 0');
 assert(fDash.run?.lanes?.review?.status === 'error' && fDash.run?.lanes?.review?.remedy === 'infrastructure',
   'exit: the failed dashboard is declared as an errored review lane');
 
-// The reason an evidence gap on an ALREADY-FAILED test does not move the code:
-// telling a CI "retry, the tooling broke" when a real, reproducible product
-// failure is sitting in the artifact sends the human to the wrong place. It is
-// safe because a SYSTEMIC capture failure still reaches 2 on its own — every
-// test that would otherwise PASS is promoted to ERROR. Green both ways: this
-// guards the decision, it does not prove the change.
 const fGap = runFixture({ files: {
   'pages/ok.yaml': OK_MANIFEST,
   'pages/bad.yaml': 'name: "B"\nsteps:\n  - action: open\n    url: "{base_url}/ok.html"\n  - action: assert_text\n    text: "NEVER-ON-THIS-PAGE"\n',
@@ -1031,7 +935,6 @@ const fGapBad = (fGap.visual?.tests || []).find((t) => t.id === 'pages/bad') || 
 assert(fGapBad.status === 'FAIL' && !!fGapBad.screenshot_error,
   'exit: the observed product failure keeps FAIL and records the evidence gap beside it');
 
-// non-regression: the four documented codes on their own paths
 const fClean = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'] });
 assert(fClean.code === EXIT.CLEAN, 'exit: a healthy suite still exits 0');
 assert(/copy differs: build-review\.mjs/.test(fClean.err), 'copies: run warns about a pinned builder without changing the clean verdict');
@@ -1042,23 +945,12 @@ const fFail = runFixture({ files: { 'pages/bad.yaml': 'name: "B"\nsteps:\n  - ac
 assert(fFail.code === EXIT.FINDINGS, 'exit: a real product failure still exits 1');
 assert(fFail.run?.exit_code === EXIT.FINDINGS, 'exit: run.json records the findings code');
 
-// ── uncaught throw -> exit 2 (infra), never 1 (findings) ──
-// Without a top-level catch, any throw becomes an unhandled rejection and Node
-// exits 1 — the code reserved for "ran, findings present". Both halves matter:
-// main() and 4 of the 7 subcommands are synchronous, so a sync throw escapes a
-// catch chained onto Promise.resolve(main(...)) evaluated eagerly.
 function cliRun(cmd, cwd, env) {
   try { execFileSync('node', [CLI, cmd], { cwd, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...env } }); }
   catch (e) { return { code: e.status, err: String(e.stderr || '') }; }
   return { code: 0, err: '' };
 }
 
-// async path: a DIRECTORY where run.json must be written makes cmdRun throw
-// EISDIR mid-await. The trigger used to be a scheme-less base_url — until
-// validateConfig started rejecting that at load and returning exit 3 before
-// anything could throw. Two correct fixes, and the old fixture stopped
-// reproducing its own scenario: the config here is deliberately VALID, so the
-// only thing left to fail is the write itself.
 const projT = mkdtempSync(join(tmpdir(), 'sg-throw-'));
 mkdirSync(join(projT, 'visual-tests', '_results', 'run.json'), { recursive: true });
 wf(join(projT, 'visual-tests', '_config.yaml'), 'base_url: "http://127.0.0.1:4711"\n');
@@ -1069,37 +961,22 @@ assert(!thrownAsync.err.includes('at writeFileSync'), 'async throw -> no raw sta
 assert(cliRun('run', projT, { SHIPGUARD_DEBUG: '1' }).err.includes('at writeFileSync'),
   'SHIPGUARD_DEBUG=1 restores the stack');
 
-// sync path: a regular file where visual-tests/ must be a directory makes
-// cmdInit's mkdirSync throw ENOTDIR synchronously, before any promise exists.
 const projS = mkdtempSync(join(tmpdir(), 'sg-syncthrow-'));
 wf(join(projS, 'visual-tests'), 'not a directory\n');
 const thrownSync = cliRun('init', projS, {});
 assert(thrownSync.code === EXIT.INFRA, 'sync throw -> exit 2 (infra), not 1 (findings)');
 assert(/^shipguard: /m.test(thrownSync.err), 'sync throw -> one-line "shipguard:" diagnostic');
 
-// ── review: the exit code is read from build-review.mjs, not assumed (u-03) ──
-// Every non-zero code used to become EXIT.INFRA on the untested assumption that
-// the builder can only fail as a tool. A missing visual-tests/_config.yaml is a
-// config fault; the builder says so with code 3 and `review` must pass it on
-// instead of reporting a broken machine.
 const projRv = mkdtempSync(join(tmpdir(), 'sg-review-'));
 mkdirSync(join(projRv, 'visual-tests'), { recursive: true });
 const reviewNoConfig = cliRun('review', projRv, {});
 assert(reviewNoConfig.code === EXIT.CONFIG, `review: missing _config.yaml -> exit 3 (got ${reviewNoConfig.code})`);
-// The builder's other failures stay infra, and the observed code is named
-// rather than swallowed.
 wf(join(projRv, 'visual-tests', '_config.yaml'), 'base_url: "http://127.0.0.1:4711"\n');
 wf(join(projRv, 'visual-tests', 'build-review.mjs'), 'console.error("builder blew up"); process.exit(7);\n');
 const reviewBroken = cliRun('review', projRv, {});
 assert(reviewBroken.code === EXIT.INFRA, `review: an unknown builder code stays infra (got ${reviewBroken.code})`);
 assert(/exited 7/.test(reviewBroken.err), `review: the observed exit code is not reported (stderr: ${JSON.stringify(reviewBroken.err)})`);
 
-// ── entry guard: a symlinked invocation path must still run the CLI ──
-// process.argv[1] keeps the path the caller typed; import.meta.url carries the
-// one the ESM loader resolved. A symlink anywhere in the path makes the two
-// strings differ for the same file (macOS /var -> /private/var, i.e. every
-// mktemp -d), and a string comparison then reads "imported as a library":
-// the CLI ran nothing, printed nothing and exited 0.
 const linkBase = mkdtempSync(join(tmpdir(), 'sg-guard-'));
 const realDir = join(linkBase, 'real');
 mkdirSync(realDir);
@@ -1114,8 +991,6 @@ try { execFileSync('node', [viaLink, 'frobnicate'], { encoding: 'utf8', stdio: '
 catch (e) { codeL = e.status; }
 assert(codeL === EXIT.CONFIG, 'entry guard: symlinked path still reports exit 3, not a silent 0');
 
-// non-regression, the reason the guard exists: importing the module must expose
-// its functions without executing the CLI. This very file imports it above.
 wf(join(realDir, 'consumer.mjs'),
   "import { main, EXIT, loadManifests } from './shipguard.mjs';\n"
   + "console.log('imported', typeof main, typeof loadManifests, EXIT.INFRA);\n");
@@ -1123,8 +998,6 @@ for (const [label, entry] of [['direct', join(realDir, 'consumer.mjs')], ['throu
   const libOut = execFileSync('node', [entry], { encoding: 'utf8' });
   assert(libOut.trim() === 'imported function function 2', `entry guard: library import (${label}) does not run the CLI`);
 }
-// Exercise the actual live-probe block with an opened browser whose click fails.
-// This is deliberately isolated: it cannot use or close a real browser session.
 const liveSource = rf(fileURLToPath(import.meta.url), 'utf8');
 const liveStart = liveSource.indexOf('\nlet liveSkip = null;');
 const liveEnd = liveSource.indexOf('\nif (liveSkip)', liveStart);
@@ -1140,13 +1013,6 @@ const liveFault = spawnSync('node', ['--input-type=module', '-e', `
 `], { encoding: 'utf8' });
 assert(liveFault.status === 1, 'r1-z01-021: browser command failure after open fails the live probe instead of SKIP');
 
-// ── matchSnapshotRef vs the real binary (fixture-vs-binary guard) ──
-// The fixtures above are captured, not invented — but a captured fixture still
-// freezes. This probe re-derives the contract from whatever agent-browser is
-// installed: snapshot shape in, `@eN` out, and the ref actually accepted by a
-// consuming command. A future format change fails here instead of silently
-// breaking every click/fill/select/upload in the field. Skipped (never failed)
-// when no browser is available, so this stays a smoke test, not an e2e suite.
 const abBin = process.env.SHIPGUARD_AGENT_BROWSER || 'agent-browser';
 const abSession = `sg-cli-smoke-${process.pid}`;
 const ab = (...a) => execFileSync(abBin, ['--session', abSession, ...a], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -1172,7 +1038,7 @@ try {
   if (liveOpened) assert(false, `live: browser command failed after open (${reason})`);
   else liveSkip = e.code === 'ENOENT' ? `${abBin} not installed` : reason;
 } finally {
-  try { ab('close'); } catch { /* browser already gone */ }
+  try { ab('close'); } catch {  }
 }
 if (liveSkip) console.log(`  SKIP live agent-browser format check (${liveSkip})`);
 

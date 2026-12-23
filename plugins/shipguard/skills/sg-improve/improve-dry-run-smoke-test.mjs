@@ -1,11 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard improve dry-run smoke test.
- *
- * Validates that structured audit/visual fixtures can produce a preview report
- * without writing .shipguard state, snapshots, source files, or GitHub issues.
- */
-
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -28,19 +20,13 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-improve-smoke-'));
+function createFixture(root) {
   const resultsDir = join(root, 'visual-tests', '_results');
   mkdirSync(resultsDir, { recursive: true });
   copyFileSync(join(FIXTURE_DIR, 'audit-results.json'), join(resultsDir, 'audit-results.json'));
   copyFileSync(join(FIXTURE_DIR, 'visual-results.json'), join(resultsDir, 'visual-results.json'));
-  return root;
 }
 
-/**
- * Assert that both fixtures carry the fields the producers (sg-code-audit,
- * sg-visual-run) are contracted to emit. Producer-schema drift must fail here.
- */
 function validateFixtureSchemas(root) {
   const resultsDir = join(root, 'visual-tests', '_results');
   const audit = JSON.parse(readFileSync(join(resultsDir, 'audit-results.json'), 'utf8'));
@@ -116,9 +102,9 @@ function buildPreview(root) {
 function main() {
   const options = parseArgs();
   let root = null;
-  let passed = false;
   try {
-    root = createFixture();
+    root = mkdtempSync(join(tmpdir(), 'shipguard-improve-smoke-'));
+    createFixture(root);
     validateFixtureSchemas(root);
     const previewPath = buildPreview(root);
     assert(existsSync(previewPath), 'preview was not written');
@@ -128,11 +114,10 @@ function main() {
     const preview = readFileSync(previewPath, 'utf8');
     assert(preview.includes('Target Files'), 'preview missing target files');
     assert(preview.includes('Proposed Learning'), 'preview missing proposed learning');
-    passed = true;
     console.log('improve dry-run smoke test passed');
     if (options.debug) console.error(`improve dry-run fixture=${root}`);
   } finally {
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`improve dry-run fixture kept: ${root}`);
