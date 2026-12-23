@@ -807,6 +807,7 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - a function, alias or integer attribute set by another sourced file is not seen;
   - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
   - of the integer names, `OPTIND`, `HISTCMD`, `RANDOM` and `SRANDOM` run their input on `bash` 5.2, the first two on 3.2. The three others are refused as a precaution.
+- Second review, by an independent Codex on `f57b833`: `declare -a >/dev/null -i a` was `clean`, although the option after the redirection makes `read` run its input. A redirection between the options of `declare`, `typeset` or `local` is now read. Three cases are added to the corpus, one of them ordinary.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## Not changed here
