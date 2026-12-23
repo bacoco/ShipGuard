@@ -10,7 +10,7 @@ dependencies:
   tools:
     - type: "shell"
       value: "node"
-      description: "Check project copies before recording; refresh with backup only on explicit request. Recording requires the project's playwright package."
+      description: "Check project copies before recording; refresh only on explicit request, without local backup. Recording requires the project's playwright package."
     - type: "shell"
       value: "npx playwright install chromium"
       description: "Install the Playwright Chromium browser that drives the headed recorder."

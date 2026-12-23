@@ -190,9 +190,11 @@ requests a refresh, run the printed command, equivalent to:
 node "${SKILL_DIR}/../../cli/shipguard.mjs" init --refresh-copies
 ```
 
-The refresh covers installed tool groups, backs up replaced files under the printed
-`visual-tests/.copies-backup-*` directory and records old/new hashes in `copies.json` (`null` means
-previously absent). It does not alter scenarios, config, authentication state, results or dependencies.
+Only installed tool groups are refreshed, and no local backup is kept. A copy is replaced only when
+its present bytes are on GitHub: in a pushed commit of the project, or in an older ShipGuard version.
+The command prints how to get each replaced version back from its full commit SHA. A copy that is not
+on GitHub stays in place together with its tool group, and the exit code is 3: commit and push it,
+then run the command again. It does not alter scenarios, config, authentication state, results or dependencies.
 When using a copied CLI instead, supply `--plugin-root=/path/to/plugins/shipguard`; an unavailable
 source is not proof that the copies are current.
 
@@ -202,13 +204,11 @@ source is not proof that the copies are current.
 test -f visual-tests/sg-record.mjs && echo "INSTALLED" || echo "NOT_INSTALLED"
 ```
 
-**If NOT_INSTALLED**, copy all recorder files from the plugin:
+**If NOT_INSTALLED**, copy all recorder files from the plugin directory `SKILL_DIR`. Keep these steps
+sequential, because `cp` depends on `mkdir`:
 
 ```bash
-# Keep these steps sequential. Do not parallelize: cp depends on mkdir.
 mkdir -p visual-tests/lib visual-tests/manifests
-
-# Copy from this skill's directory (SKILL_DIR)
 cp -n "${SKILL_DIR}/sg-record.mjs" visual-tests/
 cp -n "${SKILL_DIR}/lib/actions-to-yaml.mjs" visual-tests/lib/
 cp -n "${SKILL_DIR}/lib/recorder-toolbar.js" visual-tests/lib/
@@ -266,7 +266,7 @@ If there is no `package.json`, include `npm init -y` before the install command.
 ### Step 4: Check target URL is reachable
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}" --max-time 5 <url>
+curl -s -o /dev/null -w "%{http_code}" --max-time 5 "<url>"
 ```
 
 If not 200, warn the user but continue (they may want to record on a page that requires auth).
@@ -290,7 +290,7 @@ For agent-driven runs, two rules are MANDATORY:
 1. **Always pass `--name <name>`.** The recorder cannot prompt for a name when stdin is not a TTY — it refuses to start without `--name` in that case. Derive a name from the user's request (e.g. `login-flow`) or ask before launching.
 2. **Run in the background** (Bash tool with `run_in_background: true`). A foreground Bash call times out mid-recording while the user is still interacting with the browser.
 
-```bash
+```text
 node visual-tests/sg-record.mjs <url> --name <name> <flags>
 ```
 
@@ -306,22 +306,22 @@ Offer: "Want to run these tests now with `/sg-visual-run recorded-<name>`? Or se
 
 ## File Structure (after bootstrap)
 
-```
+```text
 visual-tests/
-  sg-record.mjs              # CLI entry point (copied from plugin)
+  sg-record.mjs              — CLI entry point (copied from plugin)
   lib/
-    recorder-toolbar.js       # Injected toolbar (copied from plugin)
-    recorder-toolbar.css      # Toolbar styles (copied from plugin)
-    actions-to-yaml.mjs       # Conversion: actions → YAML (copied from plugin)
-    actions-to-yaml.test.mjs  # Unit tests (copied from plugin)
-    integration-test.mjs      # Pipeline smoke test (copied from plugin)
+    recorder-toolbar.js       — Injected toolbar (copied from plugin)
+    recorder-toolbar.css      — Toolbar styles (copied from plugin)
+    actions-to-yaml.mjs       — Conversion: actions → YAML (copied from plugin)
+    actions-to-yaml.test.mjs  — Unit tests (copied from plugin)
+    integration-test.mjs      — Pipeline smoke test (copied from plugin)
   manifests/
-    recorded-*.yaml           # Output from recordings (user-generated)
-  build-review.mjs            # Review page builder (from sg-visual-review)
-  _review-template.html       # Review page template (from sg-visual-review)
-  review-smoke-test.mjs        # Review dashboard smoke test
-  monitor-smoke-test.mjs       # Monitor endpoint smoke test
-  _config.yaml                # Project config (base_url, credentials)
+    recorded-*.yaml           — Output from recordings (user-generated)
+  build-review.mjs            — Review page builder (from sg-visual-review)
+  _review-template.html       — Review page template (from sg-visual-review)
+  review-smoke-test.mjs        — Review dashboard smoke test
+  monitor-smoke-test.mjs       — Monitor endpoint smoke test
+  _config.yaml                — Project config (base_url, credentials)
 ```
 
 ## Integration Smoke Test

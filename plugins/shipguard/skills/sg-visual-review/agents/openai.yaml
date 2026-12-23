@@ -10,7 +10,7 @@ dependencies:
   tools:
     - type: "shell"
       value: "node"
-      description: "Compare project copies before building or serving; refresh with backup only on explicit request."
+      description: "Compare project copies before building or serving; refresh only on explicit request, without local backup."
     - type: "shell"
       value: "agent-browser"
       description: "Optionally open the dashboard."
