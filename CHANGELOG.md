@@ -3,10 +3,15 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..7b4b93738833135b0ca312a12318d80adcb4910b`.
+covering `v2.19.0..bd8d2b80fcedcfd91603adede8718cb6e63f2576`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.13.3 (`bd8d2b8`)
+- Raise pdd-analyzers to 0.13.3 and add the read evidence (D25) (`ff57f22`)
+- Read a here-string given to read as an assignment (`11ce026`)
+- Correct the D23 smoke-test evidence sentence (review B on df10a26) (`2d26e1d`)
+- Extend the 2.19.1 entries through 7b4b937 (`df10a26`)
 - Pin release inputs to the final pdd-analyzers 0.13.2 tree (`7b4b937`)
 - Prove a dynamic attribute name only through a simple comprehension (`ef80c82`)
 - Extend the 2.19.1 entries through 97a30b5 (`9c4e802`)
