@@ -879,8 +879,32 @@ D9 made every YAML text on several lines `indeterminate`, because a command stor
   - JSON strings with a line break are unchanged.
 - Version: `pdd-analyzers` 0.16.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
+## D28. The Python analyzer reads its input from a file
+
+### Problem
+
+From time to time, the check of a valid file stopped for 120 seconds and ended with `failed`, so the commit was refused. `analyze.mjs` gives the texts to `python/analyze.py` through the `input` option of `spawnSync`. With a long input, Node and Python then sometimes wait for each other: Python waits for the rest of its input, uses no processor time, and the time limit stops it.
+
+### Measures (macOS, Node 22.14.0, five runs at a time, a run is counted as blocked after 12 seconds)
+
+| Input | 0.16.0 | Now (0.16.1) |
+|---|---|---|
+| YAML file of 200 KB | 4 of 250 blocked | 0 of 400 |
+| Shell file of 180 KB, checked by `bash -n` | 0 of 250 | 0 of 400, code unchanged |
+
+Outside the analyzer, a program that only reads its input blocked 5 times in 500 with 200 KB through `input`, never in 500 from a file, and never in 250 with 4 KB.
+
+- Choice: the input is written to a private temporary file (folder `0700`, file `0600`), given to Python as its standard input, and removed at the end, also after an error. When no temporary file can be written, the previous way is used, so nothing new is refused.
+- Alternatives rejected:
+  - trying again after a block: it hides the wait and still costs up to the time limit;
+  - a shorter time limit: it refuses valid files sooner;
+  - splitting the input: 200 KB can come from one file.
+- Tests: `input-smoke-test.mjs` checks that Python receives a file, that nothing remains in the temporary folder, and that the analysis still works when that folder does not exist. The block itself is too rare for a test.
+- Limits: the cause inside Node or macOS was not established, and other versions were not measured. `bash -n` still receives its text through `input`, because no block was observed there.
+- Version: `pdd-analyzers` 0.16.1. No verdict changes, except `failed` that no longer appears for this reason.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.16.0).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.16.1).
