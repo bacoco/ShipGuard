@@ -3,10 +3,25 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..fbf81f38d0fccb39787f7a259db6645e98df3218`.
+covering `v2.19.0..30b8fc1cf4d7254856321a2adc520723e98e615f`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.18.0 (`30b8fc1`)
+- Extend the 2.19.1 entries through 5d55c85 (`c59f613`)
+- Pin release inputs to pdd-analyzers 0.17.0 (`5d55c85`)
+- Extend the 2.19.1 entries through 66f4ce0 (`0d3179b`)
+- Pin release inputs to pdd-analyzers 0.16.2 (`66f4ce0`)
+- Extend the 2.19.1 entries through 7e21b45 (`78ce8ce`)
+- Pin release inputs to pdd-analyzers 0.16.1 (`7e21b45`)
+- Extend the 2.19.1 entries through 727ba37 (`4e632a3`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`727ba37`)
+- Extend the 2.19.1 entries through ca5e43d (`5beb9c6`)
+- Pin release inputs to pdd-analyzers 0.15.0 (`ca5e43d`)
+- Extend the 2.19.1 entries through 766468d (`7510c96`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`766468d`)
+- Read programs after a brace expansion and stop Node options at the separator (D24, review) (`e65ed44`)
+- Extend the 2.19.1 entries through fbf81f3 (`8a11cd7`)
 - Pin release inputs to pdd-analyzers 0.18.0 (`fbf81f3`)
 - Extend the 2.19.1 entries through 6c51c9f (`6716aac`)
 - Pin release inputs to pdd-analyzers 0.17.0 (`6c51c9f`)
