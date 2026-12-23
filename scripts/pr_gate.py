@@ -115,7 +115,7 @@ def inspect(repo, start, end, label, work, pins, emit):
                 state = file["status"]
                 unknown = sum(item["kind"] in ("unread-program", "unproven-program") for item in file["inventory"])
                 partial += state not in ("clean", "violations") or unknown > 0
-                failed += file["exit"] == 2
+                failed += state == "unavailable"
                 findings += len(file["findings"])
                 inventory += len(file["inventory"])
                 details.append(f"    {name}  {state}  inventory={len(file['inventory'])}  uncertain={unknown}")
@@ -159,7 +159,8 @@ def review(repo, event, work, pins, emit):
         if merged:
             raise
         parents = []
-    if len(parents) == 2 and parents[1] == head and (merged or parents[0] == base):
+    if (len(parents) == 2 and parents[1] == head
+            and (merged or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", base, parents[0]]).returncode == 0)):
         failed += inspect(repo, parents[0], merge, "actual" if merged else "merge", work, pins, emit)
     else:
         emit(TEXT["missing"])

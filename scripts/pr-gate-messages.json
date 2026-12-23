@@ -1,6 +1,6 @@
 {
   "title": "## ShipGuard · informational comment report",
-  "policy": "A successful job means the check ran. Findings and partial coverage are advisory. Review inventory separately. Preserve directives and notices.",
+  "policy": "A successful job means the check ran. Findings and partial coverage are advisory. Whole files include pre-existing findings. Review inventory separately. Preserve directives (execution) and notices (license). Document explanations in PDD before considering edits.",
   "trusted": "Trusted revision {commit} · PDD {rule} · pdd-analyzers {version}",
   "scope": "### {label} · changed files excluding deletions · {count}",
   "head": "PR head",

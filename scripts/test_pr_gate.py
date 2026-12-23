@@ -18,6 +18,8 @@ def run(root):
     common = commit(source)
     write(sample, sample.read_text().replace("y = 2", "y = 2  # why"))
     base = commit(source)
+    write(source / "advanced.py", "x = 2\n")
+    advanced = commit(source)
     git(source, "switch", "-q", "--detach", common)
     write(sample, 'text = ""\nx = 1\ny = 2\nz = 3\nprint(text)\n')
     (source / "removed.py").unlink()
@@ -63,6 +65,11 @@ def run(root):
     assert "run.sh  clean" in before and not (root / "executed").exists()
     assert "steps.yml  indeterminate" in before and gate.TEXT["partial"] in before
     assert "zero-comment-gate.mjs  clean" in before and "inputs.json  clean" in before
+    event["pull_request"]["base"]["sha"] = common
+    assert f"{base} → {merge}" in verify()
+    event["pull_request"]["base"]["sha"] = advanced
+    assert gate.TEXT["missing"] in verify()
+    event["pull_request"]["base"]["sha"] = base
     git(source, "update-ref", "refs/pull/1/merge", head)
     assert gate.TEXT["missing"] in verify()
     event["pull_request"].update(merged=True, merge_commit_sha=merge)
@@ -84,6 +91,10 @@ def run(root):
     body = "\n".join(result)
     assert "comment execution" in body and "uncertain=1" in body and "Findings 20000" in body
     assert gate.TEXT["truncated"] in result and len(body.encode()) < 400000
+    partial.update(status="failed", inventory=[], findings=[], exit=2)
+    with patch.object(gate, "check", lambda work, pins, paths: [dict(partial, path=str(paths[0]))]):
+        assert gate.inspect(source, common, base, "head", root, pins, result.append) == 0
+    assert "trial.py  failed" in "\n".join(result)
     print("PR gate passed: merge-only finding, untrusted inputs, partial coverage, stale merge, rule mismatch")
 
 
