@@ -7,15 +7,16 @@ export const parameters = JSON.parse(readFileSync(new URL('../parameters.json', 
 export function locator(text) {
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  const narrow = !/[\ud800-\udfff]/.test(text);
   const at = index => {
     let low = 0, high = starts.length - 1;
     while (low < high) {
       const middle = (low + high + 1) >> 1;
       if (starts[middle] <= index) low = middle; else high = middle - 1;
     }
-    return { line: low + 1, column: [...text.slice(starts[low], index)].length + 1 };
+    return { line: low + 1, column: (narrow ? index - starts[low] : [...text.slice(starts[low], index)].length) + 1 };
   };
-  at.span = (start, end) => [...text.slice(start, end)].length;
+  at.span = (start, end) => (narrow ? Math.min(end, text.length) - start : [...text.slice(start, end)].length);
   return at;
 }
 

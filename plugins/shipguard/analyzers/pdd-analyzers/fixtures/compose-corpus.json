@@ -1154,7 +1154,9 @@
       "name": "python program reached through another command",
       "file": "docker-compose.yml",
       "status": "indeterminate",
-      "findings": [],
+      "findings": [
+        "comment@6:40"
+      ],
       "lines": [
         "services:",
         "  app:",
@@ -1632,7 +1634,9 @@
       "name": "SQL given to an interpreter",
       "file": "docker-compose.yml",
       "status": "indeterminate",
-      "findings": [],
+      "findings": [
+        "comment@8:30"
+      ],
       "lines": [
         "services:",
         "  app:",
@@ -1668,7 +1672,9 @@
       "name": "program without a blank behind a command",
       "file": "docker-compose.yml",
       "status": "indeterminate",
-      "findings": [],
+      "findings": [
+        "comment@8:38"
+      ],
       "lines": [
         "services:",
         "  app:",

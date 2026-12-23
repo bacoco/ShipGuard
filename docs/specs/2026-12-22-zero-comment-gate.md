@@ -938,8 +938,50 @@ Outside the analyzer, a program that only reads its input blocked 5 times in 500
   - Limit: when the analyzer cannot tell whether a command runs, the text stays in `inventory`, so some unread texts are kept.
 - Version: `pdd-analyzers` 0.16.2.
 
+## D30. A program written in a string is read when the file runs it
+
+### Problem
+
+SQL, JavaScript, Python or shell written in a string went to `inventory` and the file was `clean`, whatever comments the program held: `connection.executescript(SCHEMA)`, `subprocess.run(["node", "-e", CODE])`, `python3 -c '...'`. The rule covers the fragments that run.
+
+- Choice: follow the value, not its look. In one file, the analyzer follows a text from the place where it is written to the call that runs it: through names, `+`, `+=`, f-strings and templates, `join`, conditions, loops over literal lists, dictionaries, attributes, returned values and the arguments of local functions. It follows the control flow (branches, loops, `break`, `continue`, `return`, `raise`, `switch`, `try`): a value replaced before the call, or written in a branch that leaves before it, is not examined. Then it reads the program with the analyzer of its language, and reports the comment at its place in the outer file.
+- A comment is a finding only when the call is known to run the text:
+  - SQL: `execute`, `executemany`, `executescript` (Python), `prepare`, `query`, `run`, `get` and similar methods (JavaScript), when the text has the structure of an SQL statement and the object is named like a database (`db`, `cursor`, `conn`, `pool`…). For another object, `execute` and `query` need a statement written in capitals; `psql`, `sqlite3`, `mysql`, `mariadb` and `duckdb`;
+  - `subprocess`, `os.exec*`, `asyncio.create_subprocess_*` and `child_process`, when the command is `python`, `node`, `sh`, `bash` or `dash`, directly, behind `env`, `sudo`, `timeout` and similar, or after `exec … --`; `sys.executable`, `process.execPath` or a name such as `NODE` count as the interpreter; the options are read as for shell scripts (D20), and so is the standard input (`input=`);
+  - `exec`, `eval`, `new Function`, `vm`, `shell=True`, `os.system`, `execSync`, and the methods that run a text in a page (`add_init_script`, and `evaluate` or `execute_script` when the object is named like a page, a frame, a tab or a driver).
+- Only comments, interpreter lines and docstrings of these programs are findings.
+- A program that cannot be read, because an unknown part makes it invalid, its dialect is unclear or the search was cut, is listed in `inventory` as `unread-program`. A comment is listed as `unproven-program` when the text may not be the one that runs: SQL whose reader is not in the file, an attribute of an unknown object, a name with several values set elsewhere, an unknown key, a list or dictionary changed in place, an attribute that a subclass replaces, a list of arguments that no known call launches (an example, an expected value), or an interpreter name that may be a plain argument. Neither changes the verdict.
+- Alternatives rejected:
+  - examining every value a name receives, without order, then taking every list that holds `-c` or `-e` for a launch: independent reviews found that these versions refused texts that are only printed, compared or searched;
+  - deciding from the look of a text: a test sample, a prompt or a sentence such as `Select a model -- then update it` looks like a program too, and D18 already refused verdicts of that kind;
+  - making unread programs `indeterminate`: it would refuse files that hold no comment, for a doubt of the tool;
+  - reading other files to follow imports: a report only covers the files it was given.
+- Tests: `embedded-smoke-test.mjs` runs the 122 cases of `fixtures/embedded-corpus.json`, and 21 files built to make the search long or deep. 165 deliberate faults in the code are all detected.
+- Evidence on real files, read without publishing them: 7400 Python, JavaScript, TypeScript and shell files, compared with the previous version. No finding is lost and no status becomes an error or a doubt. There are 26 new findings, all comments (7 distinct texts, repeated in copies of the same files), 12 `unproven-program` and 91 `unread-program`.
+- When the values cannot be followed at all, the file keeps the result it had without this decision, and one `unread-program` is listed at its first line.
+- Limits:
+  - A program that crosses a file (an imported constant or helper) is not followed. After an unknown command, a text on several lines is read as Python after `-c` and as JavaScript after `-e`, and only listed.
+  - Conditions are not compared: a value set under `if a` is supposed to reach a call under `if not a`. An unknown part of a text is supposed to hold no quote.
+  - Before Python 3.12, texts written inside the braces of an f-string on several lines are not read, because the interpreter gives wrong places for them.
+  - Not followed and not listed: a text built by an unknown function, a tagged template other than `sql`, the values of `items()` or `enumerate()`, a command given to `ssh` or `docker run` as one text, `sql` of DuckDB, `read_sql` of pandas, Ruby, Perl and other languages.
+  - SQL with a backslash or `#` is only listed. Hints (`/*+ */`, `/*!40101 */`) are reported like comments: check their effect before removing them.
+  - After a fixed number of steps for one call, or for the file, the rest is not followed, and a call that surely runs a program is listed as `unread-program`.
+- Consequence for adopters: a file accepted until now can be refused at its next commit because of an old comment in a string. In a database schema, removing it changes the text that SQLite keeps in `sqlite_master`: test the migration first.
+- Second review, by an independent Codex on `56bcecc`: ten defects, all corrected, each with a case that fails without its correction.
+  - Wrong refusals: a name such as `exec`, `eval`, `run` or `spawn` that the file replaces is no longer a certain launch, and its comments are only listed; code after `return`, `raise` or `sys.exit` is not examined, except after a `with` that can stop an exception (`pytest.raises`, `suppress`); a text multiplied by zero does not run, and one multiplied by an unknown number is only listed.
+  - Missed comments: a JavaScript program that holds only a comment; short statements such as `SELECT NULL -- why`, when the object is named like a database; a local function called by another name (`g = f`).
+  - Long files: 130000 programs in one file stopped the analyzer without a report, and a long name in an `UPDATE` took 10 seconds. While correcting them, the test of an addition of 2000 texts failed 3 times in 15 on a loaded computer, for lack of stack; the JavaScript file is now read without recursion, and 6000 texts pass.
+  - 2466 real files, one in three of the first measure, were compared with the reviewed version: no finding and no status changes, 21 more `unread-program`.
+- Third review, by Codex on `464daea`: five defects, all corrected.
+  - `exec("… # real")` followed by `exec = print` was only listed, because a replaced name was looked for in the whole file. The analyzer now reads what the name holds when the call runs. A replacement made inside a function can run at any time, so it still counts for the whole file.
+  - `n * "… # real\n"` was neither reported nor listed. A repeated text is now read when the count is a known positive number, listed when the count is unknown, and ignored when it is zero.
+  - `db.execute("Select a model -- then update it")` was reported although `db` is an object of a class of the file that only prints the text. The body of such a class now decides. If its method runs the text, the comment is still reported.
+  - 700 conditions in a row gave a result that depended on the Python version. They are now read in a loop: the result is the same with 3.9, 3.10, 3.11, 3.12, 3.13 and 3.14.
+  - 3614 real files were compared with the reviewed version: no finding and no status changes.
+- Version: `pdd-analyzers` 0.17.0, because verdicts change. The report schema gains two `inventory` kinds; the exit codes and the rule are unchanged.
+
 ## Not changed here
 
 - The `sg-code-audit` checklists that conflict with the rule stay unchanged. Review skills are
   maintained separately.
-- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.16.2).
+- No tag or GitHub release is created here. Preparing 2.19.0 and 2.19.1 with `prepare-release.mjs` changed the plugin version and added changelog entries. `pdd-analyzers` has its own version (0.17.0).

@@ -5,6 +5,7 @@ import * as javascript from './lib/javascript.mjs';
 import * as rust from './lib/rust.mjs';
 import * as shell from './lib/shell.mjs';
 import * as compose from './lib/compose.mjs';
+import * as embedded from './lib/embedded.mjs';
 import * as sql from './lib/sql.mjs';
 import * as json from './lib/json.mjs';
 import * as markdown from './lib/markdown.mjs';
@@ -64,7 +65,8 @@ function python(units) {
   const run = feed('python3', ['-I', '-B', join(here, 'python', 'analyze.py')], input, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 120000 });
   if (run.error?.code === 'ENOENT') return units.map(() => ({ status: 'unavailable', reason: say('python-missing') }));
   if (run.error || run.status !== 0) return units.map(() => ({ status: 'failed', reason: say('python-failed', { error: (run.error?.message ?? run.stderr).trim().split('\n').pop() }) }));
-  return JSON.parse(run.stdout).map(({ commands, ...result }) => {
+  return JSON.parse(run.stdout).map(({ commands, programs, ...result }) => {
+    if (programs) return { ...result, programs: embedded.read(programs) };
     if (!commands?.length) return result;
     const { status, reason, regions } = compose.read(commands);
     return { ...result, regions, ...(rank(status) > rank(result.status) ? { status, reason } : {}) };
@@ -77,9 +79,10 @@ async function single(unit) {
     if (unit.language === 'javascript-program') return (await javascript.program(unit.text)) ?? { status: 'unavailable', reason: say('typescript-missing') };
     if (unit.language === 'markdown') return await markdown.analyze(unit.text);
     if (unit.language === 'rust') return rust.analyze(unit.text);
-    if (unit.language === 'shell') return shell.analyze(unit.text);
+    if (unit.language === 'shell') return { ...shell.analyze(unit.text, Boolean(unit.program)), programs: compose.programs(unit.text) };
     if (unit.language === 'sql') return sql.analyze(unit.text);
     if (unit.language === 'json') return json.analyze(unit.text);
+    if (unit.language === 'none') return { status: 'uncovered' };
   } catch (error) {
     return { status: 'failed', reason: say('analyzer-failed', { language: unit.language, error: error.message }) };
   }
@@ -95,8 +98,7 @@ async function analyzeUnits(units) {
 
 function merge(entry, part, label, region = null) {
   const shift = item => (region ? { ...item, ...region.at(item.line, item.column) } : item);
-  entry.findings.push(...(part.findings ?? []).map(shift));
-  entry.inventory.push(...(part.inventory ?? []).map(shift));
+  for (const kind of ['findings', 'inventory']) for (const item of part[kind] ?? []) entry[kind].push(shift(item));
   if (rank(part.status) > rank(entry.status)) {
     entry.status = part.status;
     entry.reason = part.reason ? `${label}${part.reason}` : undefined;
@@ -104,6 +106,7 @@ function merge(entry, part, label, region = null) {
 }
 
 const blockLanguages = [['python', '.py', false], ['javascript', '.js', false], ['shell', '.sh', false], ['sql', '.sql', true], ['rust', '.rs', true]];
+const executed = new Set(['comment', 'shebang', 'docstring']);
 const written = /^(--|\/\/|\/\*)(\s|$)/u;
 
 function place(region, parent) {
@@ -116,8 +119,12 @@ function place(region, parent) {
   return { ...region, line: parent.at(region.line, 1).line, at };
 }
 
-function descend(entry, { regions = [], blocks = [] }, parent) {
+function descend(entry, { regions = [], blocks = [], programs = [] }, parent) {
   return [
+    ...programs.flatMap(variants => {
+      const program = { read: false, entry, place: place(variants[0], parent).at(1, 1) };
+      return variants.map(variant => ({ entry, ...variant, ...place(variant, parent), region: place(variant, parent), program }));
+    }),
     ...regions.map(region => ({ entry, ...place(region, parent), region: place(region, parent) })),
     ...blocks.flatMap(block => blockLanguages.map(([language, extension, spaced]) => ({ entry, language, extension, spaced, text: block.text, block: place(block, parent) }))),
   ];
@@ -131,18 +138,27 @@ async function run(args) {
   const results = await analyzeUnits(pending);
   let work = [];
   pending.forEach((entry, index) => {
-    const { regions, blocks, ...result } = results[index];
+    const { regions, blocks, programs, ...result } = results[index];
     entry.status = 'clean';
     merge(entry, result, '');
-    work.push(...descend(entry, { regions, blocks }, null));
+    work = work.concat(descend(entry, { regions, blocks, programs }, null));
     if (entry.language === 'markdown') work.push(...['python-program', 'javascript-program'].map(language => ({ entry, language, text: entry.text, probe: true })));
   });
+  const read = [];
   for (let depth = 0; work.length && depth < 4; depth++) {
     const outcomes = await analyzeUnits(work);
     const next = [];
     work.forEach((unit, index) => {
-      const { regions, blocks, ...outcome } = outcomes[index];
-      if (unit.probe) {
+      const { regions, blocks, programs, ...outcome } = outcomes[index];
+      if (unit.program) {
+        if (!read.includes(unit.program)) read.push(unit.program);
+        if (unit.program.read || !['clean', 'violations'].includes(outcome.status)) return;
+        unit.program.read = !unit.piece;
+        const found = outcome.findings.filter(item => item.rule === 'comment' || (executed.has(item.rule) && !unit.value));
+        merge(unit.entry, { status: 'clean', ...(unit.unproven ? { inventory: found.map(item => ({ ...item, rule: undefined, kind: 'unproven-program' })) } : { findings: found }) }, '', unit.region);
+        if (unit.unproven) return;
+        for (const item of descend(unit.entry, { programs: [...(programs ?? []), ...(regions ?? []).map(item => [item])] }, unit.region)) next.push(item);
+      } else if (unit.probe) {
         const kind = unit.language === 'python-program' ? 'Python' : 'JavaScript';
         if (outcome.program) merge(unit.entry, { status: 'indeterminate', reason: say('program', { kind, line: outcome.line }) }, '');
         else if (outcome.status) merge(unit.entry, outcome, '');
@@ -153,14 +169,22 @@ async function run(args) {
         } else if (['unavailable', 'failed'].includes(outcome.status)) merge(unit.entry, outcome, '');
       } else {
         merge(unit.entry, outcome, say('embedded', { language: unit.language, line: unit.region.line }), unit.region);
-        next.push(...descend(unit.entry, { regions, blocks }, unit.region));
+        for (const item of descend(unit.entry, { regions, blocks, programs }, unit.region)) next.push(item);
       }
     });
     work = next;
   }
-  for (const unit of work) merge(unit.entry, { status: 'indeterminate', reason: say('too-deep', { line: unit.line }) }, '');
+  for (const unit of work) if (unit.program) read.push(unit.program);
+  for (const { entry, place: { line, column } } of new Set(read.filter(program => !program.read))) entry.inventory.push({ kind: 'unread-program', line, column, length: 1 });
+  for (const unit of work) if (!unit.program) merge(unit.entry, { status: 'indeterminate', reason: say('too-deep', { line: unit.line }) }, '');
   for (const entry of entries) {
+    entry.findings = [...new Map(entry.findings.map(item => [`${item.rule}:${item.line}:${item.column}`, item])).values()];
     entry.findings.sort((a, b) => a.line - b.line || a.column - b.column);
+    const told = new Set(entry.findings.map(item => `unproven-program:${item.line}:${item.column}`));
+    entry.inventory = entry.inventory.filter(item => {
+      const key = `${item.kind}:${item.line}:${item.column}`;
+      return !/^un(proven|read)-program$/.test(item.kind) || (!told.has(key) && told.add(key));
+    });
     if (entry.status === 'clean' && entry.findings.length) entry.status = 'violations';
   }
   const files = entries.map(({ text, extension, composed, ...entry }) => entry);
