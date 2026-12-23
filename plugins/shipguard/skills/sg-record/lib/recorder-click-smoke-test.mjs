@@ -1,12 +1,9 @@
-#!/usr/bin/env node
-// Real toolbar capture -> unedited YAML -> deterministic CLI replay (#121).
-// Requires an already-installed agent-browser and Chromium; installs nothing.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { tmpdir } from '../../../cli/test-temp.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -130,7 +127,6 @@ profiles:
     checks: [page-load, browser-errors, screenshots]
 `);
   const manifest = join(tests, 'manifests/recorded-reservation.yaml');
-  // No filtering, assertion insertion, or repair of the captured actions.
   writeFileSync(manifest, actionsToYaml([{ type: 'open', url }, ...steps], {
     name: 'reservation', baseUrl: url,
   }));
@@ -161,8 +157,6 @@ profiles:
     manifest_sha256: before, exit_code: exitCode, result, observed_reservation: observedReservation,
   }, null, 2));
 
-  // Cross-component regression: captured CSS fallback, Enter focus and scoped
-  // text checks must survive the converter and the mechanical runner together.
   await inject();
   await ab('click', '#nameless');
   await ab('click', '#prefilled');
@@ -203,7 +197,6 @@ profiles:
     exit_code: focusedExit, result: focusedResult, focused_values: focusedValues, nameless_clicks: namelessClicks,
   }, null, 2));
 
-  // Preserve existing fallback clicks; this fix must not discard every custom control.
   await inject();
   await ab('click', '#custom');
   check('custom event-listener target is still captured',
@@ -218,7 +211,6 @@ profiles:
   check('explicitly interactive document root is still captured',
     await evaluate('window.__sgEvents.filter(e=>e.type==="step").map(e=>e.step.tagName)'), ['html']);
 
-  // A bare body click can still be useful without an onclick attribute or role.
   await inject();
   await evaluate(`window.__bodyClicks=0;
     const panel=document.createElement('section');panel.id='panel';panel.textContent='Open panel';
@@ -244,5 +236,5 @@ profiles:
   try { await ab('close'); } catch (error) { console.error(`Browser cleanup: ${error.message}`); failures++; }
   await new Promise((done) => server.close(done));
 }
-console.log(`${failures ? 'FAIL' : 'PASS'} recorder click/replay; evidence retained in ${root}`);
+console.log(`${failures ? 'FAIL' : 'PASS'} recorder click/replay`);
 process.exitCode = failures ? 1 : 0;

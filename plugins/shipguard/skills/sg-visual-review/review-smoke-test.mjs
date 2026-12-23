@@ -1,13 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard review dashboard smoke test.
- *
- * Runs against the build-review.mjs and _review-template.html files installed
- * next to this script. It creates an isolated visual-tests fixture in /tmp,
- * builds review.html, starts the local review server, and verifies the minimum
- * dashboard data surface.
- */
-
 import { closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { createServer, request as httpRequest } from 'http';
 import { tmpdir } from 'os';
@@ -79,7 +69,7 @@ function formatFailure(error, root, port, log) {
     : '';
   return [
     error.message,
-    `Fixture: ${root || '(not created)'}`,
+    `Fixture: ${root || '(released after the failure)'}`,
     root ? `Rerun server: cd ${root} && node build-review.mjs --serve --port=${port}` : null,
     sandboxHint.trim() || null,
     'Server output:',
@@ -166,7 +156,6 @@ async function waitForServer(port) {
       const res = await request(port, 'GET', '/health');
       if (res.status === 200) return;
     } catch {
-      // keep polling
     }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -174,7 +163,6 @@ async function waitForServer(port) {
 }
 
 async function checkStaticConfinement(port, root) {
-  // Every target, including those outside _results, is harmless temporary data.
   const results = join(root, '_results');
   const fixtures = join(results, 'static-fixtures');
   const outside = join(root, '_results-neighbor');
@@ -267,11 +255,18 @@ function checkStaticOpenRaces() {
   console.log('Static open races passed: realpath escape, final-link swap and directory swap refused without reading data.');
 }
 
-async function checkScopedIpv6Authorities() {
-  const root = createFixture();
+function release(root, options) {
+  if (options.keepTmp || options.debug) console.error(`review smoke test fixture kept: ${root}`);
+  else rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+}
+
+async function checkScopedIpv6Authorities(options) {
+  const root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
+  try { createFixture(root); await checkScopedIpv6Fixture(root); } finally { release(root, options); }
+}
+
+async function checkScopedIpv6Fixture(root) {
   const preload = join(root, 'scoped-ipv6.cjs');
-  // Inject the scoped local socket address without depending on a link-local
-  // interface being available on the machine running this integration test.
   writeFileSync(preload, `
 const http = require('node:http');
 const createServer = http.createServer;
@@ -323,7 +318,7 @@ require('node:module').syncBuiltinESMExports();
       assert((await request(port, 'GET', '/health', null, { Host: `untrusted.invalid:${port}` })).status === 403,
         `--host=${host}: foreign authority accepted`);
     } catch (error) {
-      throw new Error(formatFailure(error, root, port, log));
+      throw new Error(formatFailure(error, null, port, log));
     } finally {
       if (server && server.exitCode === null) {
         const stopped = new Promise(resolve => server.once('exit', resolve));
@@ -332,14 +327,13 @@ require('node:module').syncBuiltinESMExports();
       }
     }
   }
-  console.log(`IPv6 authority regressions passed: scoped address injection returns 403, server survives, loopback/wildcard/POST unchanged. Fixture: ${root}`);
+  console.log(`IPv6 authority regressions passed: scoped address injection returns 403, server survives, loopback/wildcard/POST unchanged.`);
 }
 
-function createFixture() {
+function createFixture(root) {
   assert(existsSync(SOURCE_BUILD), `Missing ${SOURCE_BUILD}`);
   assert(existsSync(SOURCE_TEMPLATE), `Missing ${SOURCE_TEMPLATE}`);
 
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
   copyFileSync(SOURCE_BUILD, join(root, 'build-review.mjs'));
   copyFileSync(SOURCE_TEMPLATE, join(root, '_review-template.html'));
   mkdirSync(join(root, 'pages'), { recursive: true });
@@ -394,13 +388,9 @@ function createFixture() {
       selected_total: 1,
       full_suite_total: 99,
     },
-    // `quarantined` is a bucket this build has never heard of, and it must
-    // survive alongside the five it knows.
     summary: { total: 3, pass: 1, fail: 1, error: 0, stale: 0, skipped: 0, quarantined: 1, duration_ms: 1200 },
     tests: [
       { id: 'pages/root-index', manifest: 'visual-tests/pages/root-index.yaml', name: 'Home', url: '/', status: 'PASS', duration_ms: 1200, screenshot: null, failure_reason: null, browser_errors: [], llm_steps_pending: 0 },
-      // No pages/broken.yaml on disk: a producer result whose manifest is gone
-      // is still a result, and carries every additive field of report-formats.md.
       { id: 'pages/broken', manifest: 'visual-tests/pages/broken.yaml', name: 'Broken', url: '/broken.html', status: 'FAIL', duration_ms: 900, screenshot: null, failure_reason: 'assert_text: not found', browser_errors: [{ level: 'error', text: 'Uncaught TypeError: x is not a function' }], screenshot_error: 'screenshot empty file', console_capture_error: 'agent-browser: console bridge crashed', manifest_error: 'unknown action "clik"' },
       { id: 'pages/quarantined', manifest: 'visual-tests/pages/quarantined.yaml', name: 'Quarantined', url: '/quarantined', status: 'QUARANTINED', duration_ms: 10, screenshot: null, failure_reason: 'held for triage' },
     ],
@@ -489,7 +479,6 @@ function createFixture() {
     audiences: ['client'],
     changes: [{ id: 'home', title: 'Home page', summary: 'Smoke evidence.', impact: 'No user impact.' }],
   });
-  return root;
 }
 
 function checkEvidenceLinks() {
@@ -545,7 +534,6 @@ function checkEvidenceLinks() {
   }
 }
 
-// #144: exercise YAML through the real generator and its embedded dashboard data.
 function checkYamlRegressions() {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-review-yaml-'));
   const failures = [];
@@ -555,8 +543,6 @@ function checkYamlRegressions() {
     copyFileSync(SOURCE_TEMPLATE, join(root, '_review-template.html'));
     mkdirSync(join(root, 'pages'));
     writeFileSync(join(root, '_config.yaml'), 'base_url: null\n');
-    // HTML stringifies step values; inspect the production parser as well to
-    // distinguish quoted booleans/numbers from the unchanged unquoted types.
     check('scalar types', () => {
       const source = readFileSync(SOURCE_BUILD, 'utf8');
       const context = {};
@@ -634,7 +620,6 @@ function checkYamlRegressions() {
       ['unsupported escape', 'name: "\\e"\n'],
     ];
     for (const [label, yaml] of refused) check(label, () => {
-      // A refusal must neither create a misleading report nor rewrite existing evidence.
       for (const existing of [false, true]) {
         const paths = ['review.html', 'visual-results.json', 'findings.json'].map(name => join(root, '_results', name));
         for (const path of paths) {
@@ -650,7 +635,6 @@ function checkYamlRegressions() {
           'refused YAML changed generated output');
       }
     });
-    // All YAML readers carry the same filename diagnostic, even outside walkDir.
     for (const filename of ['_config.yaml', '_regressions.yaml']) check(filename, () => {
       rmSync(manifestPath);
       const path = join(root, filename);
@@ -744,7 +728,6 @@ function checkLastRunBanner() {
         { id: 'pages/b', manifest: 'visual-tests/pages/b.yaml', status: 'FAIL', screenshot: 'screenshots/b.png', failure_reason: 'observed failure', browser_errors: [] },
       ],
     };
-    // An orphan's screenshot and every producer field must survive rebuilding.
     const screenshot = Buffer.from('retained screenshot artifact');
     writeFileSync(join(root, '_results/screenshots/b.png'), screenshot);
     writeJson(join(root, '_results/visual-results.json'), producer);
@@ -897,8 +880,6 @@ function checkAuditRegressions() {
       context.renderSidebar();
       assert(document.getElementById('cat-list').children[0].firstChild.children[1].textContent === ids.length, 'sidebar count disagrees with last-run grid');
     });
-    // Native elements provide Tab/Enter/Space behavior in the browser. Here,
-    // check the rendered controls, state synchronization and focus after rebuilds.
     check('#198 native visual controls', () => {
       const opened = [];
       const context = { document, D: data, lastRunOnly: false, activeCat: 'all', activeStatus: 'ALL', query: '',
@@ -1019,8 +1000,6 @@ function checkAuditRegressions() {
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
-// Execute the production stop/replacement blocks with in-memory files and
-// signal spies only. Never send even signal 0 to a real process (#143).
 async function checkPidRegressions() {
   const source = readFileSync(SOURCE_BUILD, 'utf8');
   const helperStart = source.indexOf('// Check whether a PID');
@@ -1093,14 +1072,10 @@ async function checkPidRegressions() {
   console.log(`PID regressions passed: ${checked} cases, signal spies only`);
 }
 
-// #190: the review must not attribute A's retained crawl to B's --no-crawl run.
-async function checkCrawlHistory() {
+async function checkCrawlHistory(options) {
   const root = mkdtempSync(join(tmpdir(), 'shipguard-review-crawl-history-'));
   const visual = join(root, 'visual-tests');
   const results = join(visual, '_results');
-  mkdirSync(visual);
-  copyFileSync(SOURCE_BUILD, join(visual, 'build-review.mjs'));
-  copyFileSync(SOURCE_TEMPLATE, join(visual, '_review-template.html'));
   let fixed = false;
   let linkRequests = 0;
   const server = createServer((req, res) => {
@@ -1124,8 +1099,10 @@ async function checkCrawlHistory() {
     assert(rebuilt.status === 0, `review rebuild failed: ${rebuilt.stderr}`);
     return JSON.parse(read('findings.json')).findings.find(f => f.source === 'crawler');
   };
-  let passed = false;
   try {
+    mkdirSync(visual);
+    copyFileSync(SOURCE_BUILD, join(visual, 'build-review.mjs'));
+    copyFileSync(SOURCE_TEMPLATE, join(visual, '_review-template.html'));
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     writeFileSync(join(visual, '_config.yaml'), `base_url: http://127.0.0.1:${server.address().port}\nprofiles:\n  links:\n    checks: [local-assets]\n`);
     const standalone = await invoke(['crawl']);
@@ -1165,7 +1142,6 @@ async function checkCrawlHistory() {
     const { title: titleB, origin: originB, ...restB } = findingB;
     assert(JSON.stringify(restB) === JSON.stringify(restA), 'crawl B: historical evidence changed beyond attribution');
 
-    // A standalone review rebuild must also preserve the producer documents.
     rebuild();
     assert(read('run.json') === runB && read('crawl-results.json') === crawlA,
       'review rebuild changed the source crawl or the current run');
@@ -1185,35 +1161,33 @@ async function checkCrawlHistory() {
     assert(JSON.stringify(freshRest) === JSON.stringify(restA), 'fresh crawl evidence changed beyond attribution');
     assert(read('run.json') === runB && read('crawl-results.json') === freshCrawl,
       'fresh review rebuild changed the source crawl or the skipped run');
-    passed = true;
     console.log('crawl history regressions passed: no run, A then B --no-crawl, newer standalone crawl; artifacts and exits preserved');
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    if (passed) rmSync(root, { recursive: true, force: true });
-    else console.error(`crawl history fixture kept: ${root}`);
+    release(root, options);
   }
 }
 
 async function main() {
   const options = parseArgs();
-  if (options.ipv6Only) return checkScopedIpv6Authorities();
+  if (options.ipv6Only) return checkScopedIpv6Authorities(options);
   await checkPidRegressions();
   if (options.pidOnly) return;
-  await checkScopedIpv6Authorities();
+  await checkScopedIpv6Authorities(options);
   let root = null;
   let port = null;
   let server = null;
   let log = null;
-  let passed = false;
   try {
     checkEvidenceLinks();
     checkYamlRegressions();
     checkManifestDiscovery();
     checkLastRunBanner();
     checkAuditRegressions();
-    await checkCrawlHistory();
-    root = createFixture();
+    await checkCrawlHistory(options);
+    root = mkdtempSync(join(tmpdir(), 'shipguard-review-smoke-'));
+    createFixture(root);
     const producerDoc = JSON.parse(readFileSync(join(root, '_results', 'visual-results.json'), 'utf8'));
     const auditBefore = readFileSync(join(root, '_results', 'audit-results.json'), 'utf8');
     const firstBuild = spawnSync(process.execPath, ['build-review.mjs'], { cwd: root, encoding: 'utf8' });
@@ -1227,9 +1201,6 @@ async function main() {
     assert(rebuiltVisualResults.scope?.uncovered_routes?.[0]?.reason === 'no_visual_manifest', 'visual-results uncovered routes were not preserved');
     assert(existsSync(join(root, '_results', 'persona-reports', 'demo', 'index.html')), 'persona report was not generated');
 
-    // ── The dashboard is a rendering layer: it adds, it does not destroy ──
-    // Everything below describes what the producer wrote and what must still be
-    // there once the page a human reads has been built on top of it.
     const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const testById = (doc, id) => (doc.tests || []).find(t => t && t.id === id);
     assert(rebuiltVisualResults.tests.length === producerDoc.tests.length,
@@ -1252,14 +1223,11 @@ async function main() {
     assert(home.manifest === 'visual-tests/pages/root-index.yaml',
       `the producer's manifest path was rewritten (got ${JSON.stringify(home.manifest)})`);
     assert(home.url === '/', `the producer's recorded url was rewritten (got ${JSON.stringify(home.url)})`);
-    // summary and scope describe the same run: recomputing one and preserving
-    // the other made them contradict each other.
     assert(eq(rebuiltVisualResults.summary, producerDoc.summary),
       `summary was recomputed instead of preserved (got ${JSON.stringify(rebuiltVisualResults.summary)})`);
     assert(eq(rebuiltVisualResults.scope, producerDoc.scope), 'scope was rewritten instead of preserved');
     assert(rebuiltVisualResults.generated_at, 'generated_at (the one additive field) is missing');
 
-    // ── An unknown status word is a contract fault, not selector drift ──
     const quarantined = testById(rebuiltVisualResults, 'pages/quarantined');
     assert(quarantined.status === 'QUARANTINED',
       `an unknown status was coerced instead of preserved (got ${JSON.stringify(quarantined.status)})`);
@@ -1269,11 +1237,9 @@ async function main() {
     const firstHtml = readFileSync(join(root, '_results', 'review.html'), 'utf8');
     assert(/"name":\s*"Quarantined"[\s\S]{0,600}"status":\s*"ERROR"/.test(firstHtml),
       'the unknown-status test is not rendered in a bucket a human will look at');
-    // The producer's measured reason must reach the page, not only the file.
     assert(firstHtml.includes('assert_text: not found') || firstHtml.includes('held for triage'),
       'no producer failure_reason reached review.html');
 
-    // ── Unified findings (evidence-first) ──
     assert(existsSync(join(root, '_results', 'findings.json')), 'findings.json was not generated');
     const findings = JSON.parse(readFileSync(join(root, '_results', 'findings.json'), 'utf8'));
     assert(findings.schema_version === '1.0', 'findings: schema_version missing');
@@ -1308,8 +1274,6 @@ async function main() {
     assert(builtHtml.includes('id="main-tab-findings"'), 'template: Findings tab button missing');
     assert(builtHtml.includes('id="main-tab-logic"'), 'template: Logic tab button missing');
     assert(builtHtml.includes('renderLogicTab'), 'template: logic renderer missing');
-    // The dashboard must expose in-flight orchestration honestly: planned or
-    // running lanes are not green execution receipts.
     {
       const nodes = new Map([['lane-chips', { children: [], appendChild(child) { this.children.push(child); } }]]);
       const document = {
@@ -1332,8 +1296,6 @@ async function main() {
       assert(chips[1].className === 'lane-chip pending', 'pending lane was not rendered distinctly');
       assert(chips.every(chip => !chip.className.includes(' ran')), 'transitional lane rendered as ran');
     }
-    // Execute the installed renderer, not a reimplementation or an embedded-text check.
-    // Minimal DOM seam proves row construction; browser visibility is checked separately.
     const nodes = new Map();
     const htmlIds = new Set([...builtHtml.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
     function element() {
@@ -1346,7 +1308,6 @@ async function main() {
       createElement: element,
       getElementById(id) { if (!htmlIds.has(id)) return null; if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); },
     };
-    // Exercise the actual audit row renderer and the unified Findings consumer.
     const auditStart = builtHtml.indexOf('function auditVerificationInfo(');
     const auditEnd = builtHtml.indexOf('// ── Auto-load on page open:', auditStart);
     assert(auditStart >= 0 && auditEnd > auditStart, 'audit verification renderer boundaries missing');
@@ -1462,7 +1423,6 @@ async function main() {
     assert(builtHtml.includes('DEFAULT_TAB_ORDER'), 'template: dynamic default tab logic missing');
     assert(builtHtml.includes('id="lane-chips"'), 'template: lane chips container missing');
 
-    // ── Config v2 parse safety: app+profiles blocks must not break the builder ──
     writeFileSync(join(root, '_config.yaml'), [
       'version: 2',
       'base_url: http://127.0.0.1:8001',
@@ -1485,9 +1445,6 @@ async function main() {
     execFileSync(process.execPath, ['build-review.mjs'], { cwd: root, stdio: 'pipe' });
     assert(existsSync(join(root, '_results', 'review.html')), 'config v2: builder failed on app+profiles blocks');
 
-    // ── A scoped run: summary.total and scope.selected_total count the same
-    // thing, so the build must not move one of them. It used to recompute the
-    // summary over every manifest on disk and leave the scope alone. ──
     const scopedDoc = {
       schema_version: '1.0',
       run_id: 'visual-scoped-1',
@@ -1506,8 +1463,6 @@ async function main() {
       `scoped run: ${scoped.tests.length} tests written for a 1-test run — manifests that never ran were invented into it`);
     assert(scoped.summary.stale === 0, 'scoped run: unrun manifests were counted as STALE results of this run');
 
-    // Observed selector drift belongs in Findings; inventory-only STALE does not.
-    // Declaration failures and tool failures must not claim browser evidence.
     const visualFindingsDoc = {
       ...scopedDoc,
       tests: [
@@ -1543,8 +1498,6 @@ async function main() {
     assert(eq(visualAfterProjection, { ...visualFindingsDoc, generated_at: visualAfterProjection.generated_at }),
       'findings: visual producer document was changed beyond the existing generated_at enrichment');
 
-    // ── An unparseable producer document is the only evidence of its own
-    // fault. Report it, do not overwrite it. ──
     writeFileSync(join(root, '_results', 'visual-results.json'), '{ this is not json', 'utf8');
     const onInvalid = spawnSync(process.execPath, ['build-review.mjs'], { cwd: root, encoding: 'utf8' });
     assert(onInvalid.status === 0, 'builder did not survive an invalid visual-results.json');
@@ -1553,8 +1506,6 @@ async function main() {
     assert(/left untouched/.test(onInvalid.stderr), 'the untouched file was not reported');
     assert(existsSync(join(root, '_results', 'review.html')), 'review.html was not built from the fallback');
 
-    // ── Bootstrap (anti-over-correction): with no producer document at all,
-    // the build is the producer of last resort and must still write one. ──
     rmSync(join(root, '_results', 'visual-results.json'));
     execFileSync(process.execPath, ['build-review.mjs'], { cwd: root, stdio: 'pipe' });
     assert(existsSync(join(root, '_results', 'visual-results.json')),
@@ -1563,8 +1514,6 @@ async function main() {
     assert(bootstrapped.tests.length === 2 && bootstrapped.tests.every(t => t.status === 'STALE'),
       'bootstrap: manifests on disk were not written as STALE');
     assert(bootstrapped.summary.total === 2 && bootstrapped.summary.stale === 2, 'bootstrap: summary not derived');
-    // A second build now sees the synthesized contract as input; it must still
-    // distinguish inventory placeholders from results of an actual execution.
     execFileSync(process.execPath, ['build-review.mjs'], { cwd: root, stdio: 'pipe' });
     const bootstrapFindings = JSON.parse(readFileSync(join(root, '_results', 'findings.json'), 'utf8'));
     assert(!bootstrapFindings.findings.some(f => f.origin.lane === 'visual'),
@@ -1604,18 +1553,13 @@ async function main() {
       { Origin: `http://localhost:${port}` })).status === 200, 'fresh trusted session cannot write');
     await checkStaticConfinement(port, root);
     checkStaticOpenRaces();
-    passed = true;
     console.log('review smoke test passed');
     if (options.debug) console.error(log.tail());
   } catch (error) {
-    throw new Error(formatFailure(error, root, port, log));
+    throw new Error(formatFailure(error, options.keepTmp || options.debug ? root : null, port, log));
   } finally {
     if (server) server.kill('SIGTERM');
-    if (root && passed && !options.keepTmp && !options.debug) {
-      rmSync(root, { recursive: true, force: true });
-    } else if (root) {
-      console.error(`review smoke test fixture kept: ${root}`);
-    }
+    if (root) release(root, options);
   }
 }
 

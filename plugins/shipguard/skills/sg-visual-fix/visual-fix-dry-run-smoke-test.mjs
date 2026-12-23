@@ -1,17 +1,3 @@
-#!/usr/bin/env node
-/**
- * ShipGuard visual-fix dry-run smoke test.
- *
- * Deterministic contract test for the dry-run flow:
- * - the fixture fix-manifest.json is a real dashboard-export sample (top-level
- *   action "validate-and-fix" + timestamp; per-test optional boolean flags
- *   redo_entirely / revert_to_before / improve_ui; annotations with normalized
- *   0-1 coordinates, note, and severity defaulting to "critical"),
- * - the generated dry-run plan contains one entry per test with the correct
- *   mode label (validate-and-fix / redo / improve),
- * - no fixture source file the plan-builder could plausibly touch is modified.
- */
-
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { tmpdir } from 'os';
@@ -46,15 +32,12 @@ const TINY_PNG = Buffer.from(
 
 const SOURCE_PAGES = ['login.html', 'dashboard.html', 'settings.html'];
 
-function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'shipguard-visual-fix-smoke-'));
+function createFixture(root) {
   const resultsDir = join(root, 'visual-tests', '_results');
   const screenshotsDir = join(resultsDir, 'screenshots');
   mkdirSync(screenshotsDir, { recursive: true });
   mkdirSync(join(root, 'src', 'pages'), { recursive: true });
 
-  // Fixture project source files — the sentinels the plan-builder could
-  // plausibly touch (candidate files traced from each test's route).
   for (const page of SOURCE_PAGES) {
     writeFileSync(join(root, 'src', 'pages', page), [
       '<!doctype html>',
@@ -69,11 +52,6 @@ function createFixture() {
     writeFileSync(join(screenshotsDir, shot), TINY_PNG);
   }
 
-  // Real dashboard-export sample. action is ALWAYS "validate-and-fix" at the
-  // top level; per-test behavior comes from the three optional boolean flags.
-  // Test-level url is resolved; step urls are raw ({base_url} placeholder).
-  // screenshot paths are relative to visual-tests/_results/ and already
-  // include the screenshots/ prefix.
   writeJson(join(resultsDir, 'fix-manifest.json'), {
     action: 'validate-and-fix',
     timestamp: '2026-07-02T10:00:00.000Z',
@@ -110,7 +88,6 @@ function createFixture() {
             y1: 0.1,
             x2: 0.95,
             y2: 0.9,
-            // severity intentionally omitted: the consumer must default to "critical".
             note: 'Redo this whole panel from scratch: the stat cards are unusable.',
           },
         ],
@@ -131,11 +108,8 @@ function createFixture() {
       },
     ],
   });
-  return root;
 }
 
-// Field-presence assertions on the fixture itself, so contract drift fails
-// the test.
 function assertManifestContract(manifest) {
   assert(manifest.action === 'validate-and-fix', 'manifest action must be "validate-and-fix"');
   assert(
@@ -174,7 +148,6 @@ function assertManifestContract(manifest) {
   assert(improve && (improve.annotations || []).length === 0, 'fixture must include an improve_ui test with no annotations');
 }
 
-// Per-test mode from the optional flags (mirrors SKILL.md Step 1).
 function modeForTest(test) {
   if (test.revert_to_before) return 'revert';
   if (test.redo_entirely) return 'redo';
@@ -197,14 +170,10 @@ function buildPlan(root) {
   ];
 
   for (const test of manifest.tests) {
-    // Screenshot paths are relative to visual-tests/_results/ and already
-    // include the screenshots/ prefix — resolve directly, never prepend.
     const screenshot = join(resultsDir, test.screenshot || '');
     assert(existsSync(screenshot), `missing screenshot: ${screenshot}`);
     const shotStat = statSync(screenshot);
 
-    // Candidate files via the SKILL.md Step 2b method (static HTML route
-    // lookup from the resolved test-level url).
     const routeFile = test.url ? new URL(test.url).pathname.split('/').pop() : '';
     const candidateFiles = routeFile
       ? [join(root, 'src', 'pages', routeFile)].filter(existsSync)
@@ -253,15 +222,13 @@ function assertPlanMode(plan, testId, mode) {
 function main() {
   const options = parseArgs();
   let root = null;
-  let passed = false;
   try {
-    root = createFixture();
+    root = mkdtempSync(join(tmpdir(), 'shipguard-visual-fix-smoke-'));
+    createFixture(root);
 
     const manifest = JSON.parse(readFileSync(join(root, 'visual-tests', '_results', 'fix-manifest.json'), 'utf8'));
     assertManifestContract(manifest);
 
-    // Sentinels INSIDE the fixture project that the plan-builder could
-    // plausibly touch (they are its candidate files).
     const sentinels = SOURCE_PAGES.map((page) => join(root, 'src', 'pages', page));
     const before = sentinels.map(sha256);
 
@@ -288,11 +255,10 @@ function main() {
       assert(plan.includes(join('src', 'pages', page)), `plan missing candidate file for ${page}`);
     }
 
-    passed = true;
     console.log('visual-fix dry-run smoke test passed');
     if (options.debug) console.error(`visual-fix dry-run fixture=${root}`);
   } finally {
-    if (root && passed && !options.keepTmp && !options.debug) {
+    if (root && !options.keepTmp && !options.debug) {
       rmSync(root, { recursive: true, force: true });
     } else if (root) {
       console.error(`visual-fix dry-run fixture kept: ${root}`);
