@@ -1,18 +1,33 @@
 const flag = /^(-[A-Za-z]*[cepE][\s\S]*|--(eval|print|command|execute)(=[\s\S]*)?|-)$/;
 const sign = /--|\/\*|\*\/|\/\/|#|\n/;
-const databases = new Set(['exec', 'prepare', 'query', 'execute', 'executeSql', 'run', 'all', 'get', 'each', 'raw', 'unsafe']);
+const sure = new Set(['prepare', 'query', 'execute', 'executeSql', 'raw', 'unsafe']);
+const vague = new Set(['exec', 'run', 'all', 'get', 'each']);
 const pages = { evaluate: 0, evaluateHandle: 0, evaluateAll: 0, addInitScript: 0, waitForFunction: 0, executeScript: 0, $eval: 1, $$eval: 1 };
-const paged = /page|frame|tab|browser|locator|driver|element|handle|worker/i;
+const shared = new Set(['evaluate', 'executeScript']);
+const paged = new Set(['page', 'frame', 'tab', 'browser', 'locator', 'driver', 'element', 'handle', 'worker']);
+const bases = new Set(['db', 'database', 'conn', 'connection', 'con', 'client', 'pool', 'sql', 'sqlite', 'knex', 'pg', 'mysql', 'session', 'transaction', 'trx', 'tx', 'cursor', 'cur', 'prisma']);
 const contexts = new Set(['runInContext', 'runInNewContext', 'runInThisContext', 'compileFunction', 'Script']);
 const launchers = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'execa', 'execaSync']);
 const same = new Set(['trim', 'trimStart', 'trimEnd', 'toString', 'normalize']);
 
+const merged = (...states) => {
+  const live = states.filter(Boolean);
+  if (!live.length) return null;
+  const result = new Map(live[0]);
+  for (const state of live.slice(1)) {
+    for (const [key, held] of state) {
+      const known = result.get(key);
+      if (known !== held) result.set(key, known ? [...new Set([...known, ...held])] : held);
+    }
+  }
+  return result;
+};
+
 export function programs(ts, file, at) {
   const { text } = file, K = ts.SyntaxKind;
-  const scopes = [{ parent: null, host: 0, class: null, names: {} }], blocks = [[null, null, 0, false]];
-  const classes = [], returns = [], calls = [], sinks = [], names = new Set();
+  const scopes = [], vars = [], defs = [], classes = [], loose = new Set(), returns = [], calls = [], sinks = [], names = new Set();
   const shells = /child_process/.test(text);
-  let scope = 0, block = 0, clock = 0, current = null, owner = null;
+  let scope = null, state = new Map(), frames = [], current = null, owner = null, label = null;
   const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : (table[key] = []));
   const isText = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
   const functional = node => node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
@@ -44,6 +59,74 @@ export function programs(ts, file, at) {
   };
   const named = node => (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNumericLiteral(node) || ts.isPrivateIdentifier(node) ? node.text : null);
 
+  const find = name => {
+    for (let id = scope; id !== null; id = scopes[id].parent) {
+      if (scopes[id].names.has(name)) return { key: scopes[id].names.get(name), inside: scopes[id].host === scopes[scope].host };
+    }
+    return null;
+  };
+  const reference = name => {
+    const found = find(name);
+    if (!found) return { any: [], name };
+    return found.inside ? { var: found.key, defs: state?.get(found.key) ?? [], name } : { var: found.key, name };
+  };
+  const define = bound => { defs.push(bound); return defs.length - 1; };
+  const assign = (name, bound) => {
+    const found = find(name);
+    if (!found) return;
+    const id = define(bound);
+    vars[found.key].defs.push(id);
+    if (!found.inside) vars[found.key].shared = true;
+    else state?.set(found.key, [id]);
+  };
+  const enter = (list, fresh) => {
+    const outer = scope;
+    scopes.push({ parent: outer, host: fresh ? scopes.length : scopes[outer].host, names: new Map() });
+    scope = scopes.length - 1;
+    for (const name of list) {
+      vars.push({ defs: [], shared: false });
+      scopes[scope].names.set(name, vars.length - 1);
+    }
+    return outer;
+  };
+  const bound = (target, found = []) => {
+    if (ts.isIdentifier(target)) found.push(target.text);
+    else target.elements?.forEach(item => { if (item.name) bound(item.name, found); });
+    return found;
+  };
+  const hoisted = (root, found = []) => {
+    const walk = node => {
+      if (ts.isFunctionLike(node) || ts.isClassLike(node)) return;
+      if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped)) node.declarations.forEach(item => bound(item.name, found));
+      ts.forEachChild(node, walk);
+    };
+    ts.forEachChild(root, walk);
+    return found;
+  };
+  const direct = statements => (statements ?? []).flatMap(node => {
+    if (ts.isVariableStatement(node) && node.declarationList.flags & ts.NodeFlags.BlockScoped) return node.declarationList.declarations.flatMap(item => bound(item.name));
+    if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isEnumDeclaration(node)) && node.name) return [node.name.text];
+    if (ts.isImportDeclaration(node) && node.importClause) {
+      const { name, namedBindings: held } = node.importClause;
+      return [name, ...(held ? (ts.isNamespaceImport(held) ? [held.name] : held.elements.map(item => item.name)) : [])].filter(Boolean).map(item => item.text);
+    }
+    return [];
+  });
+  const written = node => {
+    const found = new Set();
+    const target = item => { if (ts.isIdentifier(item)) found.add(item.text); else ts.forEachChild(item, target); };
+    const walk = item => {
+      if (ts.isFunctionLike(item)) return;
+      if (ts.isVariableDeclaration(item)) bound(item.name).forEach(name => found.add(name));
+      if (ts.isBinaryExpression(item) && item.operatorToken.kind >= K.FirstAssignment && item.operatorToken.kind <= K.LastAssignment) target(item.left);
+      if (ts.isForOfStatement(item) || ts.isForInStatement(item)) target(item.initializer);
+      if (ts.isCallExpression(item) && ts.isPropertyAccessExpression(item.expression) && item.expression.name.text === 'push') target(item.expression.expression);
+      ts.forEachChild(item, walk);
+    };
+    walk(node);
+    return found;
+  };
+
   const value = node => {
     if (!node) return null;
     if (isText(node)) return literal(node, node.getStart(file) + 1, node.end - 1);
@@ -65,12 +148,12 @@ export function programs(ts, file, at) {
       return kind === K.BarBarToken || kind === K.QuestionQuestionToken || kind === K.AmpersandAmpersandToken ? { any: [value(node.left), value(node.right)] } : null;
     }
     if (ts.isConditionalExpression(node)) return { any: [value(node.whenTrue), value(node.whenFalse)] };
-    if (ts.isIdentifier(node)) return { ref: node.text, scope, pos: ++clock, block };
-    if (functional(node)) return { function: define(node) };
+    if (ts.isIdentifier(node)) return reference(node.text);
+    if (functional(node)) return { function: keyOf(node) };
     if (ts.isArrayLiteralExpression(node)) return { list: node.elements.map(value) };
     if (ts.isObjectLiteralExpression(node)) {
       return {
-        list: node.properties.map(item => (ts.isPropertyAssignment(item) ? value(item.initializer) : ts.isShorthandPropertyAssignment(item) ? value(item.name) : ts.isMethodDeclaration(item) ? { function: define(item) } : null)),
+        list: node.properties.map(item => (ts.isPropertyAssignment(item) ? value(item.initializer) : ts.isShorthandPropertyAssignment(item) ? value(item.name) : ts.isMethodDeclaration(item) ? { function: keyOf(item) } : null)),
         keys: node.properties.map(item => (item.name ? named(item.name) : null)),
       };
     }
@@ -91,45 +174,34 @@ export function programs(ts, file, at) {
       if (method && name === 'join' && node.arguments.length < 2) return { join: first ? value(first) : { text: ',', runs: [[0, 1, 1, 0]] }, of: value(node.expression.expression) };
       if (method && name === 'concat') return { cat: [node.expression.expression, ...node.arguments].map(value) };
       if (names.has(name)) return { call: value(node.expression) };
-      if (method && (same.has(name) || (/^replace(All)?$/.test(name) && first && isText(first) && !sign.test(first.text)))) return value(node.expression.expression);
+      if (method && same.has(name)) return value(node.expression.expression);
+      if (method && /^replace(All)?$/.test(name)) return first && isText(first) && !sign.test(first.text) ? value(node.expression.expression) : { maybe: value(node.expression.expression) };
     }
     return null;
   };
 
-  const defined = new Map();
-  const define = node => {
-    if (!defined.has(node)) {
-      defined.set(node, returns.length);
-      returns.push([]);
-    }
-    return defined.get(node);
+  const keys = new Map();
+  const keyOf = node => {
+    if (!keys.has(node)) { keys.set(node, returns.length); returns.push([]); }
+    return keys.get(node);
   };
-  const declare = (name, bound, variable = false) => {
-    let id = scope;
-    while (variable && scopes[id].inner) id = scopes[id].parent;
-    own(scopes[id].names, name).push([++clock, block, bound]);
-  };
-  const assign = (name, bound) => {
-    let id = scope;
-    while (id !== null && !Object.hasOwn(scopes[id].names, name)) id = scopes[id].parent;
-    const place = scopes[id ?? 0];
-    own(place.names, name).push([++clock, place.host === scopes[scope].host ? block : 0, bound]);
-  };
-  const bind = (target, bound, put) => {
-    if (ts.isIdentifier(target)) put(target.text, bound);
-    else if (ts.isPropertyAccessExpression(target) && target.expression.kind === K.ThisKeyword && owner !== null) own(classes[owner], target.name.text).push(bound);
+  const bind = (target, held) => {
+    if (ts.isIdentifier(target)) assign(target.text, held);
+    else if (ts.isPropertyAccessExpression(target) && target.expression.kind === K.ThisKeyword && owner !== null) own(classes[owner], target.name.text).push(held);
     else if (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) {
-      if (ts.isIdentifier(target.expression)) assign(target.expression.text, null);
+      if (ts.isPropertyAccessExpression(target)) loose.add(target.name.text);
+      if (ts.isIdentifier(target.expression)) assign(target.expression.text, { maybe: reference(target.expression.text) });
     } else if (ts.isArrayBindingPattern(target) || ts.isObjectBindingPattern(target)) {
       target.elements.forEach((item, index) => {
         if (!item.name) return;
         const key = ts.isArrayBindingPattern(target) ? index : named(item.propertyName ?? item.name);
-        bind(item.name, bound && !item.dotDotDotToken && key !== null ? { any: [{ item: bound, key }, ...(item.initializer ? [value(item.initializer)] : [])] } : null, put);
+        bind(item.name, held && !item.dotDotDotToken && key !== null ? { any: [{ item: held, key }, ...(item.initializer ? [value(item.initializer)] : [])] } : null);
       });
-    } else ts.forEachChild(target, item => { if (ts.isIdentifier(item)) put(item.text, null); });
+    } else ts.forEachChild(target, item => { if (ts.isIdentifier(item)) assign(item.text, null); });
   };
   const flagged = items => items.some(item => ts.isSpreadElement(item) || (ts.isStringLiteralLike(item) && flag.test(item.text)));
   const sink = (node, entry) => { const { line, column } = at(node.getStart(file)); sinks.push({ ...entry, at: [line, column] }); };
+  const list = (node, items) => { if (flagged(items)) sink(node, { argv: items.map(value), input: null, unproven: true }); };
   const call = node => {
     const args = node.arguments ?? [];
     const method = ts.isPropertyAccessExpression(node.expression);
@@ -137,128 +209,198 @@ export function programs(ts, file, at) {
     const local = names.has(name);
     if (local) calls.push({ callee: value(node.expression), args: args.map(value), named: {} });
     if (!args.length) return;
-    const receiver = method ? node.expression.expression.getText(file).slice(-60) : '';
-    if (method && databases.has(name)) sink(node, { language: 'sql', of: value(args[0]) });
-    if (method && Object.hasOwn(pages, name) && args[pages[name]] && (name !== 'evaluate' || paged.test(receiver))) sink(node, { language: 'javascript', of: value(args[pages[name]]) });
+    let held = method ? node.expression.expression : null;
+    if (held && name === 'push' && ts.isIdentifier(held)) assign(held.text, { list: [{ spread: reference(held.text) }, ...args.map(value)] });
+    if (held && ts.isRegularExpressionLiteral(held)) return;
+    if (held && ts.isCallExpression(held)) held = held.expression;
+    const receiver = held ? (ts.isPropertyAccessExpression(held) ? held.name.text : ts.isIdentifier(held) ? held.text : '') : '';
+    const words = (receiver.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? []).map(word => word.toLowerCase());
+    const based = words.some(word => bases.has(word));
+    const process = method ? /^(cp|child_?process)$/i.test(receiver) : !local;
+    if (method && !process && (sure.has(name) || vague.has(name))) sink(node, { language: 'sql', of: value(args[0]), strict: !based, unproven: vague.has(name) && !based });
+    if (method && Object.hasOwn(pages, name) && args[pages[name]]) sink(node, { language: 'javascript', of: value(args[pages[name]]), unproven: shared.has(name) && !words.some(word => paged.has(word)) });
     if ((contexts.has(name) && (method || !local)) || (!method && !local && name === 'eval')) sink(node, { language: 'javascript', of: value(args[0]) });
     if (!method && name === 'Function') sink(node, { language: 'javascript', of: value(args.at(-1)) });
-    if (shells && !local && (name === 'execSync' || (!method && name === 'exec'))) sink(node, { language: 'shell', of: value(args[0]) });
-    const lists = args.filter(item => ts.isArrayLiteralExpression(item));
-    if (launchers.has(name) || flagged([...args, ...lists.flatMap(item => [...item.elements])])) {
+    if (shells && process && (name === 'execSync' || name === 'exec')) sink(node, { language: 'shell', of: value(args[0]) });
+    if (launchers.has(name) && process) {
       const options = args.find(item => ts.isObjectLiteralExpression(item));
       const input = options?.properties.find(item => ts.isPropertyAssignment(item) && item.name.getText(file) === 'input');
-      sink(node, { argv: args.filter(item => item !== options).map((item, k) => (k ? { spread: value(item) } : value(item))), input: input ? value(input.initializer) : null });
-    }
+      sink(node, { argv: args.slice(0, 2).filter(item => item !== options).map((item, k) => (k ? { spread: value(item) } : value(item))), input: input ? value(input.initializer) : null });
+    } else if (ts.isStringLiteralLike(args[0]) && args[1] && ts.isArrayLiteralExpression(args[1]) && flagged([...args[1].elements])) {
+      sink(node, { argv: [value(args[0]), { spread: value(args[1]) }], input: null, unproven: true });
+    } else list(node, [...args]);
   };
 
-  const nested = (node, statement, branch, exclusive = false) => {
-    if (!node) return;
-    const outer = block;
-    blocks.push([outer, statement.pos, branch, exclusive]);
-    block = blocks.length - 1;
-    visit(node);
-    block = outer;
+  const branch = (from, run) => {
+    state = from && new Map(from);
+    run();
+    return state;
   };
-  const within = (extra, run) => {
-    const outer = scope;
-    scopes.push({ parent: outer, host: scopes[outer].host, class: null, names: {}, ...extra });
-    scope = scopes.length - 1;
+  const block = (statements, run) => {
+    const outer = enter(direct(statements));
+    hoist(statements);
     run();
     scope = outer;
   };
   const hoist = statements => {
-    for (const item of statements ?? []) if (ts.isFunctionDeclaration(item) && item.name) own(scopes[scope].names, item.name.text).push([0, block, { function: define(item) }]);
+    for (const item of statements ?? []) if (ts.isFunctionDeclaration(item) && item.name) assign(item.name.text, { function: keyOf(item) });
   };
-  const enter = node => {
-    const key = define(node), saved = [block, current, owner];
+  const visitAll = items => { for (const item of items ?? []) visit(item); };
+  const perform = node => {
+    const key = keyOf(node), saved = [state, frames, current, owner, label];
     if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) owner = null;
-    within({ host: scopes.length }, () => {
-      blocks.push([null, null, 0, false]);
-      block = blocks.length - 1;
-      current = key;
-      node.parameters?.forEach((item, index) => {
-        if (item.initializer) visit(item.initializer);
-        if (!ts.isIdentifier(item.name) || item.dotDotDotToken) {
-          bind(item.name, item.dotDotDotToken ? null : { param: key, index, name: String(index) }, declare);
-          return;
-        }
-        const received = { param: key, index, name: item.name.text };
-        declare(item.name.text, item.initializer ? { any: [received, value(item.initializer)] } : received);
-      });
-      if (node.body && ts.isBlock(node.body)) {
-        hoist(node.body.statements);
-        node.body.statements.forEach(visit);
-      } else if (node.body) {
-        visit(node.body);
-        returns[key].push(value(node.body));
-      }
+    const inner = node.body && ts.isBlock(node.body) ? node.body.statements : null;
+    const outer = enter([...(node.parameters ?? []).flatMap(item => bound(item.name)), ...(node.body ? hoisted(node.body) : []), ...direct(inner)], true);
+    [state, frames, current, label] = [new Map(), [], key, null];
+    node.parameters?.forEach((item, index) => {
+      if (item.initializer) visit(item.initializer);
+      const received = item.dotDotDotToken ? null : { param: key, index, name: ts.isIdentifier(item.name) ? item.name.text : String(index) };
+      bind(item.name, received && item.initializer ? { any: [received, value(item.initializer)] } : received);
     });
-    [block, current, owner] = saved;
+    if (inner) { hoist(inner); visitAll(inner); } else if (node.body) {
+      visit(node.body);
+      returns[key].push(value(node.body));
+    }
+    scope = outer;
+    [state, frames, current, owner, label] = saved;
+  };
+  const loop = node => {
+    const mark = label;
+    label = null;
+    const { initializer } = node;
+    const outer = enter(initializer && ts.isVariableDeclarationList(initializer) && initializer.flags & ts.NodeFlags.BlockScoped ? initializer.declarations.flatMap(item => bound(item.name)) : []);
+    const each = ts.isForOfStatement(node) || ts.isForInStatement(node);
+    if (each) visit(node.expression);
+    else if (ts.isForStatement(node) && initializer) visit(initializer);
+    const around = [];
+    for (const name of written(node)) {
+      const found = find(name);
+      if (!found?.inside || !state) continue;
+      const phi = { any: [{ var: found.key, defs: state.get(found.key) ?? [] }] };
+      const id = define(phi);
+      vars[found.key].defs.push(id);
+      state.set(found.key, [id]);
+      around.push([found.key, id, phi]);
+    }
+    const test = ts.isForStatement(node) ? node.condition : each ? null : node.expression;
+    const endless = ts.isForStatement(node) ? !test : test?.kind === K.TrueKeyword;
+    if (test && !ts.isDoStatement(node)) visit(test);
+    const before = state && new Map(state);
+    const frame = { label: mark, loop: true, breaks: [], continues: [] };
+    frames.push(frame);
+    if (each) {
+      const target = ts.isVariableDeclarationList(initializer) ? initializer.declarations[0].name : initializer;
+      bind(target, ts.isForOfStatement(node) ? { item: value(node.expression), each: true } : null);
+    }
+    visit(node.statement);
+    frames.pop();
+    state = merged(state, ...frame.continues);
+    if (ts.isDoStatement(node)) visit(test);
+    if (node.incrementor) visit(node.incrementor);
+    for (const [key, id, phi] of state ? around : []) phi.any.push({ var: key, defs: (state.get(key) ?? []).filter(item => item !== id) });
+    state = merged(endless ? null : ts.isDoStatement(node) ? state : before, ...frame.breaks);
+    scope = outer;
+  };
+  const jump = (node, kind) => {
+    const frame = frames.findLast(item => (node.label ? item.label === node.label.text : item.loop || (kind === 'breaks' && item.cases)));
+    frame?.[kind].push(state);
+    state = null;
   };
   function visit(node) {
     if (ts.isClassLike(node)) {
       const outer = owner;
+      node.heritageClauses?.forEach(visit);
       classes.push({});
       const id = classes.length - 1;
-      if (node.name) declare(node.name.text, { owner: id });
+      if (node.name) assign(node.name.text, { owner: id });
       owner = id;
       for (const item of node.members) {
         const key = item.name ? named(item.name) : null;
-        if (key && ts.isMethodDeclaration(item)) own(classes[id], key).push({ function: define(item) });
+        if (key && ts.isMethodDeclaration(item)) own(classes[id], key).push({ function: keyOf(item) });
         if (key && ts.isPropertyDeclaration(item) && item.initializer) own(classes[id], key).push(value(item.initializer));
       }
       node.members.forEach(visit);
       owner = outer;
-      return;
-    }
-    if (ts.isFunctionLike(node)) { enter(node); return; }
-    if (ts.isIfStatement(node)) {
+    } else if (ts.isFunctionLike(node)) perform(node);
+    else if (ts.isIfStatement(node)) {
       visit(node.expression);
-      nested(node.thenStatement, node, 0, true);
-      nested(node.elseStatement, node, 1, true);
-      return;
-    }
-    if (ts.isBlock(node) || ts.isCaseBlock(node) || ts.isModuleBlock(node)) {
-      within({ inner: true }, () => { hoist(node.statements); ts.forEachChild(node, visit); });
-      return;
-    }
-    if (ts.isIterationStatement(node, false)) {
-      within({ inner: true }, () => {
-        if (ts.isForOfStatement(node) || ts.isForInStatement(node)) {
-          visit(node.expression);
-          const target = ts.isVariableDeclarationList(node.initializer) ? node.initializer.declarations[0].name : node.initializer;
-          bind(target, ts.isForOfStatement(node) ? { item: value(node.expression), each: true } : null, ts.isVariableDeclarationList(node.initializer) ? declare : assign);
-        } else ts.forEachChild(node, item => { if (item !== node.statement) visit(item); });
-        nested(node.statement, node, 0);
+      const from = state;
+      state = merged(branch(from, () => visit(node.thenStatement)), branch(from, () => { if (node.elseStatement) visit(node.elseStatement); }));
+    } else if (ts.isBlock(node) || ts.isModuleBlock(node)) block(node.statements, () => visitAll(node.statements));
+    else if (ts.isIterationStatement(node, false)) loop(node);
+    else if (ts.isLabeledStatement(node)) {
+      label = node.label.text;
+      const frame = { label, breaks: [], continues: [] };
+      if (!ts.isIterationStatement(node.statement, false)) { frames.push(frame); label = null; }
+      visit(node.statement);
+      if (frames.at(-1) === frame) frames.pop();
+      state = merged(state, ...frame.breaks);
+    } else if (ts.isSwitchStatement(node)) {
+      visit(node.expression);
+      const from = state, frame = { label: null, cases: true, breaks: [], continues: [] };
+      frames.push(frame);
+      block(node.caseBlock.clauses.flatMap(item => [...item.statements]), () => {
+        const start = state;
+        for (const clause of node.caseBlock.clauses) {
+          state = merged(start, state);
+          if (clause.expression) visit(clause.expression);
+          visitAll(clause.statements);
+        }
       });
-      return;
-    }
-    if (ts.isTryStatement(node)) {
-      nested(node.tryBlock, node, 0);
-      if (node.catchClause) {
-        within({ inner: true }, () => {
-          if (node.catchClause.variableDeclaration) bind(node.catchClause.variableDeclaration.name, null, declare);
-          nested(node.catchClause.block, node, 1);
-        });
+      frames.pop();
+      state = merged(state, node.caseBlock.clauses.some(ts.isDefaultClause) ? null : from, ...frame.breaks);
+    } else if (ts.isTryStatement(node)) {
+      const from = state, mark = defs.length;
+      const body = branch(from, () => visit(node.tryBlock));
+      const within = from && new Map(from);
+      for (const name of from ? written(node.tryBlock) : []) {
+        const found = find(name);
+        if (found?.inside) within.set(found.key, [...new Set([...(from.get(found.key) ?? []), ...vars[found.key].defs.filter(id => id >= mark)])]);
       }
-      if (node.finallyBlock) visit(node.finallyBlock);
-      return;
+      const caught = node.catchClause ? branch(within, () => {
+        const target = node.catchClause.variableDeclaration?.name;
+        const outer = enter(target ? bound(target) : []);
+        visit(node.catchClause.block);
+        scope = outer;
+      }) : null;
+      state = merged(body, caught);
+      if (node.finallyBlock) {
+        const alive = state;
+        state = merged(alive, within);
+        visit(node.finallyBlock);
+        if (!alive) state = null;
+      }
+    } else if (ts.isBreakStatement(node)) jump(node, 'breaks');
+    else if (ts.isContinueStatement(node)) jump(node, 'continues');
+    else if (ts.isThrowStatement(node)) { visit(node.expression); state = null; } else if (ts.isReturnStatement(node)) {
+      if (node.expression) {
+        visit(node.expression);
+        if (current !== null && state) returns[current].push(value(node.expression));
+      }
+      state = null;
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === K.PlusToken) {
+      const parts = [];
+      let left = node;
+      for (; ts.isBinaryExpression(left) && left.operatorToken.kind === K.PlusToken; left = left.left) parts.push(left.right);
+      visit(left);
+      visitAll(parts.reverse());
+    } else {
+      ts.forEachChild(node, visit);
+      after(node);
     }
-    ts.forEachChild(node, visit);
+  }
+  const after = node => {
     if (ts.isVariableDeclaration(node)) {
-      if (node.initializer) bind(node.name, value(node.initializer), (name, bound) => declare(name, bound, !(node.parent.flags & ts.NodeFlags.BlockScoped)));
-      else if (ts.isIdentifier(node.name)) own(scopes[scope].names, node.name.text);
-      if (scope === 0 && node.initializer && ts.isStringLiteralLike(node.initializer)) sink(node, { language: 'sql', of: value(node.initializer), unproven: true });
-    } else if (ts.isImportClause(node) || ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) {
-      if (node.name) declare(node.name.text, null);
+      if (node.initializer) bind(node.name, value(node.initializer));
+      if (scopes[scope].parent === null && node.initializer && ts.isStringLiteralLike(node.initializer)) sink(node, { language: 'sql', of: value(node.initializer), unproven: true });
     } else if (ts.isBinaryExpression(node) && node.operatorToken.kind >= K.FirstAssignment && node.operatorToken.kind <= K.LastAssignment) {
       const kind = node.operatorToken.kind;
-      bind(node.left, kind === K.EqualsToken ? value(node.right) : kind === K.PlusEqualsToken ? { cat: [value(node.left), value(node.right)] } : null, assign);
-    } else if (ts.isReturnStatement(node) && node.expression && current !== null) returns[current].push(value(node.expression));
-    else if (ts.isCallExpression(node) || ts.isNewExpression(node)) call(node);
-    else if (ts.isArrayLiteralExpression(node) && flagged([...node.elements])) sink(node, { argv: node.elements.map(value), input: null });
-  }
+      bind(node.left, kind === K.EqualsToken ? value(node.right) : kind === K.PlusEqualsToken ? { cat: [value(node.left), value(node.right)] } : null);
+    } else if (ts.isCallExpression(node) || ts.isNewExpression(node)) call(node);
+    else if (ts.isArrayLiteralExpression(node)) list(node, [...node.elements]);
+  };
+  enter([...hoisted(file), ...direct(file.statements)], true);
   hoist(file.statements);
-  ts.forEachChild(file, visit);
-  return sinks.length ? { scopes, blocks, classes, returns, calls, sinks } : null;
+  visitAll(file.statements);
+  return sinks.length ? { vars, defs, classes, loose: [...loose], returns, calls, sinks } : null;
 }

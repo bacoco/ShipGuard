@@ -3,9 +3,38 @@ const DEPTH = 1500;
 const STEPS = 100000;
 const TOTAL = 1500000;
 
+function aligned(item) {
+  if (!item.chunks.every(Boolean)) return item;
+  const text = item.chunks.map(chunk => chunk.text).join('');
+  const margins = text.split('\n').filter(line => /[^ \t]/.test(line)).map(line => /^[ \t]*/.exec(line)[0].length);
+  const margin = Math.min(...(margins.length < 5000 ? margins : [0]));
+  if (!margin || margin === Infinity) return item;
+  const chunks = [];
+  let column = 0;
+  for (const chunk of item.chunks) {
+    const points = [...chunk.text], place = index => {
+      const run = chunk.runs.findLast(entry => entry[0] <= index) ?? chunk.runs[0];
+      return [run[1], run[2] + (run[3] ? index - run[0] : 0), run[3]];
+    };
+    const starts = new Set(chunk.runs.map(run => run[0])), runs = [];
+    let kept = '', count = 0, jump = true;
+    points.forEach((point, index) => {
+      const gone = point !== '\n' && column < margin;
+      column = point === '\n' ? 0 : column + 1;
+      if (gone) { jump = true; return; }
+      if (jump || starts.has(index)) runs.push([count, ...place(index)]);
+      jump = false;
+      kept += point;
+      count++;
+    });
+    if (count) chunks.push({ text: kept, runs });
+  }
+  return { ...item, chunks };
+}
+
 const hole = { chunks: [null], doubt: false };
 
-export function follow({ scopes, blocks, classes, returns, calls }) {
+export function follow({ vars, defs, classes, loose, returns, calls }) {
   const active = new Set();
   let steps = 0, total = 0, cut = false;
   const spent = (size = 1) => {
@@ -21,54 +50,25 @@ export function follow({ scopes, blocks, classes, returns, calls }) {
     try { return compute(); } finally { active.delete(key); }
   };
   const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : []);
-  const contains = (outer, inner) => {
-    for (let id = inner; id !== null; id = blocks[id][0]) if (id === outer) return true;
-    return false;
-  };
-  const chain = id => { const found = []; for (; id !== null; id = blocks[id][0]) found.unshift(blocks[id]); return found; };
-  const exclusive = (left, right) => {
-    if (contains(left, right) || contains(right, left)) return false;
-    const a = chain(left), b = chain(right);
-    const k = a.findIndex((item, index) => item !== b[index]);
-    return Boolean(a[k] && b[k] && a[k][3] && a[k][1] === b[k][1]);
-  };
-  const lookup = (name, scope) => {
-    for (let id = scope; id !== null; id = scopes[id].parent) {
-      if ((id === scope || scopes[id].class === null) && Object.hasOwn(scopes[id].names, name)) return id;
-    }
-    return null;
-  };
-  const reaching = ({ ref, scope, pos, block }) => {
-    const id = lookup(ref, scope);
-    if (id === null) return { found: [], doubt: false };
-    const all = scopes[id].names[ref];
-    if (scopes[id].host !== scopes[scope].host) return { found: all, doubt: all.length > 1 };
-    const found = [], kept = new Set();
-    for (let k = all.length - 1; k >= 0; k--) {
-      const [at, inside] = all[k];
-      if (at >= pos || exclusive(inside, block)) continue;
-      if (![...kept].some(other => contains(other, inside))) found.push(all[k]);
-      kept.add(inside);
-      if (contains(inside, block)) return { found, doubt: false };
-    }
-    return found.length ? { found, doubt: false } : { found: all, doubt: true };
-  };
   const doubted = (list, doubt) => (doubt ? list.map(item => ({ ...item, doubt: true })) : list);
   const values = (list, depth) => list.flatMap(item => settle(item, depth + 1));
 
+  const outside = new Set(loose);
   const byMember = new Map();
   classes.forEach((members, id) => {
     for (const name of Object.keys(members)) byMember.set(name, [...(byMember.get(name) ?? []), id]);
   });
   const member = (name, id, depth, doubt) => guarded(`${id}.${name}`, depth, () => {
     const list = own(classes[id], name);
-    return doubted(values(list, depth), doubt || list.length > 1);
+    return doubted(values(list, depth), doubt || list.length > 1 || outside.has(name));
   });
   const targets = (node, depth) => {
-    if (node.ref !== undefined) {
-      const { found, doubt } = reaching(node);
-      return found.flatMap(([at, , value]) => guarded(`${node.ref}@${at}`, depth, () => doubted(settle(value, depth + 1), doubt)));
+    if (node.var !== undefined) {
+      const { defs: all, shared } = vars[node.var];
+      const doubt = shared || (!node.defs && all.length > 1);
+      return (node.defs ?? all).flatMap(id => guarded(`=${id}`, depth, () => doubted(settle(defs[id], depth + 1), doubt)));
     }
+    if (node.maybe !== undefined) return doubted(settle(node.maybe, depth + 1), true);
     if (node.attr !== undefined) {
       if (node.class !== undefined && Object.hasOwn(classes[node.class], node.attr)) return member(node.attr, node.class, depth, false);
       const owner = node.of ? settle(node.of, depth + 1).find(item => item.node?.owner !== undefined) : null;
@@ -99,7 +99,7 @@ export function follow({ scopes, blocks, classes, returns, calls }) {
     return index in list ? doubted(settle(list[index], depth + 1), doubt) : [{ node: null, doubt }];
   };
   const settle = (node, depth) => {
-    if (!node || node.text !== undefined || node.list || node.cat || node.join !== undefined || node.function !== undefined || node.owner !== undefined) return [{ node, doubt: false }];
+    if (!node || node.text !== undefined || node.list || node.cat || node.join !== undefined || node.dedent !== undefined || node.function !== undefined || node.owner !== undefined) return [{ node, doubt: false }];
     if (node.spread !== undefined) return [{ node: null, doubt: false }];
     const found = targets(node, depth);
     spent(found.length);
@@ -149,6 +149,7 @@ export function follow({ scopes, blocks, classes, returns, calls }) {
     if (depth > DEPTH || spent()) { cut = true; return [hole]; }
     return settle(node, depth).flatMap(({ node: held, doubt }) => {
       if (held?.text !== undefined) return [{ chunks: [held], doubt }];
+      if (held?.dedent !== undefined) return doubted(texts(held.dedent, depth + 1).map(aligned), doubt);
       if (held?.cat) return doubted(joined(held.cat, depth), doubt);
       if (held?.join === undefined) return [{ chunks: [null], doubt }];
       const found = lists(held.of, depth + 1).flatMap(({ items, doubt: unsure }) => doubted(joined(items.flatMap((item, k) => (k ? [held.join, item] : [item])), depth), doubt || unsure));

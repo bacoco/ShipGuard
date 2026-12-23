@@ -82,7 +82,11 @@ export async function analyze(text, extension) {
   };
   visit(file);
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  const tables = programs(ts, file, at);
+  let tables;
+  try { tables = programs(ts, file, at); } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    tables = { lost: true };
+  }
   return { status: findings.length ? 'violations' : 'clean', findings, inventory, programs: tables ? embedded.read(tables) : [] };
 }
 

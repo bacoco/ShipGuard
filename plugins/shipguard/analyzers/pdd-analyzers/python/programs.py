@@ -1,22 +1,65 @@
 import ast
 import io
 import re
+import sys
 from bisect import bisect_right
 
 PREFIX = re.compile(r"([A-Za-z]*)('''|\"\"\"|'|\")")
 ESCAPE = re.compile(r"\\(\n|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|N\{[^}]*\}|[0-7]{1,3}|[\\'\"abfnrtv])")
 FLAG = re.compile(r"-[A-Za-z]*[cepE].*|--(eval|print|command|execute)(=.*)?|-", re.DOTALL)
 SIGNS = re.compile(r"--|/\*|\*/|//|#|\n")
-PAGES = re.compile(r"page|frame|tab|browser|locator|driver|element|handle|worker", re.IGNORECASE)
+WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+PAGES = {"page", "frame", "tab", "browser", "locator", "driver", "element", "handle", "worker"}
+BASES = {"db", "database", "conn", "connection", "con", "cur", "cursor", "connect", "sql", "sqlite", "engine", "session", "transaction", "tx", "pool", "stmt"}
 DATABASE = {"execute", "executemany", "executescript"}
 PAGE = {"evaluate": 0, "evaluate_handle": 0, "evaluate_all": 0, "add_init_script": 0, "wait_for_function": 0,
         "execute_script": 0, "execute_async_script": 0, "eval_on_selector": 1, "eval_on_selector_all": 1}
-PASSING = {"compile", "dedent", "cleandoc", "which", "str", "Path", "text"}
-SAME = {"strip", "lstrip", "rstrip", "format", "format_map", "encode", "expandtabs"}
+SHARED_PAGE = {"evaluate", "execute_script"}
+PASSING = {"cleandoc", "which", "str", "Path", "text"}
+SAME = {"format", "format_map", "encode", "expandtabs"}
+LAUNCHERS = {"run", "Popen", "call", "check_call", "check_output"}
+REPLACING = {"execl": 1, "execlp": 1, "execv": 1, "execvp": 1, "spawnl": 2, "spawnlp": 2, "spawnv": 2, "spawnvp": 2}
 LOST = {"lost": True}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 LOOPS = (ast.For, ast.AsyncFor, ast.While)
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+EXACT = sys.version_info >= (3, 12)
+
+
+def stored(nodes):
+    names, outer, queue = set(), set(), list(nodes)
+    while queue:
+        node = queue.pop()
+        if isinstance(node, (ast.Global, ast.Nonlocal)):
+            outer.update(node.names)
+        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            names.add(node.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
+        elif isinstance(node, FUNCTIONS + (ast.ClassDef,)):
+            names.add(getattr(node, "name", None))
+            queue.extend(getattr(node, "decorator_list", []))
+            continue
+        elif isinstance(node, COMPREHENSIONS):
+            continue
+        elif isinstance(node, ast.ExceptHandler) or type(node).__name__ in ("MatchAs", "MatchStar", "MatchMapping"):
+            names.add(getattr(node, "name", None) or getattr(node, "rest", None))
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("append", "extend"):
+            names.add(getattr(node.func.value, "id", None))
+        queue.extend(ast.iter_child_nodes(node))
+    return names - outer - {None}
+
+
+def merged(*states):
+    states = [state for state in states if state is not None]
+    if not states:
+        return None
+    result = dict(states[0])
+    for state in states[1:]:
+        for name, held in state.items():
+            if result.get(name) is not held:
+                result[name] = tuple(dict.fromkeys(result.get(name, ()) + held))
+    return result
 
 
 class Reader:
@@ -26,12 +69,12 @@ class Reader:
         self.starts = [0]
         for line in lines:
             self.starts.append(self.starts[-1] + len(line))
-        self.scopes = [{"parent": None, "host": 0, "class": None, "names": {}}]
-        self.blocks = [[None, None, 0, False]]
-        self.classes, self.returns, self.calls, self.sinks = [], [], [], []
-        self.clock, self.block, self.scope, self.function = 0, 0, 0, None
         self.names = {node.name for node in ast.walk(tree) if isinstance(node, FUNCTIONS[:2])}
-        self.visit(tree)
+        self.scopes, self.vars, self.defs = [], [], []
+        self.classes, self.loose, self.returns, self.calls, self.sinks = [], set(), [], [], []
+        self.scope, self.function, self.state, self.loops, self.blind = None, None, {}, [], 0
+        self.enter(stored(tree.body), host=0)
+        self.each(tree.body)
 
     def offset(self, line, column):
         if not self.wide[line - 1]:
@@ -70,8 +113,8 @@ class Reader:
         while cursor < end:
             opening = PREFIX.match(self.text, cursor)
             if not opening:
-                if self.text[cursor] == "#":
-                    cursor = self.text.find("\n", cursor)
+                if self.text[cursor:cursor + 1] == "#":
+                    cursor = self.text.find("\n", cursor) % (end + 1)
                 cursor += 1
                 continue
             prefix, quote = opening.group(1).lower(), opening.group(2)
@@ -123,10 +166,16 @@ class Reader:
 
     def value(self, node):
         if isinstance(node, ast.Constant):
-            return self.literals(node, [node.value])[0] if isinstance(node.value, str) else None
+            return self.literals(node, [node.value])[0] if isinstance(node.value, str) and not self.blind else None
         if isinstance(node, ast.JoinedStr):
+            if self.blind:
+                return None
             chunks = iter(self.literals(node, [part.value for part in node.values if isinstance(part, ast.Constant)]))
-            return {"cat": [next(chunks) if isinstance(part, ast.Constant) else self.value(part.value) if part.format_spec is None else None for part in node.values]}
+            hidden = not EXACT and node.lineno != node.end_lineno
+            self.blind += hidden
+            found = {"cat": [next(chunks) if isinstance(part, ast.Constant) else self.value(part.value) if part.format_spec is None and part.conversion < 0 else None for part in node.values]}
+            self.blind -= hidden
+            return found
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
             parts = []
             while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
@@ -136,8 +185,7 @@ class Reader:
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mod, ast.Mult)):
             return self.value(node.left)
         if isinstance(node, ast.Name):
-            self.clock += 1
-            return {"ref": node.id, "scope": self.scope, "pos": self.clock, "block": self.block}
+            return self.reference(node.id)
         if isinstance(node, ast.IfExp):
             return {"any": [self.value(node.body), self.value(node.orelse)]}
         if isinstance(node, ast.BoolOp):
@@ -153,10 +201,13 @@ class Reader:
             return self.value(node.value)
         if isinstance(node, ast.Subscript):
             key = getattr(node.slice, "value", node.slice) if type(node.slice).__name__ == "Index" else node.slice
-            return {"item": self.value(node.value), "key": key.value if isinstance(key, ast.Constant) and isinstance(key.value, (str, int)) else None}
+            sign = -1 if isinstance(key, ast.UnaryOp) and isinstance(key.op, ast.USub) else 1
+            key = key.operand if sign < 0 else key
+            found = key.value if isinstance(key, ast.Constant) and isinstance(key.value, (str, int)) else None
+            return {"item": self.value(node.value), "key": -found if sign < 0 and isinstance(found, int) else found if sign > 0 else None}
         if isinstance(node, ast.Attribute):
             if node.attr == "executable" and getattr(node.value, "id", None) == "sys":
-                return {"text": "python3", "runs": [[0, node.lineno, 1, 0]]}
+                return {"text": "python3", "runs": [[0, 1, 1, 0]]}
             return self.member(node)
         if isinstance(node, ast.Call):
             name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
@@ -165,11 +216,18 @@ class Reader:
                 return {"join": self.value(node.func.value), "of": self.value(node.args[0])}
             if name in self.names:
                 return {"call": self.value(node.func)}
+            if name == "dedent" and node.args:
+                return {"dedent": self.value(node.args[0])}
+            if name == "compile" and not method and node.args:
+                return self.value(node.args[0])
             if name in PASSING and node.args:
                 return self.value(node.args[0])
-            if method and (name in SAME or (name == "replace" and node.args and isinstance(node.args[0], ast.Constant)
-                                            and isinstance(node.args[0].value, str) and not SIGNS.search(node.args[0].value))):
+            if method and (name in SAME or (name in ("strip", "lstrip", "rstrip") and not node.args)):
                 return self.value(node.func.value)
+            if method and name in ("strip", "lstrip", "rstrip", "replace"):
+                first = node.args[0].value if node.args and isinstance(node.args[0], ast.Constant) else None
+                kept = name == "replace" and isinstance(first, str) and not SIGNS.search(first)
+                return self.value(node.func.value) if kept else {"maybe": self.value(node.func.value)}
         return None
 
     def member(self, node):
@@ -181,17 +239,55 @@ class Reader:
             return {"attr": node.attr, "class": self.scopes[scope]["class"]} if scope is not None else None
         return {"attr": node.attr, "of": self.value(node.value)} if owner else None
 
+    def enter(self, names, host=None, owner=None):
+        outer = self.scope
+        self.scopes.append({"parent": outer, "host": len(self.scopes) if host is None else host, "class": owner, "names": {}})
+        self.scope = len(self.scopes) - 1
+        for name in names:
+            self.declare(name)
+        return outer
+
+    def declare(self, name):
+        self.vars.append({"defs": [], "shared": False})
+        self.scopes[self.scope]["names"][name] = len(self.vars) - 1
+
+    def find(self, name, scope=None):
+        first = scope = self.scope if scope is None else scope
+        while scope is not None:
+            held = self.scopes[scope]
+            if name in held["names"] and (scope == first or held["class"] is None):
+                return held["names"][name], held["host"] == self.scopes[self.scope]["host"]
+            scope = held["parent"]
+        return None, False
+
+    def reference(self, name):
+        key, own = self.find(name)
+        if key is None:
+            return {"any": [], "name": name}
+        return {"var": key, "defs": list((self.state or {}).get(key, ())), "name": name} if own else {"var": key, "name": name}
+
     def bind(self, target, value):
-        self.clock += 1
         if isinstance(target, str):
-            scope = self.scope if target not in self.scopes[self.scope].get("outer", ()) else 0
-            self.scopes[scope]["names"].setdefault(target, []).append([self.clock, self.block if scope == self.scope else 0, value])
+            key, own = self.find(target)
+            if key is None:
+                return
+            self.defs.append(value)
+            self.vars[key]["defs"].append(len(self.defs) - 1)
+            if not own:
+                self.vars[key]["shared"] = True
+            elif self.state is not None:
+                self.state[key] = (len(self.defs) - 1,)
         elif isinstance(target, ast.Name):
             self.bind(target.id, value)
         elif isinstance(target, ast.Attribute):
             held = self.member(target)
             if held and "class" in held:
                 self.classes[held["class"]].setdefault(target.attr, []).append(value)
+            else:
+                self.loose.add(target.attr)
+        elif isinstance(target, ast.Subscript):
+            if isinstance(target.value, ast.Name):
+                self.bind(target.value, {"maybe": self.value(target.value)})
         elif isinstance(target, ast.Starred):
             self.bind(target.value, None)
         elif isinstance(target, (ast.Tuple, ast.List)):
@@ -199,148 +295,223 @@ class Reader:
             for index, item in enumerate(target.elts):
                 self.bind(item, {"item": value, "key": index} if value and exact else None)
 
-    def nested(self, nodes, statement, branch, exclusive=False):
-        outer = self.block
-        self.blocks.append([outer, id(statement) % 2 ** 48, branch, exclusive])
-        self.block = len(self.blocks) - 1
+    def branch(self, state, nodes):
+        self.state = None if state is None else dict(state)
+        self.each(nodes)
+        return self.state
+
+    def each(self, nodes):
         for node in nodes:
             self.visit(node)
-        self.block = outer
-
-    def enter(self, **extra):
-        outer = self.scope
-        self.scopes.append({"parent": outer, "host": self.scopes[outer]["host"], "class": None, "names": {}, **extra})
-        self.scope = len(self.scopes) - 1
-        return outer
 
     def visit(self, node):
-        if isinstance(node, FUNCTIONS):
-            self.define(node)
-            return
-        if isinstance(node, ast.ClassDef):
-            self.classes.append({})
-            for item in node.decorator_list + node.bases:
-                self.visit(item)
-            own = len(self.classes) - 1
-            outer = self.enter(**{"class": own})
-            for item in node.body:
-                self.visit(item)
-            for name, values in self.scopes[self.scope]["names"].items():
-                self.classes[own].setdefault(name, []).extend(value for _, _, value in values)
-            self.scope = outer
-            self.bind(node.name, {"owner": own})
-            return
-        if isinstance(node, COMPREHENSIONS):
-            outer = self.enter()
-            for part in node.generators:
-                self.visit(part.iter)
-                self.bind(part.target, {"item": self.value(part.iter), "each": True})
-                for test in part.ifs:
-                    self.visit(test)
-            for part in ([node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]):
-                self.visit(part)
-            self.scope = outer
-            return
-        if isinstance(node, ast.If):
-            self.visit(node.test)
-            self.nested(node.body, node, 0, True)
-            self.nested(node.orelse, node, 1, True)
-            return
-        if isinstance(node, LOOPS):
-            self.visit(node.test if isinstance(node, ast.While) else node.iter)
-            if not isinstance(node, ast.While):
-                self.bind(node.target, {"item": self.value(node.iter), "each": True})
-            self.nested(node.body, node, 0)
-            self.nested(node.orelse, node, 1)
-            return
-        if isinstance(node, ast.Try) or type(node).__name__ == "TryStar":
-            self.nested(node.body + node.orelse, node, 0)
-            for index, handler in enumerate(node.handlers):
-                if handler.name:
-                    self.bind(handler.name, None)
-                self.nested(handler.body, node, index + 1)
-            for item in node.finalbody:
-                self.visit(item)
-            return
-        if type(node).__name__ == "Match":
-            self.visit(node.subject)
-            for index, case in enumerate(node.cases):
-                for item in ast.walk(case.pattern):
-                    for name in (getattr(item, "name", None), getattr(item, "rest", None)):
-                        if isinstance(name, str):
-                            self.bind(name, None)
-                self.nested(([case.guard] if case.guard else []) + case.body, node, index, True)
+        handler = getattr(self, "visit_" + type(node).__name__, None)
+        if handler:
+            handler(node)
             return
         for child in ast.iter_child_nodes(node):
             self.visit(child)
-        self.record(node)
 
-    def record(self, node):
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                self.bind(target, self.value(node.value))
-            if self.scope == 0 and isinstance(node.value, (ast.Constant, ast.JoinedStr)):
-                self.sink(node, language="sql", of=self.value(node.value), unproven=True)
-        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+    def visit_JoinedStr(self, node):
+        hidden = not EXACT and node.lineno != node.end_lineno
+        self.blind += hidden
+        for child in node.values:
+            self.visit(child)
+        self.blind -= hidden
+
+    def visit_ClassDef(self, node):
+        self.each(node.decorator_list + node.bases)
+        self.classes.append({})
+        own = len(self.classes) - 1
+        outer = self.enter(stored(node.body), host=self.scopes[self.scope]["host"], owner=own)
+        self.each(node.body)
+        for name, key in self.scopes[self.scope]["names"].items():
+            self.classes[own].setdefault(name, []).extend(self.defs[item] for item in self.vars[key]["defs"])
+        self.scope = outer
+        self.bind(node.name, {"owner": own})
+
+    def comprehend(self, node):
+        outer = self.enter({item.id for part in node.generators for item in ast.walk(part.target) if isinstance(item, ast.Name)}, host=self.scopes[self.scope]["host"])
+        for part in node.generators:
+            self.visit(part.iter)
+            self.bind(part.target, {"item": self.value(part.iter), "each": True})
+            self.each(part.ifs)
+        self.each([node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt])
+        self.scope = outer
+
+    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehend
+
+    def visit_If(self, node):
+        self.visit(node.test)
+        state = self.state
+        self.state = merged(self.branch(state, node.body), self.branch(state, node.orelse))
+
+    def loop(self, node):
+        endless = isinstance(node, ast.While) and isinstance(node.test, ast.Constant) and bool(node.test.value)
+        if not isinstance(node, ast.While):
+            self.visit(node.iter)
+        around = []
+        for name in sorted(stored([node])):
+            key, own = self.find(name)
+            if own and self.state is not None:
+                around.append((key, {"any": [{"var": key, "defs": list(self.state.get(key, ()))}]}))
+                self.defs.append(around[-1][1])
+                self.vars[key]["defs"].append(len(self.defs) - 1)
+                self.state[key] = (len(self.defs) - 1,)
+        if isinstance(node, ast.While):
+            self.visit(node.test)
+        before = None if self.state is None else dict(self.state)
+        self.loops.append(([], []))
+        if not isinstance(node, ast.While):
+            self.bind(node.target, {"item": self.value(node.iter), "each": True})
+        self.each(node.body)
+        breaks, continues = self.loops.pop()
+        after = merged(self.state, *continues)
+        for key, phi in around:
+            if after is not None:
+                phi["any"].append({"var": key, "defs": [item for item in after.get(key, ()) if self.defs[item] is not phi]})
+        self.state = merged(self.branch(None if endless else before, node.orelse), *breaks)
+
+    visit_For = visit_AsyncFor = visit_While = loop
+
+    def guard(self, node):
+        state, marks = self.state, len(self.defs)
+        body = self.branch(state, node.body)
+        within = None if state is None else dict(state)
+        for name in stored(node.body) if state is not None else ():
+            key, own = self.find(name)
+            if own:
+                within[key] = tuple(dict.fromkeys(state.get(key, ()) + tuple(item for item in self.vars[key]["defs"] if item >= marks)))
+        ends = [self.branch(body, node.orelse)]
+        for handler in node.handlers:
+            self.state = None if within is None else dict(within)
+            if handler.name:
+                self.bind(handler.name, None)
+            self.each(handler.body)
+            ends.append(self.state)
+        end = merged(*ends)
+        self.state = merged(end, within)
+        if node.finalbody:
+            self.each(node.finalbody)
+        self.state = None if end is None else self.state if node.finalbody else end
+
+    visit_Try = visit_TryStar = guard
+
+    def visit_Match(self, node):
+        self.visit(node.subject)
+        state, ends = self.state, [self.state]
+        for case in node.cases:
+            self.state = None if state is None else dict(state)
+            for name in sorted(stored([case.pattern])):
+                self.bind(name, None)
+            ends.append(self.branch(self.state, ([case.guard] if case.guard else []) + case.body))
+            if type(case.pattern).__name__ == "MatchAs" and case.pattern.pattern is None and not case.guard:
+                ends[0] = None
+        self.state = merged(*ends)
+
+    def visit_Return(self, node):
+        if node.value is not None:
+            self.visit(node.value)
+            if self.function is not None and self.state is not None:
+                self.returns[self.function].append(self.value(node.value))
+        self.state = None
+
+    def visit_Raise(self, node):
+        self.each(ast.iter_child_nodes(node))
+        self.state = None
+
+    def visit_Break(self, node):
+        self.loops[-1][0].append(self.state)
+        self.state = None
+
+    def visit_Continue(self, node):
+        self.loops[-1][1].append(self.state)
+        self.state = None
+
+    def visit_Assign(self, node):
+        self.visit(node.value)
+        for target in node.targets:
+            self.bind(target, self.value(node.value))
+        if self.scopes[self.scope]["parent"] is None and isinstance(node.value, (ast.Constant, ast.JoinedStr)):
+            self.sink(node, language="sql", of=self.value(node.value), unproven=True)
+
+    def visit_AnnAssign(self, node):
+        if node.value is not None:
+            self.visit(node.value)
             self.bind(node.target, self.value(node.value))
-        elif isinstance(node, ast.AugAssign):
-            self.bind(node.target, {"cat": [self.value(node.target), self.value(node.value)]} if isinstance(node.op, ast.Add) else None)
-        elif isinstance(node, (ast.With, ast.AsyncWith)):
-            for item in node.items:
-                if item.optional_vars is not None:
-                    self.bind(item.optional_vars, None)
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            for alias in node.names:
-                self.bind((alias.asname or alias.name).split(".")[0], None)
-        elif isinstance(node, ast.Global):
-            self.scopes[self.scope].setdefault("outer", []).extend(node.names)
-        elif isinstance(node, (ast.List, ast.Tuple)):
-            self.sequence(node, node.elts)
-        elif isinstance(node, ast.Call):
-            self.call(node)
-        elif isinstance(node, ast.Return) and node.value is not None and self.function is not None:
-            self.returns[self.function].append(self.value(node.value))
+
+    visit_NamedExpr = visit_AnnAssign
+
+    def visit_AugAssign(self, node):
+        self.visit(node.value)
+        self.bind(node.target, {"cat": [self.value(node.target), self.value(node.value)]} if isinstance(node.op, ast.Add) else None)
+
+    def visit_With(self, node):
+        for item in node.items:
+            self.visit(item.context_expr)
+            if item.optional_vars is not None:
+                self.bind(item.optional_vars, None)
+        self.each(node.body)
+
+    visit_AsyncWith = visit_With
+
+    def visit_Import(self, node):
+        for alias in node.names:
+            self.bind((alias.asname or alias.name).split(".")[0], None)
+
+    visit_ImportFrom = visit_Import
+
+    def visit_Delete(self, node):
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                self.bind(target, None)
+
+    def visit_List(self, node):
+        self.each(node.elts)
+        self.sequence(node, node.elts)
+
+    visit_Tuple = visit_List
 
     def define(self, node):
         arguments = node.args
-        for item in getattr(node, "decorator_list", []) + arguments.defaults + [item for item in arguments.kw_defaults if item is not None]:
-            self.visit(item)
+        self.each(getattr(node, "decorator_list", []) + arguments.defaults + [item for item in arguments.kw_defaults if item is not None])
         self.returns.append([])
         key = len(self.returns) - 1
-        name = getattr(node, "name", None)
-        if name:
-            self.bind(name, {"function": key})
+        if getattr(node, "name", None):
+            self.bind(node.name, {"function": key})
         positional = arguments.posonlyargs + arguments.args
         static = any(getattr(item, "id", None) == "staticmethod" for item in getattr(node, "decorator_list", []))
         skipped = 1 if self.scopes[self.scope]["class"] is not None and not static else 0
         defaults = dict(zip([item.arg for item in positional[len(positional) - len(arguments.defaults):]], arguments.defaults))
         defaults.update({item.arg: value for item, value in zip(arguments.kwonlyargs, arguments.kw_defaults) if value is not None})
         given = {name: self.value(value) for name, value in defaults.items()}
-        outer = self.enter(host=len(self.scopes))
-        block, function = self.block, self.function
-        self.blocks.append([None, None, 0, False])
-        self.block, self.function = len(self.blocks) - 1, key
-        for index, item in enumerate(positional + arguments.kwonlyargs):
+        body = node.body if isinstance(node.body, list) else [node.body]
+        everything = positional + arguments.kwonlyargs + [item for item in (arguments.vararg, arguments.kwarg) if item]
+        saved = self.function, self.state, self.loops
+        outer = self.enter(stored(body) | {item.arg for item in everything})
+        self.function, self.state, self.loops = key, {}, []
+        for index, item in enumerate(everything):
             place = index - skipped if index < len(positional) else -1
             received = {"param": key, "index": place, "name": item.arg}
-            self.bind(item.arg, None if index < skipped else {"any": [received, given[item.arg]]} if item.arg in given else received)
-        for item in (arguments.vararg, arguments.kwarg):
-            if item:
-                self.bind(item.arg, None)
-        for item in node.body if isinstance(node.body, list) else [node.body]:
-            self.visit(item)
+            self.bind(item.arg, {"any": [received, given[item.arg]]} if item.arg in given else received)
+        self.each(body)
         if isinstance(node, ast.Lambda):
             self.returns[key].append(self.value(node.body))
-        self.scope, self.block, self.function = outer, block, function
+        self.scope = outer
+        self.function, self.state, self.loops = saved
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = define
 
     def sink(self, node, **entry):
-        self.sinks.append(dict(entry, at=list(self.place(self.offset(node.lineno, node.col_offset)))))
+        if not self.blind:
+            self.sinks.append(dict(entry, at=list(self.place(self.offset(node.lineno, node.col_offset)))))
 
     def sequence(self, node, items):
         if any(isinstance(item, ast.Starred) or (isinstance(item, ast.Constant) and isinstance(item.value, str) and FLAG.fullmatch(item.value)) for item in items):
-            self.sink(node, argv=[self.value(item) for item in items], input=None)
+            self.sink(node, argv=[self.value(item) for item in items], input=None, unproven=True)
 
-    def call(self, node):
+    def visit_Call(self, node):
+        self.each(ast.iter_child_nodes(node))
         method = isinstance(node.func, ast.Attribute)
         name = node.func.attr if method else getattr(node.func, "id", None)
         named = {item.arg: item.value for item in node.keywords if item.arg}
@@ -348,23 +519,35 @@ class Reader:
             self.calls.append({"callee": self.value(node.func), "args": [self.value(item) for item in node.args],
                                "named": {key: self.value(item) for key, item in named.items()}})
         first = node.args[0] if node.args else None
+        if method and isinstance(node.func.value, ast.Name) and first is not None and name in ("append", "extend"):
+            item = self.value(first)
+            self.bind(node.func.value, {"list": [{"spread": self.value(node.func.value)}, {"spread": item} if name == "extend" else item]})
         if first is None:
             first = next((named[key] for key in ("sql", "statement", "expression", "script", "args", "source") if key in named), None)
         if first is None:
             return
         shell = named.get("shell")
-        owner = getattr(node.func.value, "attr", None) or getattr(node.func.value, "id", "") if method else ""
+        held = node.func.value if method else None
+        held = held.func if isinstance(held, ast.Call) else held
+        owner = getattr(held, "attr", None) or getattr(held, "id", None) or ""
+        words = {word.lower() for word in WORDS.findall(owner)}
+        launched = (name in LAUNCHERS and owner in ("subprocess", "sp")) if method else (name in LAUNCHERS and name not in self.names)
         if method and name in DATABASE:
-            self.sink(node, language="sql", of=self.value(first))
-        elif method and name in PAGE and (PAGE[name] < len(node.args) or not node.args) and (name != "evaluate" or PAGES.search(owner)):
-            self.sink(node, language="javascript", of=self.value(node.args[PAGE[name]] if node.args else first))
+            self.sink(node, language="sql", of=self.value(first), strict=name == "execute" and not words & BASES)
+        elif method and name in PAGE and (PAGE[name] < len(node.args) or not node.args):
+            self.sink(node, language="javascript", of=self.value(node.args[PAGE[name]] if node.args else first), unproven=name in SHARED_PAGE and not words & PAGES)
         elif not method and name in ("exec", "eval") and name not in self.names:
             self.sink(node, language="python", of=self.value(first), value=name == "eval")
         elif (method and name in ("system", "popen") and owner == "os") or name in ("getoutput", "create_subprocess_shell") or (isinstance(shell, ast.Constant) and shell.value is True):
             self.sink(node, language="shell", of=self.value(first))
-        given = named.get("input")
-        if given is not None and not isinstance(first, ast.Starred):
-            self.sink(node, argv=[{"spread": self.value(first)}], input=self.value(given))
+        elif launched and not isinstance(first, ast.Starred):
+            given = named.get("input")
+            self.sink(node, argv=[{"spread": self.value(first)}], input=self.value(given) if given is not None else None)
+        elif name == "create_subprocess_exec":
+            self.sink(node, argv=[self.value(item) for item in node.args], input=None)
+        elif owner == "os" and name in REPLACING:
+            rest = [self.value(item) for item in node.args[REPLACING[name]:]]
+            self.sink(node, argv=rest if name.replace("spawn", "exec").startswith("execl") else [{"spread": item} for item in rest[:1]], input=None)
         else:
             self.sequence(node, node.args)
 
@@ -377,4 +560,4 @@ def read(tree, text):
         return LOST
     if not reader.sinks:
         return None
-    return {"scopes": reader.scopes, "blocks": reader.blocks, "classes": reader.classes, "returns": reader.returns, "calls": reader.calls, "sinks": reader.sinks}
+    return {"vars": reader.vars, "defs": reader.defs, "classes": reader.classes, "loose": sorted(reader.loose), "returns": reader.returns, "calls": reader.calls, "sinks": reader.sinks}
