@@ -831,6 +831,7 @@ assert(runJson.lanes.audit.status === 'not-applicable', 'run: audit lane declare
 const FAKE_F = join(mkdtempSync(join(tmpdir(), 'sg-fbin-')), 'fake-agent-browser');
 wf(FAKE_F, '#!/bin/sh\nif [ -n "$SG_BROWSER_CALLS" ]; then printf \'%s|%s\\n\' "$1" "$AGENT_BROWSER_SESSION" >> "$SG_BROWSER_CALLS"; fi\ncase "$1" in\n  snapshot) printf \'%s\\n\' \'- heading "Ok" @e1\' ;;\n'
   + `  screenshot) if [ "$SG_EMPTY_SHOT" = 1 ]; then : > "$2"; elif [ -n "$SG_SHOT_FILE" ]; then cp "$SG_SHOT_FILE" "$2"; else cp ${goodShotShell} "$2"; fi ;;\n`
+  + '  eval) if [ -n "$SG_NAVIGATED" ] && [ ! -e "$SG_NAVIGATED" ]; then : > "$SG_NAVIGATED"; echo "CDP error (Runtime.evaluate): Inspected target navigated or closed" >&2; exit 1; fi ;;\n'
   + '  get) [ "$2" = url ] && printf \'%s\\n\' \'http://127.0.0.1/ok.html\' ;;\nesac\nexit 0\n');
 chmodSync(FAKE_F, 0o755);
 const OK_MANIFEST = 'name: "Ok"\nsteps:\n  - action: open\n    url: "{base_url}/ok.html"\n  - action: assert_text\n    text: "Ok"\n';
@@ -892,6 +893,12 @@ const fExpectedMismatch = runFixture({ files: { 'pages/mismatch.yaml':
   'name: "Expected mismatch"\nsteps:\n  - action: assert_url\n    expected: "/absent-page"\n' }, flags: ['--no-crawl'] });
 assert(fExpectedMismatch.code === EXIT.FINDINGS && fExpectedMismatch.visual?.tests?.[0]?.status === 'FAIL',
   'exit: documented expected mismatch -> 1 and FAIL');
+
+const drawnCalls = join(auditDir, 'drawn-browser-calls');
+const fDrawn = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'],
+  env: { SG_BROWSER_CALLS: drawnCalls, SG_NAVIGATED: join(auditDir, 'navigated') } });
+assert(fDrawn.code === EXIT.CLEAN && /\neval\|\S+\neval\|\S+\nscreenshot\|/.test(rf(drawnCalls, 'utf8')),
+  'capture: a page replaced while it is drawn is waited for again before the screenshot');
 
 const fTool = runFixture({ files: { 'pages/ok.yaml': OK_MANIFEST }, flags: ['--no-crawl'], env: { SG_EMPTY_SHOT: '1' } });
 assert(fTool.code === EXIT.INFRA, 'exit: a per-test tooling ERROR -> 2 (unchanged)');

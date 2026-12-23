@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { inflateSync } from 'node:zlib';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from '../../../cli/test-temp.mjs';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +39,7 @@ const server = createServer((req, res) => {
   if (req.url === '/reserve') {
     res.statusCode = req.method === 'POST' ? 200 : 405;
     res.setHeader('Cache-Control', 'max-age=3600');
-    res.end(req.method === 'POST' ? '<h1 id="confirmation">Reserved</h1><a id="next" href="/two">Next</a>' : '<h1>GET is not a reservation</h1>');
+    res.end(req.method === 'POST' ? '<body style="background:#0a141e"><h1 id="confirmation">Reserved</h1><a id="next" href="/two">Next</a>' : '<h1>GET is not a reservation</h1>');
   } else if (req.url === '/manual' || req.url === '/linked') {
     res.end('<h1>Destination</h1>');
   } else if (req.url === '/one') {
@@ -98,6 +99,13 @@ async function manualTraverse(delta) {
 }
 let failures = 0;
 const checks = [];
+function firstPixel(file) {
+  const png = readFileSync(file), data = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    if (png.toString('latin1', at + 4, at + 8) === 'IDAT') data.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  }
+  return [...inflateSync(Buffer.concat(data)).subarray(1, 4)];
+}
 function check(label, fn) {
   try { fn(); checks.push({ label, passed: true }); console.log(`PASS ${label}`); }
   catch (error) { failures++; checks.push({ label, passed: false, error: error.message }); console.error(`FAIL ${label}: ${error.message}`); }
@@ -142,6 +150,8 @@ try {
   const result = JSON.parse(readFileSync(join(tests, '_results/visual-results.json'), 'utf8')).tests[0];
   check('replay preserves exactly one POST and no GET of its response', () => assert.deepEqual(replayCalls.filter(c => c.path === '/reserve'), [{ method: 'POST', path: '/reserve' }]));
   check('unedited emitted YAML replays successfully', () => { assert.equal(exit, 0); assert.equal(result.status, 'PASS'); assert.equal(readFileSync(manifestPath, 'utf8'), manifest); });
+
+  check('replay screenshot shows the confirmation, not the page before the click', () => assert.deepEqual(firstPixel(join(tests, '_results', result.screenshot)), [10, 20, 30]));
 
   await ab('open', url);
   await ab('click', '#idle');

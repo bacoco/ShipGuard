@@ -1049,11 +1049,19 @@ function durationMs(raw) {
   return m ? Number(m[1]) * (m[2] === 's' ? 1000 : 1) : NaN;
 }
 
+const PAGE_DRAWN = 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))';
+const PAGE_DRAWN_ATTEMPTS = 10;
+
 function captureScreenshot(file, ctx, full = false) {
   mkdirSync(dirname(file), { recursive: true });
   if (existsSync(file)) unlinkSync(file);
-  const r = browser(['screenshot', file, ...(full ? ['--full'] : [])],
+  const runBrowser = args => browser(args,
     { timeout: Math.max(1, Math.min(60000, (ctx.deadline ?? Infinity) - Date.now())) });
+  for (let attempt = 0; attempt < PAGE_DRAWN_ATTEMPTS; attempt++) {
+    const drawn = runBrowser(['eval', PAGE_DRAWN]);
+    if (drawn.ok || !/navigated/i.test(drawn.stderr + drawn.stdout)) break;
+  }
+  const r = runBrowser(['screenshot', file, ...(full ? ['--full'] : [])]);
   const v = validateScreenshot(file);
   return r.ok && v.ok ? { ok: true } : { ok: false, kind: 'tool', reason: `screenshot invalid (${r.ok ? v.reason : r.stderr || r.stdout})` };
 }
