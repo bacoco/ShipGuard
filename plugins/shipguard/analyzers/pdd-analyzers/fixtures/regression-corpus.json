@@ -2442,5 +2442,554 @@
     "findings": [
       "inert-string@4"
     ]
+  },
+  {
+    "file": "read-attached-local.sh",
+    "lines": [
+      "f() {",
+      "  local>/dev/null -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-attached-enable.sh",
+    "lines": [
+      "enable>/dev/null -n read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-quoted-target.sh",
+    "lines": [
+      "echo '>'",
+      "declare > '/dev/null' -a 2>&1 -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'",
+      "echo '>'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-spaced-target.sh",
+    "lines": [
+      "echo '>' ; declare >\"$HOME/a b;c\" -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'",
+      "echo '>'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ansi-local.sh",
+    "lines": [
+      "f() {",
+      "  $'local'>/dev/null -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-late-declare.sh",
+    "lines": [
+      "f() { read -r a <<< 'x[$(echo RAN >&2)]'; }",
+      "declare>/dev/null -i a",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-brace-local.sh",
+    "lines": [
+      "f() {",
+      "  {local,-i,a}",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ordinary-redirections.sh",
+    "lines": [
+      "if declare -F start >/dev/null; then start; fi",
+      "systemctl enable>/dev/null demo",
+      "local_count=1 >&2",
+      "declare -a list 2>/dev/null",
+      "declare -p list >/dev/null 2>&1 || echo -n none",
+      "read -r name <<< \"$1\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "read-spaced-enable.sh",
+    "lines": [
+      "enable >\"$HOME/a b;c\" -n read",
+      "read a <<< 'echo RAN # note'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ansi-error.sh",
+    "lines": [
+      "f() {",
+      "  $'local' 2>&1 -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-ansi-both.sh",
+    "lines": [
+      "f() {",
+      "  $'local' &>/dev/null -i a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-declare-dynamic-option.sh",
+    "lines": [
+      "o=-i",
+      "declare >\"$HOME/a b;c\" $o a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-dynamic-option.sh",
+    "lines": [
+      "f() {",
+      "  local >\"$HOME/a b;c\" $1 a",
+      "  read -r a <<< 'x[$(echo RAN >&2)]'",
+      "}",
+      "f -i"
+    ],
+    "status": "indeterminate",
+    "findings": [],
+    "bash": [
+      "RAN"
+    ]
+  },
+  {
+    "file": "read-shown-text.sh",
+    "lines": [
+      "echo 'read() x' \"alias read=bash\"",
+      "printf '%s' 'declare -i a'",
+      ": 'enable -n read'",
+      "read -r name <<< \"ordinary\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@3"
+    ]
+  },
+  {
+    "file": "read-shown-then-run.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "eval \"$(f)\"",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-then-sourced.sh",
+    "lines": [
+      "echo 'declare -i a' > demo.sh",
+      ". ./demo.sh",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-to-command.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "E=eval",
+      "$E \"$(f)\"",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-in-pipeline.sh",
+    "lines": [
+      "echo 'declare -i a' | tee demo.sh >/dev/null",
+      "E=.",
+      "\"$E\" ./demo.sh",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-inside.sh",
+    "lines": [
+      "echo \"$(declare -i a; read -r a <<< 'x[$(echo RAN >&2)]')\""
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-beside.sh",
+    "lines": [
+      "echo 'x'; declare -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-shown-trap.sh",
+    "lines": [
+      "f() { echo 'declare -i a'; }",
+      "trap \"$(f)\" DEBUG",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-pipeline.sh",
+    "lines": [
+      ": \"why\" || A=1 | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-if.sh",
+    "lines": [
+      ": \"why\" || if true; then A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell-assignment.sh",
+    "lines": [
+      ": \"why\"; ( A=1 )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and-assignment.sh",
+    "lines": [
+      ": \"why\" && A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-pipeline.sh",
+    "lines": [
+      "true || true",
+      ": \"why\" | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ]
+  },
+  {
+    "file": "last-argument-and-pipeline.sh",
+    "lines": [
+      ": \"why\" && A=1 | cat",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-function-reads.sh",
+    "lines": [
+      "show() { printf \"<%s>\\n\" \"$_\"; }",
+      ": \"why\"; show"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-function-late.sh",
+    "lines": [
+      "show() {",
+      "  printf \"<%s>\\n\" \"$_\"",
+      "}",
+      ": \"why\"",
+      "A=1",
+      "show"
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@4"
+    ]
+  },
+  {
+    "file": "last-argument-definition.sh",
+    "lines": [
+      ": \"why\"",
+      "later() { A=1; }",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-loop-again.sh",
+    "lines": [
+      "for x in p q; do",
+      "printf \"<%s>\\n\" \"$_\"",
+      ": \"why\"",
+      "done"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-loop-done.sh",
+    "lines": [
+      "for x in p q; do",
+      ": \"why\"",
+      "A=1",
+      "done",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@2"
+    ]
+  },
+  {
+    "file": "last-argument-case-none.sh",
+    "lines": [
+      ": \"why\"",
+      "case a in",
+      "b) A=1;;",
+      "esac",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-case-default.sh",
+    "lines": [
+      "case a in",
+      "a) : \"why\";;",
+      "*) A=1;;",
+      "esac",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-while-skipped.sh",
+    "lines": [
+      ": \"why\"",
+      "while (false); do A=1; done",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-test-kept.sh",
+    "lines": [
+      ": \"why\"",
+      "[[ -n a ]] && (( 1 ))",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-nested-subshell-reads.sh",
+    "lines": [
+      ": \"why\"; ( printf \"<%s>\\n\" \"$_\" )",
+      "A=1"
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-subshell-own.sh",
+    "lines": [
+      "( : \"why\" )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-else-branch.sh",
+    "lines": [
+      "if true; then : \"why\"; else A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-negated.sh",
+    "lines": [
+      "! : \"why\" && A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-bare-redirection.sh",
+    "lines": [
+      ": \"why\" &&",
+      ">/dev/null",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-unread.sh",
+    "lines": [
+      ": \"why\"",
+      "if true; then A=1; else A=2; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-piped-block.sh",
+    "lines": [
+      ": \"why\"; true | if true; then A=1; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-either-branch.sh",
+    "lines": [
+      "if [ -n \"$HOME\" ]; then : \"one\"; else : \"why\"; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-either-other.sh",
+    "lines": [
+      "if [ -z \"$HOME\" ]; then : \"one\"; else : \"why\"; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-arithmetic.sh",
+    "lines": [
+      ": \"why\" || A=1 || (( 1 ))",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-skipped-redirection.sh",
+    "lines": [
+      ": \"why\" || if true; then false && >/dev/null; fi",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-piped-text.sh",
+    "lines": [
+      "true || : \"why\" | cat",
+      "A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-piped-subshells.sh",
+    "lines": [
+      ": \"why\"; ( A=1 ) | ( A=2 )",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-background.sh",
+    "lines": [
+      ": \"why\"",
+      "A=1 &",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
+  },
+  {
+    "file": "last-argument-and-other.sh",
+    "lines": [
+      ": \"why\" && true | cat",
+      "A=1",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "violations",
+    "findings": [
+      "inert-string@1"
+    ]
+  },
+  {
+    "file": "last-argument-last-stage.sh",
+    "lines": [
+      "shopt -s lastpipe",
+      "true | : \"why\"",
+      "printf \"<%s>\\n\" \"$_\""
+    ],
+    "status": "clean",
+    "findings": []
   }
 ]
