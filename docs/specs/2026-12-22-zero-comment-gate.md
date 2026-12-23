@@ -868,8 +868,8 @@ D9 made every YAML text on several lines `indeterminate`, because a command stor
   - accepting every text outside Compose files and workflows: a script stored under any key would hide its comments;
   - accepting quotes and double dashes in sentences: a docstring, an inert string or an SQL comment starts the same way.
 - Evidence:
-  - `fixtures/yaml-data-corpus.json` holds 63 cases, checked by `compose-smoke-test.mjs`. Each of 43 changes to the rule, made in a throwaway copy, makes that test fail.
-  - 6708 texts, random or built from known forms, were written both in a YAML block and as Python, JavaScript, TypeScript, shell, SQL and Rust files. In 1129 of them an analyzer reported a finding; none of these YAML files is `clean`. A first version accepted 74, such as `A=1 : why` and `https://why`. An independent review then showed `'why this'or 1`, `exec : why`, a `case` branch and a quadratic pattern in the second one. Their forms are now generated too.
+  - `fixtures/yaml-data-corpus.json` holds 67 cases, checked by `compose-smoke-test.mjs`. Each of 47 changes to the rule, made in a throwaway copy, makes that test fail.
+  - 6844 texts, random or built from known forms, were written both in a YAML block and as Python, JavaScript, TypeScript, shell, SQL and Rust files. In 1229 of them an analyzer reported a finding; none of these YAML files is `clean`. A first version accepted 74, such as `A=1 : why` and `https://why`. An independent review then showed `'why this'or 1`, `exec : why`, a `case` branch and a quadratic pattern in the second one, and `do'why this'` and `>& x : why` in the third. Their forms are now generated too.
   - The blocked catalogue (1.9 MB, 4313 texts on several lines), read without publishing its content, holds 11 real comments. They are reported at their lines. Without these lines it is `clean`, with the same YAML data.
   - On 665 files of another private project, no verdict changes compared with 0.15.0.
 - Limits:

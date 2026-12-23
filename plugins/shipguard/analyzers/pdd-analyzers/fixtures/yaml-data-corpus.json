@@ -477,6 +477,62 @@
       "reason": "can start a comment"
     },
     {
+      "name": "possible note: string after a loop keyword",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    do'why this'",
+        "    while(main())",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a joined redirection",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    main",
+        "    2>& 1 : why this",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a quoted assignment",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    A=a'x y'b : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
+      "name": "possible note: null command after a quoted wrapper",
+      "file": "templates.yaml",
+      "lines": [
+        "card:",
+        "  note: |",
+        "    e'xec' : why this",
+        "    main",
+        ""
+      ],
+      "status": "indeterminate",
+      "findings": [],
+      "reason": "can start a comment"
+    },
+    {
       "name": "possible note: null command after a substitution",
       "file": "templates.yaml",
       "lines": [

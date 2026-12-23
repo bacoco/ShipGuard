@@ -348,8 +348,8 @@ def aligned(text, token):
 
 NOTABLE = re.compile(
     r"""#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`\\]|[$=<>]\(|\besac\b"""
-    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else)'"""
-    r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice)[ \t])[ \t]*:"""
+    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else|do|delete|await|yield|throw|case)'|[=<>][^\s']*'"""
+    r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][&|]?[ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice)[ \t])[ \t]*:"""
     r"""|^[ \t]*(@?rem\b|[;%!=])""",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -547,7 +547,7 @@ def yaml_check(text, composed):
     data = set() if executes or not spanning else described(yaml, documents)
     for token in spanning:
         place = at(token.start_mark.index)
-        sign = NOTABLE.search(token.value) if token.start_mark.index in data else None
+        sign = (NOTABLE.search(token.value) or NOTABLE.search(token.value.replace("'", ""))) if token.start_mark.index in data else None
         if (place["line"], place["column"]) in explained or (token.start_mark.index in data and not sign):
             continue
         reason = say("text-sign", line=place["line"], sign=sign.group(0).strip()[:20]) if sign else say("multi-line", line=place["line"])
