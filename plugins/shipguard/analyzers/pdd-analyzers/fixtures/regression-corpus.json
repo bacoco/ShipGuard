@@ -2295,5 +2295,38 @@
     "bash": [
       "42"
     ]
+  },
+  {
+    "file": "read-declare-redirected.sh",
+    "lines": [
+      "declare -a >/dev/null -i a",
+      "read -r a <<< 'x[$(echo RAN >&2)]'"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-redirected.sh",
+    "lines": [
+      "f() {",
+      "  local >> \"a b\" -a 2>&1 -n a",
+      "  read -r a <<< \"$1\"",
+      "}"
+    ],
+    "status": "indeterminate",
+    "findings": []
+  },
+  {
+    "file": "read-local-ordinary.sh",
+    "lines": [
+      "f() {",
+      "  local count=$(wc -l < \"$1\") name >> \"$2\"",
+      "  local -a list 2>/dev/null",
+      "  grep -n a < \"$1\" > \"$2\"",
+      "  read -r name <<< \"$3\"",
+      "}"
+    ],
+    "status": "clean",
+    "findings": []
   }
 ]
