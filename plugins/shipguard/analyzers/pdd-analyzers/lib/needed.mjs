@@ -5,24 +5,24 @@ const anywhere = new RegExp(`${start}(?:${some(
 )})`, 'i');
 const languages = {
   python: [
-    '#\\s*(?:noqa\\b|nosec\\b|type:\\s*ignore\\b|pylint:)',
+    '#\\s*(?:noqa|nosec|type:\\s*ignore(?:\\[[^\\]]*\\])?)\\s*(?:$|[:#B(,–—-])', '#\\s*pylint:',
     `${start}(?:fmt:|yapf:|mypy:|ruff:|flake8:|isort:|pyright:|pytype:|cython:|distutils:)`,
     '^#\\s*type:\\s*(?:\\(.*\\)\\s*->|[\\w.]+(?:\\[.*\\])?\\s*(?:#|$))',
   ],
   javascript: [
-    `${start}(?:eslint(?:-|\\s)|jshint\\s|jslint\\s|tslint:|deno-(?:lint|fmt)-ignore|oxlint-|(?:istanbul|c8|v8)\\s+ignore|webpack\\w+:|@ts-)`,
-    '^/\\*\\s*(?:globals?|exported)\\s+[\\w$]+\\s*(?:[,:*]|$)',
+    `${start}(?:eslint(?:-\\w|\\s+[\\w@/-]+\\s*:)|js[hl]int\\s+\\w+\\s*:|tslint:|deno-(?:lint|fmt)-ignore|oxlint-|(?:istanbul|c8|v8)\\s+ignore|webpack\\w+:|@ts-)`,
+    '^/\\*\\s*(?:globals?|exported)\\s+[\\w$]+\\s*(?:,|\\*/|:\\s*(?:true|false|writable|readonly|off)\\b)',
     '^///\\s*<(?:reference|amd)', '^/[/*][\\s\\S]*(?:^|[\\s*])@(?:flow|noflow|jsx\\w*|(?:jest|vitest)-environment(?:-options)?|ts-(?:ignore|nocheck|check|expect-error)|vite-ignore)\\b',
   ],
-  shell: ['^#\\s*shellcheck\\s', '^#(?:SBATCH|PBS|BSUB|\\$)\\s'],
-  yaml: ['^#cloud-config\\b', '^#\\s*(?:yaml-language-server:|yamllint\\s|ansible-lint\\s)'],
+  shell: ['^#\\s*shellcheck\\s+[\\w-]+=', '^#(?:SBATCH|PBS|BSUB|\\$)\\s'],
+  yaml: ['^#cloud-config\\b', '^#\\s*(?:yaml-language-server:|yamllint\\s+(?:disable|enable)\\b)'],
   sql: ['^/\\*(?:\\+|M?!\\d{5})', `${start}(?:\\+(?:goose|migrate|micrate)\\s|migrate:(?:up|down)\\b|name:\\s*\\S+(?:\\s+:\\w+|[!<^$*])|liquibase\\s+formatted|changeset\\s+\\S+:|sqlfluff:|noqa\\b)`],
   rust: ['^//\\s*(?:@generated|cbindgen:)'],
-  css: [`${start}(?:stylelint-|csslint\\s|autoprefixer:|rtl:|postcss-|purgecss\\s|@(?:no)?flip\\b|[#@]\\s*sourceMappingURL)`],
-  dockerfile: ['^#\\s*(?:syntax|escape|check)\\s*=', '^#\\s*hadolint\\s'],
+  css: [`${start}(?:stylelint-|csslint\\s+(?:ignore|allow)\\b|autoprefixer:|rtl:|postcss-|purgecss\\s+(?:ignore|start|end)\\b|@(?:no)?flip\\b|[#@]\\s*sourceMappingURL)`],
+  dockerfile: ['^#\\s*(?:syntax|escape|check)\\s*=', '^#\\s*hadolint\\s+(?:global\\s+)?\\w+='],
   swift: ['^//\\s*(?:swift-tools-version|swiftlint:|swiftformat:|swift-format-ignore|sourcery:)'],
   toml: ['^#:schema\\s', '^#\\s*taplo:'],
-  html: ['^<!--\\s*(?:\\[if\\s|<!\\[|ko\\s|/ko\\b)', '^<!--#(?:include|echo|exec|set|if|elif|else|endif|config|flastmod|fsize|printenv)\\b', `${start}(?:htmlhint\\s|eslint-|deno-fmt-ignore)`],
+  html: ['^<!--\\s*(?:\\[if\\s|<!\\[|ko\\s|/ko\\b)', '^<!--#(?:include|echo|exec|set|if|elif|else|endif|config|flastmod|fsize|printenv)\\b', `${start}(?:htmlhint\\s+[\\w-]+:|eslint-|deno-fmt-ignore)`],
 };
 languages.svg = languages.html;
 languages.dockerfile.push(...languages.shell);
@@ -30,8 +30,8 @@ const directives = Object.fromEntries(Object.entries(languages).map(([name, list
 const openers = [['<!--', ['html']], ['//', ['javascript', 'rust', 'css', 'swift']], ['/*', ['javascript', 'css', 'sql']], ['--', ['sql']], ['#', ['python', 'shell', 'yaml', 'toml', 'dockerfile']]];
 const coding = /^#.*?coding[:=][ \t]*[-\w.]+/;
 const notice = new RegExp(some(
-  '\\bcopyright(?:ed)?\\b', '\\bspdx-', '©', '\\(c\\)\\s*(?:\\d{4}|[\\w ,.&-]{1,60}\\d{4})', '\\ball rights reserved\\b', '@(?:license|preserve|copyright)\\b', '\\bpermission is hereby granted\\b', '\\bpublic domain\\b',
-  '\\b(?:licensed|released|distributed|available) under\\b', '\\b(?:MIT|BSD|ISC|Apache|MPL|A?L?GPL|GNU|Creative Commons)\\b[^\\n]{0,40}\\blicen[cs]e\\b', '\\blicen[cs]e:\\s*\\S', '\\bsee (?:the )?licen[cs]e\\b', '^/\\*!(?=[\\s\\S]*(?:\\bv?\\d+\\.\\d+|\\bv\\d|https?://))',
+  '\\bcopyright(?:ed)?\\b', '\\bspdx-', '©', '\\(c\\)\\s*(?:[\\w ,.&-]{1,60}\\b)?(?:19|20)\\d{2}\\b', '\\ball rights reserved\\b', '@(?:license|preserve|copyright)\\b', '\\bpermission is hereby granted\\b', '\\bpublic domain\\b',
+  '\\blicensed under\\b', '\\b(?:released|distributed|available) under\\b[^\\n]{0,60}\\b(?:licen[cs]e|MIT|BSD|ISC|Apache|MPL|A?L?GPL)\\b', '\\b(?:MIT|BSD|ISC|Apache|MPL|A?L?GPL|GNU|Creative Commons)\\b[^\\n]{0,40}\\blicen[cs]e\\b', '\\blicen[cs]e:\\s*\\S', '\\bsee (?:the )?licen[cs]e\\b', '^/\\*!(?=[\\s\\S]*(?:\\bv?\\d+\\.\\d+|\\bv\\d|https?://))',
 ), 'i');
 
 function reads(text, language, heading) {

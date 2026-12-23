@@ -31,11 +31,11 @@ const cases = [
 ];
 const alone = {
   license: {
-    js: ['// Copyrighted by Demo', '// © Demo', '// (c) 2026', '// (c) Demo and others, 2026', '/** @preserve demo */', '// Permission is hereby granted', '// This file is in the public domain', '// Released under a free license', '// MIT License', '// license: demo', '// See LICENSE for details', '/*! demo 1.2 https://demo.test */'],
+    js: ['// Copyrighted by Demo', '// © Demo', '// (c) 2026', '// (c) Demo and others, 2026', '/** @preserve demo */', '// Permission is hereby granted', '// This file is in the public domain', '// Released under a free license', '// Licensed under the terms of Demo', '// MIT License', '// license: demo', '// See LICENSE for details', '/*! demo 1.2 https://demo.test */'],
   },
   execution: {
-    js: ['// eslint-disable-next-line', '/* eslint a: 0 */', '/* global a */', '/* exported a */', '// deno-fmt-ignore', '/* istanbul ignore next */', '/* c8 ignore next */', '// @ts-expect-error', '/// <reference types="a" />', '/** @jsx h */', '// @vitest-environment node', '/* @vite-ignore */', '/* @__PURE__ */', '//# sourceMappingURL=a.map', '// prettier-ignore', '// biome-ignore lint: a', '// dprint-ignore', '// cspell:disable', '// nosemgrep'],
-    py: ['# fmt: off', '# yapf: disable', '# mypy: strict', '# ruff: noqa', '# flake8: noqa', '# isort: skip_file', '# pyright: basic', '# cython: boundscheck=False', '# pragma: no cover', '# why # noqa', '# pylint: disable=a', '# type: (int) -> str', '# type: ignore[a]'],
+    js: ['// eslint-disable-next-line', '/* eslint a: 0 */', '/* global a */', '/* global a: writable */', '/* jshint esversion: 6 */', '/* exported a */', '// deno-fmt-ignore', '/* istanbul ignore next */', '/* c8 ignore next */', '// @ts-expect-error', '/// <reference types="a" />', '/** @jsx h */', '// @vitest-environment node', '/* @vite-ignore */', '/* @__PURE__ */', '//# sourceMappingURL=a.map', '// prettier-ignore', '// biome-ignore lint: a', '// dprint-ignore', '// cspell:disable', '// nosemgrep'],
+    py: ['# fmt: off', '# yapf: disable', '# mypy: strict', '# ruff: noqa', '# flake8: noqa', '# isort: skip_file', '# pyright: basic', '# cython: boundscheck=False', '# pragma: no cover', '# why # noqa', '# noqa - why', '# nosec B101', '# pylint: disable=a', '# type: (int) -> str', '# type: ignore[a]'],
     sh: ['# shellcheck source=a', '#PBS -N a'],
     yaml: ['# yaml-language-server: $schema=a', '# yamllint disable', '# checkov:skip=A', '# zizmor: ignore[a]'],
     sql: ['--liquibase formatted sql', '--changeset demo:1', '-- migrate:up', '-- +migrate Down', '-- sqlfluff:dialect:ansi', '/*M!100100 a */'],
@@ -45,10 +45,10 @@ const alone = {
     html: ['<!-- prettier-ignore -->', '<!-- /ko -->', '<!--[if mso]>a<![endif]-->'],
   },
   undefined: {
-    js: ['// the global state', '// @param a', '// flow of the data', '// a copy, right here', '// (c) see below', '// available later', '/*! demo */', '// under the hood'],
-    py: ['# type: the kind', '# format: off', '# no QA here'],
-    sh: ['# the shellcheck tool'],
-    yaml: ['# type: ignored', '# cloud-config'],
+    js: ['// the global state', '// @param a', '// flow of the data', '// a copy, right here', '// (c) see below', '// available later', '/*! demo */', '// under the hood', '// eslint is run in CI', '/* global state: kept here */', '// only available under Linux', '// the lock is released under load', '// (c) wait up to 3000 ms'],
+    py: ['# type: the kind', '# format: off', '# no QA here', '# noqa is not used here', '# nosec does not apply'],
+    sh: ['# the shellcheck tool', '# shellcheck is not installed here'],
+    yaml: ['# type: ignored', '# cloud-config', '# yamllint is not used'],
     sql: ['-- name: the user', '-- goose up', '-- migrate the data'],
     css: ['/* style */', '/* the rtl case */'],
     html: ['<!-- if IE -->', '<!-- kosher -->'],
