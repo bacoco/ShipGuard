@@ -7,7 +7,8 @@ const launchers = new Set(['env', 'exec', 'command', 'nohup', 'sudo', 'doas', 'n
 export const signs = { sql: /--|\/\*/, javascript: /\/\/|\/\*|^#!/, python: /#|["']/, shell: /#|<<|\/\/|\/\*|--/ };
 const fillers = { sql: ['$x'], shell: ['$x'], python: ['x', '', ';'], javascript: [' $x ', '', ';'] };
 const guessable = { test: text => text.includes('\n') && /[=(]/.test(text) };
-const typed = /^(\s|\(|--[^\n]*\n|\/\*[\s\S]*?\*\/)*[A-Z]{3,}\b/;
+const typed = /^(\s|\(|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*[A-Z]{3,}\b/;
+const verb = /^[\s;(]*(SELECT|VALUES|WITH|INSERT|UPDATE|DELETE|REPLACE|MERGE|CREATE|ALTER|DROP|TRUNCATE|PRAGMA|EXPLAIN|ANALYZE|VACUUM|REINDEX|ATTACH|DETACH|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|SET|SHOW|GRANT|REVOKE|LOCK|COPY|CALL|REFRESH|COMMENT)\b/i;
 const words = /[A-Za-z_][\w$]*|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\s+|[\s\S]/g;
 const reserved = new Set(`ABORT ACTION ADD AFTER ALL ALTER ALWAYS ANALYZE AND ANY ARRAY AS ASC AUTOINCREMENT BEFORE BEGIN BETWEEN BY CASCADE CASE CAST CHECK COLLATE COLUMN COMMIT CONCURRENTLY CONFLICT CONSTRAINT CREATE CROSS CURRENT CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER
 CURSOR DATABASE DEFAULT DEFERRABLE DEFERRED DELETE DESC DISTINCT DO DROP EACH ELSE END ESCAPE EXCEPT EXCLUDE EXCLUSIVE EXISTS EXPLAIN FETCH FILTER FIRST FOLLOWING FOR FOREIGN FROM FULL FUNCTION GENERATED GROUP HAVING IF IGNORE IMMEDIATE IMMUTABLE IN INDEX
@@ -18,7 +19,7 @@ const name = '["`\\[]?[\\w$]+["`\\]]?(\\s*\\.\\s*["`\\[]?[\\w$]+["`\\]]?)*';
 const structure = new RegExp([
   `^[\\s;(]*(SELECT\\s[\\s\\S]*\\sFROM\\s+[("\`\\[\\w$%{:@]`, `SELECT\\s+(DISTINCT\\s+)?(\\d[\\w.]*|''|\\*|\\$\\w+|\\w+\\s*\\([^;]*\\))\\s*(AS\\s+\\w+\\s*)?($|[,;)+*/<>=|-]|WHERE\\s|UNION\\s|LIMIT\\s)`,
   `INSERT\\s+(OR\\s+\\w+\\s+)?INTO\\s+${name}\\s*(\\(|AS\\s|VALUES\\s*\\(|SELECT\\s|DEFAULT\\s+VALUES)`, `REPLACE\\s+INTO\\s+${name}\\s*(\\(|VALUES|SELECT)`,
-  `UPDATE\\s+(OR\\s+\\w+\\s+|ONLY\\s+)?${name}\\s+((AS\\s+)?\\w+\\s+)?SET\\s+[(]?${name}[^=]*=`, `DELETE\\s+FROM\\s+(ONLY\\s+)?${name}\\s*((AS\\s+)?\\w+\\s*)?(;|$|WHERE\\s|USING\\s|RETURNING\\s)`,
+  `UPDATE\\s+(OR\\s+\\w+\\s+|ONLY\\s+)?${name}\\s+((AS\\s+)?\\w+\\s+)?SET\\s(?=\\s*[(]?["\`\\[]?[\\w$])[^=]*=`, `DELETE\\s+FROM\\s+(ONLY\\s+)?${name}\\s*((AS\\s+)?\\w+\\s*)?(;|$|WHERE\\s|USING\\s|RETURNING\\s)`,
   'MERGE\\s+INTO\\s', 'VALUES\\s*\\(', `WITH\\s+(RECURSIVE\\s+)?${name}\\s*(\\([^)]*\\)\\s*)?AS\\s+((NOT\\s+)?MATERIALIZED\\s*)?\\(`, `TRUNCATE\\s+TABLE\\s+${name}\\s*(;|$|CASCADE)`,
   `PRAGMA\\s+${name}\\s*(;|$|=|\\()`, 'EXPLAIN\\s+(QUERY\\s+PLAN\\s+|ANALYZE\\s+)?SELECT\\s', '(BEGIN|COMMIT|ROLLBACK)(\\s+(TRANSACTION|IMMEDIATE|EXCLUSIVE|DEFERRED))?\\s*;',
   `CREATE\\s+((OR\\s+REPLACE|TEMP|TEMPORARY|UNLOGGED|VIRTUAL)\\s+)*TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?${name}\\s*(\\(|AS\\s|USING\\s|PARTITION\\s)`,
@@ -29,9 +30,9 @@ const structure = new RegExp([
   `DROP\\s+(TABLE|INDEX|VIEW|TRIGGER|FUNCTION|SCHEMA|TYPE|SEQUENCE)\\s+(IF\\s+EXISTS\\s+)?${name}\\s*(;|$|,|\\(|CASCADE))`,
 ].join('|'), 'i');
 
-export function isSql(text) {
-  const bare = text.replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, all => (all[0] === "'" ? "''" : ' '));
-  if (!structure.test(bare)) return false;
+export function isSql(text, certain = false) {
+  const bare = text.replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, all => (all[0] === "'" ? "''" : ' '));
+  if (!structure.test(bare) && !(certain && verb.test(bare))) return false;
   let row = 0;
   for (const [word] of bare.matchAll(words)) {
     if (/^\s/.test(word)) continue;
@@ -90,10 +91,10 @@ export function read(tables) {
   if (tables.lost) return [unread(1, 1)];
   const { texts, lists, restart, isCut } = follow(tables);
   const programs = [], known = new Map();
-  const add = (kind, { chunks, doubt }, from = 0, mark = {}) => {
+  const add = (kind, { chunks, doubt }, from = 0, mark = {}, certain = false) => {
     const text = chunks.map(chunk => chunk?.text ?? 'x').join('');
-    if (!signs[kind].test(text) || (kind === 'sql' && !isSql(text)) || (mark.guessed && !guessable.test(text))) return;
-    if (kind === 'javascript' && !/\S/.test(text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''))) return;
+    if (!signs[kind].test(text) || (kind === 'sql' && !isSql(text, certain && !doubt)) || (mark.guessed && !guessable.test(text))) return;
+    if (kind === 'javascript' && (doubt || !certain) && !/\S/.test(text.replace(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, ''))) return;
     const marks = { ...mark, ...(doubt && { unproven: true }) };
     const key = JSON.stringify([kind, from, mark, chunks.map(chunk => chunk && [chunk.runs[0], chunk.text.length])]);
     if (known.has(key) && (doubt || !known.get(key))) return;
@@ -105,10 +106,10 @@ export function read(tables) {
       ...pieces.map(chunk => ({ ...region(kind, [chunk], 0, ''), ...marks, piece: true })),
     ]);
   };
-  const each = (kind, node, mark, doubt = false) => { for (const item of texts(node)) add(kind, doubt ? { ...item, doubt } : item, 0, mark); };
-  const examine = ({ language: kind, of: node, argv, input, unproven, value, strict }) => {
+  const each = (kind, node, mark, doubt = false) => { for (const item of texts(node)) add(kind, doubt ? { ...item, doubt } : item, 0, mark, kind !== 'sql'); };
+  const examine = ({ language: kind, of: node, argv, input, unproven, value, strict, certain }) => {
     if (kind) {
-      for (const item of texts(node)) add(kind, { ...item, doubt: item.doubt || unproven || (strict && !typed.test(item.chunks.map(chunk => chunk?.text ?? 'x').join(''))) }, 0, value ? { value } : {});
+      for (const item of texts(node)) add(kind, { ...item, doubt: item.doubt || unproven || (strict && !typed.test(item.chunks.map(chunk => chunk?.text ?? 'x').join(''))) }, 0, value ? { value } : {}, certain);
       return;
     }
     let unsure = Boolean(unproven);
@@ -141,7 +142,7 @@ export function read(tables) {
       }
       const args = literals.slice(k + 1).map(item => ({ value: item ?? '$', literal: item !== null }));
       const { role, index, from } = locateProgram(language(word), word, args);
-      if (role === 'program') for (const item of values[k + 1 + index] ?? []) add(language(word), unsure ? { ...item, doubt: true } : item, from);
+      if (role === 'program') for (const item of values[k + 1 + index] ?? []) add(language(word), unsure ? { ...item, doubt: true } : item, from, {}, true);
       if (role === 'code' && input) each(language(word), input, {}, unsure);
     }
   };

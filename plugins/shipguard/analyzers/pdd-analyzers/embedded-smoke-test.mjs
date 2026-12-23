@@ -47,6 +47,9 @@ try {
     'guessed.py': [`subprocess.run([X, "-c", """${repeat(60000, () => 'word # x\n')}"""])\n`, 0, 0],
     'dots.py': [`x = a${'.b()'.repeat(900)}\nos.system('ls')\n`, 0, 1],
     'choices.py': [`db.execute(${repeat(700, index => `"SELECT ${index} -- why" if a == ${index} else `)}"SELECT 1")\n`, 0, 1],
+    'many.mjs': [repeat(130000, () => "db.query('SELECT 1--');\n"), 130000, 0],
+    'letters.py': [`data = "UPDATE t SET ${'a'.repeat(400000)} -- why"\n`, 0, 0],
+    'notes.py': [`tool.execute("${'/**/'.repeat(5000)}x")\n`, 0, 0],
     'choices.mjs': [`db.query(${repeat(700, index => `a === ${index} ? 'SELECT ${index} -- why' : `)}'SELECT 1');\n`, 700, 1],
   };
   const nested = 'db.execute(f"""SELECT 1,\n{\'2 -- why\'}""")\n';
