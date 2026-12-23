@@ -316,6 +316,8 @@ def aligned(text, token):
     end = token.end_mark.index
     cursor, block = token.start_mark.index, token.style in ("|", ">")
     indent = None
+    if block and not token.value:
+        return []
     if block:
         header = text[cursor:end].split("\n", 1)[0]
         body = [line for line in text[cursor:end].split("\n")[1:] if line.strip()]

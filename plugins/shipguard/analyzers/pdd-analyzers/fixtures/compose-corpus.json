@@ -2502,6 +2502,52 @@
         ""
       ],
       "reason": "cannot be isolated"
+    },
+    {
+      "name": "an empty command",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  web:",
+        "    image: demo",
+        "    entrypoint: []",
+        "    command: |",
+        ""
+      ]
+    },
+    {
+      "name": "an empty folded command before other fields",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  web:",
+        "    image: demo",
+        "    entrypoint: []",
+        "    command: >-",
+        "",
+        "    user: demo",
+        ""
+      ]
+    },
+    {
+      "name": "an empty health check",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  web:",
+        "    image: demo",
+        "    entrypoint: []",
+        "    healthcheck:",
+        "      test: |",
+        "    user: demo",
+        ""
+      ]
     }
   ]
 }
