@@ -187,9 +187,10 @@ split into arguments, and `entrypoint` and `command` are joined.
 
 | What the value holds | Result |
 |---|---|
-| Arguments proven to be data: a word without a blank (`serve`, `--port`, `page#top`, `'#ffaa00'`), or a JSON object or array | `clean` |
+| Arguments read as data: a word without a blank (`serve`, `--port`, `page#top`, `'#ffaa00'`), or a JSON object or array. After an interpreter that is not the command word (`timeout 5 sh -c …`), a program holding `#` or `//` is not data | `clean` |
 | The program given to `sh`, `bash`, `dash`, `python` or `node` (`-c`, `-e`), or the text of a `CMD-SHELL` health check | Analyzed in that language; findings are reported at their position in the YAML file |
-| `python3 -c '…'`, `node -e '…'` or `sh -c '…'` inside such a shell program | Analyzed too when it can be isolated, otherwise `indeterminate` |
+| The same programs inside such a shell program, also after a redirection, in `$(…)`, in backquotes or on a continued line | Analyzed too |
+| Inside a shell program, a text with a blank or a comment marker given to an interpreter that cannot be isolated: behind another command (`timeout 5 python3 -c '…'`, `su app -c '…'`), named by a variable (`$PY -c '…'`), or not covered (`psql -c '…'`, `perl -e '…'`) | `indeterminate` |
 | A real YAML comment, before, after or on the header line of the value | `comment` finding, as everywhere |
 | An unterminated quote, an invalid `$` interpolation, a program that does not parse | `invalid` |
 | Any other argument that holds a blank, whatever program receives it (`timeout 5 sh -c "…"`, `ash -c "…"`, `awk '…'`, `--title "two words"`) | `indeterminate` |
@@ -228,7 +229,7 @@ What the gate cannot decide is either refused or listed here.
 - A Rust literal placed directly between the brackets of a macro invocation (`lines! { "…"; }`) is macro input and stays in `inventory`. A string statement inside a group nested in a macro invocation (`say! { { "…"; } }`, `wrap! { fn main() { "…"; } }`) makes the file `indeterminate`: the macro may consume the group or emit it as code.
 - A single-line string value in parameters may be executed by its consumer, for example `run: python -c "..."` in a workflow; it goes to `inventory`. Multi-line values are refused, except the Compose commands described above.
 - In a Compose command, a sentence written without quotes (`serve demo this explains the choice`) is a list of plain words: Compose passes each word to the program, and the result is `clean`. An entry point set by the image, by `extends`, by a merge key or by another file is not read. `CMD-SHELL` is read as `sh`, although an image can declare another shell.
-- Inside a Compose shell program, a quoted text given to a command that is not an interpreter (`awk '…'`, `jq '…'`, `demo '…'`) goes to `inventory`, as in a `.sh` file.
+- Inside a Compose shell program, a quoted text given to a command that is not an interpreter (`awk '…'`, `jq '…'`, `demo '…'`) goes to `inventory`, as in a `.sh` file. This includes commands that run it later, such as `eval`, `trap` or `ssh`, and a command whose name and option are both held in variables.
 - In unlabeled Markdown blocks, a SQL or Rust comment without a blank after `--`, `//` or `/*` is not probed, and a block the SQL or Rust lexer cannot read (for example prose with an apostrophe) is not probed by that lexer.
 - Rust and SQL code that is lexically valid with balanced delimiters but grammatically wrong can be `clean`.
 - A string built at run time from values the analyzer cannot compute (variables, calls other than `str.join` of literals) is not folded: `setattr(f, name, text)` with a computed `name` is not a finding.

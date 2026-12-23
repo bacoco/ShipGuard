@@ -412,7 +412,7 @@
         "      \"demo run # why\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "program behind an unknown option",
@@ -428,7 +428,7 @@
         "      \"demo run # why\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "program of an uncovered interpreter",
@@ -444,7 +444,7 @@
         "      \"print 1 # why\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "command word chosen by a variable",
@@ -460,7 +460,7 @@
         "      \"demo run # why\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "comment inserted by a default value",
@@ -766,7 +766,7 @@
         "        # why this is here",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "comment in a program of another tool",
@@ -820,7 +820,7 @@
         "      serve demo\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "program behind a module",
@@ -836,7 +836,7 @@
         "      sh -c \"serve demo # why\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "program passed to a shell program",
@@ -852,7 +852,7 @@
         "      python3 -c \"'note'; print(1)\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "shell that is not covered",
@@ -868,7 +868,7 @@
         "      serve demo\"",
         ""
       ],
-      "reason": "is neither a plain word"
+      "reason": "cannot be isolated"
     },
     {
       "name": "note after slashes",
@@ -1120,8 +1120,10 @@
     {
       "name": "python program inside a quoted substitution",
       "file": "docker-compose.yml",
-      "status": "indeterminate",
-      "findings": [],
+      "status": "violations",
+      "findings": [
+        "comment@6:39"
+      ],
       "lines": [
         "services:",
         "  app:",
@@ -1130,8 +1132,7 @@
         "      test: |",
         "        echo \"$$(python3 -c 'print(1) # why')\"",
         ""
-      ],
-      "reason": "cannot be isolated"
+      ]
     },
     {
       "name": "perl program inside a shell program",
@@ -1182,7 +1183,65 @@
       "reason": "cannot be isolated"
     },
     {
-      "name": "underscore replaced by Compose",
+      "name": "note beside a variable named underscore",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "inert-string@9:11"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        serve ${_}",
+        "        : 'This note explains the port'",
+        ""
+      ]
+    },
+    {
+      "name": "comment between two error messages with an apostrophe",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@9:9"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        serve --key ${A:?A isn't set}",
+        "        # why this is here",
+        "        serve --key ${B:?B isn't set}",
+        ""
+      ]
+    },
+    {
+      "name": "error message with an apostrophe",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        serve --key ${A:?A isn't set}",
+        ""
+      ]
+    },
+    {
+      "name": "hash after an empty default",
       "file": "docker-compose.yml",
       "status": "indeterminate",
       "findings": [],
@@ -1194,11 +1253,727 @@
         "      - sh",
         "      - -c",
         "      - |",
-        "        : 'This note explains the port'",
-        "        echo \"$_\"",
+        "        serve demo ${EXTRA:-}# why this is here",
         ""
       ],
       "reason": "inserted by Compose"
+    },
+    {
+      "name": "hash after a shell variable",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        serve demo $${EXTRA}#top",
+        ""
+      ]
+    },
+    {
+      "name": "python program after a redirection of error output",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:42"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 2>/dev/null -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "python program after a redirection of input",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:41"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 </dev/null -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "python program after a redirection of both outputs",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:42"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 &>/dev/null -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "python program after a redirection of joined outputs",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:35"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 2>&1 -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "shell program after a redirection",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:27"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        sh 2>&1 -c 'serve # why'",
+        ""
+      ]
+    },
+    {
+      "name": "interpreter in a variable",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        PY=python3",
+        "        $$PY -c 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "interpreter with a default",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        $${PYTHON:-python3} -c 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "interpreter found by a command",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        $$(command -v python3) -c 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "interpreter in a variable behind a command",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        timeout 5 $$PY -c 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "option in a variable",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        OPT=-c",
+        "        python3 $$OPT 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "escaped quote around a program",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:34"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 -c \"print(\\\"a\\\") # why\"",
+        ""
+      ]
+    },
+    {
+      "name": "escape string given to an interpreter",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        sh -c $$'serve\\n# why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "escape string given to a command",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        printf $$'one\\ntwo'; python3 run.py",
+        ""
+      ]
+    },
+    {
+      "name": "command word cut by a continued line",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@9:26"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        pyth\\",
+        "        on3 -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "program after an escaped quote in an escape string",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:47"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        printf $$'a\\'b'; python3 -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "program followed by an escape string",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        sh -c 'serve;'$$'\\n# why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program in a condition with a dynamic assignment",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:41"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        if A=\"$$B\" python3 -c 'print(1) # why'; then :; fi",
+        ""
+      ]
+    },
+    {
+      "name": "option with a digit after a variable",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        $$TOOL -0e 'print 1 # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "perl option with a digit",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        perl -0pe 's/a/b/; # why' f",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "SQL given to an interpreter",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        sqlite3 db 'select 1 -- why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "JavaScript given to a subcommand",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        deno eval 'f() // why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program without a blank behind a command",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        timeout 5 python3 -c 'serve()#why-this-port'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "statement given to a module",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 -m timeit 'f() # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program in a dynamic assignment prefix",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:38"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        A=\"$$B\" python3 -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "program in backquotes",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:33"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        a=`python3 -c 'print(1) # why'`",
+        ""
+      ]
+    },
+    {
+      "name": "program inside a parameter default",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:44"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        echo $${A:-$$(python3 -c 'print(1) # why')}",
+        ""
+      ]
+    },
+    {
+      "name": "program after a here-document",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@11:30"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        cat <<'EOF' > notes",
+        "        a python3 -c b",
+        "        EOF",
+        "        python3 -c 'print(1) # why'",
+        ""
+      ]
+    },
+    {
+      "name": "program substituted in a here-document",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        cat <<EOF > notes",
+        "        $$(python3 -c 'print(1)')",
+        "        EOF",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program in a process substitution",
+      "file": "docker-compose.yml",
+      "status": "violations",
+      "findings": [
+        "comment@8:36"
+      ],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        cat <(python3 -c 'print(1) # why')",
+        ""
+      ]
+    },
+    {
+      "name": "program after a case inside a substitution",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        a=$$(case b in b) python3 -c 'print(1) # why';; esac)",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "options of other commands after an interpreter",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python setup.py",
+        "        mkdir -p /data",
+        "        echo \"started $$(date)\"",
+        ""
+      ]
+    },
+    {
+      "name": "options of a script",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        exec python app.py -p 8000 \\",
+        "          --reload --title \"my demo app\"",
+        ""
+      ]
+    },
+    {
+      "name": "port of a database client",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        psql -h db -p 5432 \\",
+        "          -f /init.sql",
+        ""
+      ]
+    },
+    {
+      "name": "module options",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        python3 -m pytest -q -k \"one and two\"",
+        ""
+      ]
+    },
+    {
+      "name": "arithmetic, loops, functions and cases",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - sh",
+        "      - -c",
+        "      - |",
+        "        run() { python3 app.py \"$$@\"; }",
+        "        for i in 1 2; do n=$$((i + 1)); run \"$$n\" -p \"a b\"; done",
+        "        case \"$$n\" in 3) mkdir -p a;; *) exit 1;; esac",
+        ""
+      ]
+    },
+    {
+      "name": "note without a blank in a shell program",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      timeout 5 sh -c",
+        "      \"serve&#why-this-port\"",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "note without a blank in a Python program",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      timeout 5 python3 -c",
+        "      x=1#why-this-port",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "note without a blank in a Node program",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command: >",
+        "      timeout 5 node -e",
+        "      \"serve()//why-this-port\"",
+        ""
+      ],
+      "reason": "cannot be isolated"
     }
   ]
 }
