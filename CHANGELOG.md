@@ -3,10 +3,13 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..eef188bff1f313b0f11f58fcd9193fa9db9807a0`.
+covering `v2.19.0..7fe4f4c85b57d17cc74786c57ed99d3e60ed01d5`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.16.0 (`7fe4f4c`)
+- Refuse the remaining spellings of a text without effect in a YAML text (`3fcb98e`)
+- Extend the 2.19.1 entries through eef188b (`7d08793`)
 - Pin release inputs to pdd-analyzers 0.16.0 (`eef188b`)
 - Extend the 2.19.1 entries through bc50181 (`c7e58d2`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`bc50181`)
