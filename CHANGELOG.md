@@ -3,10 +3,31 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..380d99b698fde5d43585a570b11665d5ffc24651`.
+covering `v2.19.0..6c51c9f69376c5735c27af4fb99be41a5b1ac214`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.17.0 (`6c51c9f`)
+- Extend the 2.19.1 entries through b5a9b04 (`a7d9119`)
+- Pin release inputs to pdd-analyzers 0.16.2 (`b5a9b04`)
+- Extend the 2.19.1 entries through 2e67248 (`38a4cdc`)
+- Pin release inputs to pdd-analyzers 0.16.1 (`2e67248`)
+- Extend the 2.19.1 entries through bc00204 (`407b2d9`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`bc00204`)
+- Extend the 2.19.1 entries through 0c60865 (`a919830`)
+- Pin release inputs to pdd-analyzers 0.15.0 (`0c60865`)
+- Extend the 2.19.1 entries through 7d3881a (`ccf37af`)
+- Pin release inputs to pdd-analyzers 0.14.0 (`7d3881a`)
+- Extend the 2.19.1 entries through 7c63dc8 (`4671e2f`)
+- Pin release inputs to pdd-analyzers 0.13.3 (`7c63dc8`)
+- Record the third review of this decision (`576e09f`)
+- Read who runs a text at the moment it runs (`f7cce28`)
+- Follow the last argument through the control flow of the shell (`02a40e4`)
+- Record the third review of D25 (`efce2cf`)
+- Ignore texts that a file only prints when it looks for declarations (`018e0a6`)
+- Restore a case overwritten by a new one of the same name (`820abc9`)
+- Read redirections of declarations with the words of the command (`cd92beb`)
+- Extend the 2.19.1 entries through 380d99b (`464daea`)
 - Pin release inputs to pdd-analyzers 0.17.0 (`380d99b`)
 - Read long JavaScript additions without recursion (`bb3244d`)
 - Extend the 2.19.1 entries through 848862a (`3e5c96c`)
