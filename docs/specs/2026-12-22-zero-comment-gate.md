@@ -762,6 +762,10 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
 - Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
 - Second review, by an independent Codex on `802b7e4`: `command: |` without a text was `indeterminate`. Compose gives no argument there, so the file is `clean`. Three cases are added.
+- Review of `ccf37af8`, three corrections:
+  - A brace expansion can hold the interpreter only: Bash 3.2 and 5.2 run `{python3,} -c 'print(1) # why'` and `{env,python3} -c '…'`. The file was `clean` with the note unseen; `main` said `indeterminate`. The words after such an expansion are now read as arguments of a possible interpreter, and the file is `indeterminate` when one of them may be a program with a note. A program without a note, a file name followed by data, and an expansion without an interpreter stay `clean`.
+  - Node stops reading its options at `--`. `node -e '<program>' -- --eval` has one program; the search for a second one now stops there, so a here-document that this program only copies is data again. A program repeated before `--` stays `indeterminate`.
+  - The words that follow are copied only for a word that may run a program. One command of 40,000 words took 1.7 s, and takes 0.6 s.
 - Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
 ## D25. A here-string given to `read` is an assignment
