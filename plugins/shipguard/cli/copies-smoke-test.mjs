@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,7 @@ const checkMode = (path, label) => {
   const actual = statSync(path).mode & 0o777;
   if (actual !== 0o664) permissionFailures.push(`${label}: expected 0664, got ${actual.toString(8)}`);
 };
+const backupsOf = root => readdirSync(join(root, 'visual-tests')).filter(name => name.startsWith('.copies-backup-')).sort().map(name => join(root, 'visual-tests', name));
 const run = (root, ...args) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8' });
 const fixture = name => {
   const root = join(temp, name);
@@ -143,13 +145,115 @@ try {
   assert.match(rollback.stderr, /previous copies restored/);
   assert.equal(read(join(rollbackVt, 'build-review.mjs')), pinned);
   assert.equal(read(join(rollbackVt, '_review-template.html')), 'old rollback template');
-  const rollbackBackup = rollback.stdout.match(/^copies backup: (.+)$/m)?.[1];
-  assert.equal(read(join(rollbackBackup, 'build-review.mjs')), pinned);
+  assert.deepEqual(backupsOf(rollbackRoot), [], 'nothing changed, so the failed attempt leaves no backup');
   for (const file of ['build-review.mjs', '_review-template.html']) {
     checkMode(join(rollbackVt, file), `rollback ${file}`);
-    checkMode(join(rollbackBackup, file), `rollback backup ${file}`);
   }
-  console.log('PASS a mid-refresh filesystem failure restores the old set and keeps backups');
+  console.log('PASS a mid-refresh filesystem failure restores the old set and leaves no extra backup');
+
+  const kept = fixture('retention');
+  const keptVt = join(kept, 'visual-tests');
+  const builder = join(keptVt, 'build-review.mjs');
+  const template = join(keptVt, '_review-template.html');
+  const refresh = (...preloads) => spawnSync(process.execPath, [...preloads.flatMap(file => ['--import', file]), cli, 'init', '--refresh-copies'], { cwd: kept, encoding: 'utf8' });
+  const versions = file => backupsOf(kept).map(folder => join(folder, file)).filter(existsSync).map(read);
+  const snapshot = folder => readdirSync(folder, { recursive: true }).sort().map(name => [name, statSync(join(folder, name)).isFile() ? read(join(folder, name)) : null]);
+  put(builder, 'builder 1');
+  put(template, 'template 1');
+  assert.equal(refresh().status, 0);
+  put(builder, 'builder 2');
+  assert.equal(refresh().status, 0);
+  assert.deepEqual([versions('build-review.mjs'), versions('_review-template.html')], [['builder 2'], ['template 1']], 'a file that did not change keeps its only saved version');
+  for (const folder of backupsOf(kept)) {
+    const { files } = JSON.parse(read(join(folder, 'copies.json')));
+    assert.deepEqual(files.map(entry => entry.file).sort(), readdirSync(folder).filter(name => name !== 'copies.json').sort(), 'each manifest lists what its folder still holds');
+  }
+  for (const number of [3, 4, 5]) {
+    put(builder, `builder ${number}`);
+    put(template, `template ${number}`);
+    assert.equal(refresh().status, 0);
+    assert.equal(backupsOf(kept).length, 1);
+    assert.deepEqual([versions('build-review.mjs'), versions('_review-template.html')], [[`builder ${number}`], [`template ${number}`]]);
+  }
+  const [last] = backupsOf(kept);
+  const before = snapshot(last);
+  assert.equal(refresh().status, 0);
+  assert.deepEqual([backupsOf(kept), snapshot(last)], [[last], before], 'an unchanged refresh touches no backup');
+  copyFileSync(join(last, 'build-review.mjs'), builder);
+  assert.equal(read(builder), 'builder 5');
+  assert.equal(refresh().status, 0);
+  assert.deepEqual([versions('build-review.mjs'), versions('_review-template.html')], [['builder 5'], ['template 5']], 'a restored copy is saved again by the next refresh');
+  rmSync(builder);
+  assert.equal(refresh().status, 0);
+  assert.deepEqual(versions('build-review.mjs'), ['builder 5'], 'a missing file does not replace the last saved version');
+  rmSync(builder);
+  assert.equal(refresh().status, 0);
+  assert.equal(backupsOf(kept).length, 3, 'a record of a missing file replaces the previous one');
+  console.log('PASS successive refreshes keep one restorable version per file');
+
+  const inject = (name, body) => {
+    const file = join(temp, name);
+    put(file, `import fs from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst rename = fs.renameSync, write = fs.writeFileSync, template = ${JSON.stringify(realpathSync(template))}, builder = ${JSON.stringify(realpathSync(builder))};\nlet count = 0;\n${body}\nsyncBuiltinESMExports();\n`);
+    return file;
+  };
+  const state = () => backupsOf(kept).map(folder => [folder, snapshot(folder)]);
+  put(builder, 'builder 6');
+  put(template, 'template 6');
+  const steady = state();
+  for (const [name, body] of [
+    ['fail-second.mjs', `fs.renameSync = (from, to) => { if (to === template) throw new Error('injected'); return rename(from, to); };`],
+    ['fail-staging.mjs', `fs.writeFileSync = (path, ...rest) => { if (String(path).includes('.new')) throw new Error('injected'); return write(path, ...rest); };`],
+  ]) {
+    const failed = refresh(inject(name, body));
+    assert.equal(failed.status, 2, failed.stderr);
+    assert.match(failed.stderr, /previous copies restored/);
+    assert.deepEqual([read(builder), read(template), state()], ['builder 6', 'template 6', steady], name);
+  }
+  console.log('PASS a failed refresh keeps the earlier backups and adds none');
+
+  const stuck = refresh(inject('fail-restore.mjs', `fs.renameSync = (from, to) => { if (to === template || (to === builder && count++)) throw new Error('injected'); return rename(from, to); };`));
+  assert.equal(stuck.status, 2);
+  const named = stuck.stderr.match(/restore from (.+?): /)?.[1];
+  assert.equal(read(join(named, 'build-review.mjs')), 'builder 6', 'the only copy of the old file stays when it cannot be put back');
+  assert.equal(state().length, steady.length + 1);
+  copyFileSync(join(named, 'build-review.mjs'), builder);
+  const altered = refresh(inject('alter.mjs', `fs.renameSync = (from, to) => { rename(from, to); if (to === template) write(to, 'changed meanwhile'); };`));
+  assert.equal(altered.status, 2);
+  assert.match(altered.stderr, /not verified: _review-template\.html/);
+  assert.equal(read(template), 'changed meanwhile');
+  assert.equal(state().length, steady.length + 2, 'nothing is removed before the result is verified');
+  console.log('PASS an unfinished or unverified refresh keeps every backup');
+
+  const manifest = (file, bytes) => JSON.stringify({ files: [{ file, mode: 0o644, previous_sha256: createHash('sha256').update(bytes).digest('hex'), source_sha256: null }] });
+  const place = (folder, files) => { for (const [name, bytes] of Object.entries(files)) put(join(folder, name), bytes); return folder; };
+  const old = { 'copies.json': manifest('build-review.mjs', 'old'), 'build-review.mjs': 'old' };
+  const elsewhere = place(join(temp, 'elsewhere'), old);
+  const foreign = [
+    place(join(keptVt, '.copies-backup-note'), { ...old, 'note.txt': 'mine' }),
+    place(join(keptVt, '.copies-backup-edited'), { ...old, 'build-review.mjs': 'edited by hand' }),
+    place(join(keptVt, '.copies-backup-running'), { ...old, '.new/build-review.mjs': 'staged' }),
+    place(join(keptVt, '.copies-backup-nothing'), { 'build-review.mjs': 'old' }),
+    place(join(keptVt, '.copies-backup-outside'), { 'copies.json': manifest('../../outside', 'old') }),
+    place(join(keptVt, '.copies-backup-linked'), { 'copies.json': old['copies.json'] }),
+    place(join(keptVt, 'copies-backup'), old),
+  ];
+  symlinkSync(join(elsewhere, 'build-review.mjs'), join(keptVt, '.copies-backup-linked', 'build-review.mjs'));
+  symlinkSync(elsewhere, join(keptVt, '.copies-backup-link'));
+  const finished = ['a', 'b', 'c'].map(name => place(join(keptVt, `.copies-backup-${name}`), old));
+  const untouched = [...foreign, elsewhere, named].map(folder => [folder, snapshot(folder)]);
+  put(builder, 'builder 7');
+  put(template, 'template 7');
+  const marked = inject('marked.mjs', `fs.writeFileSync = (path, ...rest) => { if (!count++ && !fs.existsSync(String(path).replace('copies.json', '.new'))) throw new Error('not marked as in progress'); return write(path, ...rest); };`);
+  const cleaned = refresh(marked);
+  assert.equal(cleaned.status, 0, cleaned.stderr);
+  assert.deepEqual(finished.filter(existsSync), [], 'finished backups of an older ShipGuard are released by the next successful refresh');
+  assert.deepEqual([...foreign, elsewhere, named].map(folder => [folder, snapshot(folder)]), untouched);
+  assert.ok(existsSync(join(keptVt, '.copies-backup-link')));
+  assert.match(cleaned.stdout, /left untouched.*copies-backup-note/);
+  const own = cleaned.stdout.match(/^copies backup: (.+)$/m)[1];
+  assert.deepEqual([read(join(own, 'build-review.mjs')), read(join(own, '_review-template.html')), readdirSync(own).sort()], ['builder 7', 'template 7', ['_review-template.html', 'build-review.mjs', 'copies.json']]);
+  console.log('PASS links, foreign files, edited backups and refreshes in progress stay untouched');
+
   assert.deepEqual(permissionFailures, [], 'refresh, backup and rollback must preserve permissions despite umask 0022');
   console.log('PASS refresh, backups and rollback preserve mode 0664 under umask 0022');
   console.log('copies-smoke-test: ALL PASS');

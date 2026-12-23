@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, appendFileSync, copyFileSync, realpathSync, lstatSync, mkdtempSync, renameSync, rmSync, chmodSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, appendFileSync, copyFileSync, realpathSync, lstatSync, mkdtempSync, renameSync, rmSync, rmdirSync, chmodSync } from 'fs';
 import { join, dirname, relative, sep, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { spawn, spawnSync, execFileSync } from 'child_process';
@@ -792,7 +792,7 @@ Usage: node shipguard.mjs <subcommand> [flags]
 Subcommands:
   init                       Scaffold visual-tests/_config.yaml, _results/, .gitignore guard-rails
          --check-copies      Compare installed project tools without writing anything
-         --refresh-copies    Explicitly refresh installed tools, backing up replaced files
+         --refresh-copies    Explicitly refresh installed tools, keeping one backup per replaced file
   --plugin-root=PATH         Source plugin for copy checks/refresh (needed by a copied CLI)
   serve   [--port=N]         Start the app under test (config app.start), wait for healthcheck
   stop    [--all]            Stop the app server started by serve (--all: also the review server)
@@ -1388,6 +1388,53 @@ function assertCopyDestination(root, file) {
     }
   }
 }
+const COPY_FILES = new Set(COPY_GROUPS.flatMap(group => [...group.required, ...group.optional]));
+const COPY_FOLDERS = new Set([...COPY_FILES].map(file => dirname(file)).filter(folder => folder !== '.'));
+const BACKUP_PREFIX = '.copies-backup-';
+function finishedBackup(folder) {
+  const saved = new Map();
+  let manifest = null;
+  const walk = inside => {
+    for (const entry of readdirSync(join(folder, inside), { withFileTypes: true })) {
+      const name = inside ? `${inside}/${entry.name}` : entry.name;
+      if (entry.isDirectory() && COPY_FOLDERS.has(name)) { if (!walk(name)) return false; }
+      else if (entry.isFile() && name === 'copies.json') manifest = readFileSync(join(folder, name), 'utf8');
+      else if (entry.isFile() && COPY_FILES.has(name)) saved.set(name, copyHash(readFileSync(join(folder, name))));
+      else return false;
+    }
+    return true;
+  };
+  if (!walk('') || manifest === null) return null;
+  try { manifest = JSON.parse(manifest); } catch { return null; }
+  if (!Array.isArray(manifest?.files) || !manifest.files.every(entry => COPY_FILES.has(entry?.file))) return null;
+  const recorded = new Map(manifest.files.map(entry => [entry.file, entry.previous_sha256]));
+  if (recorded.size !== manifest.files.length || [...saved].some(([file, hash]) => recorded.get(file) !== hash)) return null;
+  return { manifest, saved };
+}
+function releaseSupersededBackups(folders, changes) {
+  const replaced = new Map(changes.map(change => [change.file, change.previous !== null]));
+  for (const folder of folders) {
+    try {
+      const backup = finishedBackup(folder);
+      if (!backup) { console.log(`copies: left untouched, not a finished and unmodified backup: ${folder}`); continue; }
+      const kept = backup.manifest.files.filter(({ file, previous_sha256 }) => (
+        previous_sha256 === null ? !replaced.has(file) : backup.saved.has(file) && !replaced.get(file)));
+      if (kept.length === backup.manifest.files.length) continue;
+      const names = new Set(kept.map(entry => entry.file));
+      for (const file of backup.saved.keys()) if (!names.has(file)) unlinkSync(join(folder, file));
+      if (kept.length) {
+        writeFileSync(join(folder, 'copies.json'), JSON.stringify({ ...backup.manifest, files: kept }, null, 2) + '\n');
+        continue;
+      }
+      unlinkSync(join(folder, 'copies.json'));
+      for (const inside of COPY_FOLDERS) if (copyStat(join(folder, inside))) rmdirSync(join(folder, inside));
+      rmdirSync(folder);
+      console.log(`copies: superseded backup removed: ${folder}`);
+    } catch (e) {
+      console.warn(`WARN: superseded backup not removed: ${folder}: ${e.message}`);
+    }
+  }
+}
 function refreshProjectCopies(root, flags) {
   const entries = installedCopies(root);
   if (!entries.length) { console.log('copies: no installed project tools to refresh'); return EXIT.CLEAN; }
@@ -1405,27 +1452,31 @@ function refreshProjectCopies(root, flags) {
     changes.push({ file, target, bytes, previous, mode: (st || statSync(src)).mode & 0o777 });
   }
   if (!changes.length) { console.log('copies: already match the source'); return EXIT.CLEAN; }
-  const backup = mkdtempSync(join(root, 'visual-tests', '.copies-backup-'));
-  console.log(`copies backup: ${backup}`);
-  writeFileSync(join(backup, 'copies.json'), JSON.stringify({
-    source, files: changes.map(({ file, previous, bytes, mode }) => ({
-      file, mode, previous_sha256: previous === null ? null : copyHash(previous), source_sha256: copyHash(bytes),
-    })),
-  }, null, 2) + '\n');
-  for (const change of changes) {
-    const old = join(backup, change.file);
-    const staged = join(backup, '.new', change.file);
-    mkdirSync(dirname(staged), { recursive: true });
-    if (change.previous !== null) {
-      mkdirSync(dirname(old), { recursive: true });
-      writeFileSync(old, change.previous, { mode: change.mode });
-      chmodSync(old, change.mode);
-    }
-    writeFileSync(staged, change.bytes, { mode: change.mode });
-    chmodSync(staged, change.mode);
-  }
+  const tools = join(root, 'visual-tests');
+  const earlier = readdirSync(tools, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && entry.name.startsWith(BACKUP_PREFIX)).map(entry => join(tools, entry.name));
+  const backup = mkdtempSync(join(tools, BACKUP_PREFIX));
   const written = [];
   try {
+    mkdirSync(join(backup, '.new'));
+    console.log(`copies backup: ${backup}`);
+    writeFileSync(join(backup, 'copies.json'), JSON.stringify({
+      source, files: changes.map(({ file, previous, bytes, mode }) => ({
+        file, mode, previous_sha256: previous === null ? null : copyHash(previous), source_sha256: copyHash(bytes),
+      })),
+    }, null, 2) + '\n');
+    for (const change of changes) {
+      const old = join(backup, change.file);
+      const staged = join(backup, '.new', change.file);
+      mkdirSync(dirname(staged), { recursive: true });
+      if (change.previous !== null) {
+        mkdirSync(dirname(old), { recursive: true });
+        writeFileSync(old, change.previous, { mode: change.mode });
+        chmodSync(old, change.mode);
+      }
+      writeFileSync(staged, change.bytes, { mode: change.mode });
+      chmodSync(staged, change.mode);
+    }
     for (const change of changes) {
       mkdirSync(dirname(change.target), { recursive: true });
       renameSync(join(backup, '.new', change.file), change.target);
@@ -1444,9 +1495,18 @@ function refreshProjectCopies(root, flags) {
         }
       } catch (rollback) { errors.push(`${change.file}: ${rollback.message}`); }
     }
-    throw new Error(`copy refresh failed: ${e.message}; ${errors.length ? `restore from ${backup}: ${errors.join('; ')}` : 'previous copies restored; backup kept'}`);
+    for (const change of errors.length ? [] : changes) {
+      const now = copyStat(change.target) ? readFileSync(change.target) : null;
+      if (now === null ? change.previous !== null : !change.previous?.equals(now)) errors.push(`${change.file}: differs from its previous copy`);
+    }
+    if (!errors.length) rmSync(backup, { recursive: true, force: true });
+    throw new Error(`copy refresh failed: ${e.message}; ${errors.length ? `restore from ${backup}: ${errors.join('; ')}` : 'previous copies restored; earlier backups kept'}`);
   }
+  const unverified = changes.filter(({ file, target, bytes, previous }) => (
+    !readFileSync(target).equals(bytes) || (previous !== null && !readFileSync(join(backup, file)).equals(previous))));
+  if (unverified.length) throw new Error(`copy refresh not verified: ${unverified.map(change => change.file).join(', ')}; every backup kept, this one in ${backup}`);
   rmSync(join(backup, '.new'), { recursive: true, force: true });
+  releaseSupersededBackups(earlier, changes);
   console.log(`copies: refreshed ${changes.length} file(s) from ${source}; previous files kept in ${backup}`);
   return EXIT.CLEAN;
 }
