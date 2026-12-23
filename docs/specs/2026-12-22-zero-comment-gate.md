@@ -756,11 +756,12 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
   - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
 - Evidence:
-  - `fixtures/compose-corpus.json` holds 141 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
+  - `fixtures/compose-corpus.json` holds 144 cases, checked by `compose-smoke-test.mjs`, including those of the reviews. Each of 57 changes to the reading of commands, made in a throwaway copy, makes that test fail.
   - 2668 generated shell programs combine 23 ways to start a program with 33 shell constructs, with and without a comment. `bash` 5.2 ran each of them. Of the 1257 that ran a commented program, none is `clean`. Of the 1257 that ran the same program without a comment, 1190 are `clean` and none has a finding.
   - 7552 generated files combine 16 ways to run a program, 5 entry points and 8 notes. In the lists of arguments and folded commands, no shell, Python or other program holding a note written with `#` is `clean`. The remaining `clean` files hold text that is not a comment in the language that runs it, or fall under the limit on quoted texts inside a shell program.
   - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
 - Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
+- Second review, by an independent Codex on `802b7e4`: `command: |` without a text was `indeterminate`. Compose gives no argument there, so the file is `clean`. Three cases are added.
 - Version: `pdd-analyzers` 0.14.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
 ## D25. A here-string given to `read` is an assignment
@@ -807,6 +808,7 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - a function, alias or integer attribute set by another sourced file is not seen;
   - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
   - of the integer names, `OPTIND`, `HISTCMD`, `RANDOM` and `SRANDOM` run their input on `bash` 5.2, the first two on 3.2. The three others are refused as a precaution.
+- Second review, by an independent Codex on `f57b833`: `declare -a >/dev/null -i a` was `clean`, although the option after the redirection makes `read` run its input. A redirection between the options of `declare`, `typeset` or `local` is now read. Three cases are added to the corpus, one of them ordinary.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## D26. A workflow `run` block is read by the shell of its step
@@ -835,7 +837,7 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
   - accepting a block without `#`: D18 removed marker conditions;
   - an exemption for `.github/workflows/`: it would hide real comments.
 - Evidence:
-  - `fixtures/workflow-corpus.json` holds 68 cases, checked by `compose-smoke-test.mjs`; 43 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
+  - `fixtures/workflow-corpus.json` holds 71 cases, checked by `compose-smoke-test.mjs`; 43 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
   - On the published head of the blocked project (665 files), one verdict changes: its workflow, from `indeterminate` to `clean`.
   - On ten workflows of a second private project with `self-hosted` runners, once comments were removed and the system was written, seven refused files became six `clean` and one still refused for a multi-line `options` value.
 - Limits:
@@ -843,6 +845,7 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
   - A value inserted by an expression while the workflow runs is not seen. A label that names a system is believed.
   - Composite actions (`action.yml`) are not read.
   - Inside a block, a quoted text given to a command that is not an interpreter (`awk '…'`) goes to `inventory`, as in a `.sh` file.
+- Second review, by an independent Codex on `c7e58d2`: in an expression, `''` inside a text is an apostrophe. `'${{ 'a''' }} # note'` was read as a closed plain word, and the file was `clean`. The text is now read whole, is not a plain word, and the file is `indeterminate`. Three cases are added.
 - Version: `pdd-analyzers` 0.15.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
 ## D27. A YAML text on several lines that cannot hold a comment is data
