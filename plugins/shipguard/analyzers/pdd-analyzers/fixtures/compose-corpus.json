@@ -2554,6 +2554,129 @@
         "    user: demo",
         ""
       ]
+    },
+    {
+      "name": "program after an interpreter in a brace expansion",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        {python3,} -c 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program after an interpreter that ends a brace expansion",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        {env,python3} -c 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program after an option in a brace expansion",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        {python3,-c} 'print(1) # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program after another interpreter in a brace expansion",
+      "file": "docker-compose.yml",
+      "status": "indeterminate",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        {ruby,} -e 'puts 1 # why'",
+        ""
+      ],
+      "reason": "cannot be isolated"
+    },
+    {
+      "name": "program without a note after a brace expansion",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        {python3,} -c 'print(1)'",
+        ""
+      ]
+    },
+    {
+      "name": "data after an interpreter in a brace expansion",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        {python3,} app.py '# kept title'",
+        ""
+      ]
+    },
+    {
+      "name": "data after a brace expansion without an interpreter",
+      "file": "docker-compose.yml",
+      "status": "clean",
+      "findings": [],
+      "lines": [
+        "services:",
+        "  app:",
+        "    image: demo",
+        "    command:",
+        "      - bash",
+        "      - -c",
+        "      - |",
+        "        echo {one,two} '# kept title'",
+        ""
+      ]
     }
   ]
 }
