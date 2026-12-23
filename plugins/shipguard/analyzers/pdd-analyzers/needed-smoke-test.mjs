@@ -23,7 +23,39 @@ const cases = [
   ['a.css', '/* stylelint-disable */\n/* why */\n/* rtl:ignore */\n', [x, no, x]],
   ['a.toml', '#:schema a.json\n# why\n', [x, no]],
   ['a.swift', '// swift-tools-version: 6.0\n// why\n// swiftformat:disable all\nlet a = "😀" // swiftlint:disable:this b\n', [x, no, x, x]],
+  ['g.py', 'x = 1  # Copyright 2026 Demo\ny = 2  # why\n  # coding: utf-8\n', [n, no, no]],
+  ['j.py', 'x = 1  # coding: later\n', [no]],
+  ['h.py', 'x = 1\n# coding: utf-8\n', [no]],
+  ['i.py', 'def f():\n    """# noqa"""\n    # Copyright 2026 Demo\n# why\n', [no, n, no]],
 ];
+const alone = {
+  license: {
+    js: ['// Copyrighted by Demo', '// © Demo', '// (c) 2026', '// (c) Demo and others, 2026', '/** @preserve demo */', '// Permission is hereby granted', '// This file is in the public domain', '// Released under a free license', '// MIT License', '// license: demo', '// See LICENSE for details', '/*! demo 1.2 https://demo.test */'],
+  },
+  execution: {
+    js: ['// eslint-disable-next-line', '/* eslint a: 0 */', '/* global a */', '/* exported a */', '// deno-fmt-ignore', '/* istanbul ignore next */', '/* c8 ignore next */', '// @ts-expect-error', '/// <reference types="a" />', '/** @jsx h */', '// @vitest-environment node', '/* @vite-ignore */', '/* @__PURE__ */', '//# sourceMappingURL=a.map', '// prettier-ignore', '// biome-ignore lint: a', '// dprint-ignore', '// cspell:disable', '// nosemgrep'],
+    py: ['# fmt: off', '# yapf: disable', '# mypy: strict', '# ruff: noqa', '# flake8: noqa', '# isort: skip_file', '# pyright: basic', '# cython: boundscheck=False', '# pragma: no cover', '# why # noqa', '# pylint: disable=a', '# type: (int) -> str', '# type: ignore[a]'],
+    sh: ['# shellcheck source=a', '#PBS -N a'],
+    yaml: ['# yaml-language-server: $schema=a', '# yamllint disable', '# checkov:skip=A', '# zizmor: ignore[a]'],
+    sql: ['--liquibase formatted sql', '--changeset demo:1', '-- migrate:up', '-- +migrate Down', '-- sqlfluff:dialect:ansi', '/*M!100100 a */'],
+    css: ['/* autoprefixer: off */', '/* csslint ignore:start */', '/*# sourceMappingURL=a.map */', '/* @noflip */'],
+    rs: ['// @generated'],
+    swift: ['// swift-format-ignore', '// sourcery: a'],
+    html: ['<!-- prettier-ignore -->', '<!-- /ko -->', '<!--[if mso]>a<![endif]-->'],
+  },
+  undefined: {
+    js: ['// the global state', '// @param a', '// flow of the data', '// a copy, right here', '// (c) see below', '// available later', '/*! demo */', '// under the hood'],
+    py: ['# type: the kind', '# format: off', '# no QA here'],
+    sh: ['# the shellcheck tool'],
+    yaml: ['# type: ignored', '# cloud-config'],
+    sql: ['-- name: the user', '-- goose up', '-- migrate the data'],
+    css: ['/* style */', '/* the rtl case */'],
+    html: ['<!-- if IE -->', '<!-- kosher -->'],
+  },
+};
+for (const [use, files] of Object.entries(alone)) {
+  for (const [extension, notes] of Object.entries(files)) cases.push([`${use}.${extension}`, `\n\n\n${notes.join('\n\n')}\n`, notes.map(() => (use === 'undefined' ? no : use))]);
+}
 const temp = mkdtempSync(join(tmpdir(), 'pdd-needed-smoke-'));
 try {
   const paths = cases.map(([name, text]) => {

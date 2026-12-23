@@ -5,19 +5,19 @@ const anywhere = new RegExp(`${start}(?:${some(
 )})`, 'i');
 const languages = {
   python: [
-    '#\\s*(?:noqa\\b|nosec\\b|type:\\s*ignore\\b|pylint:|pragma:)',
+    '#\\s*(?:noqa\\b|nosec\\b|type:\\s*ignore\\b|pylint:)',
     `${start}(?:fmt:|yapf:|mypy:|ruff:|flake8:|isort:|pyright:|pytype:|cython:|distutils:)`,
     '^#\\s*type:\\s*(?:\\(.*\\)\\s*->|[\\w.]+(?:\\[.*\\])?\\s*(?:#|$))',
   ],
   javascript: [
-    `${start}(?:eslint(?:-|\\s)|jshint\\s|jslint\\s|tslint:|deno-(?:lint|fmt)-ignore|oxlint-|(?:istanbul|c8|v8)\\s+ignore|webpack\\w+:|@vite-ignore|@ts-)`,
+    `${start}(?:eslint(?:-|\\s)|jshint\\s|jslint\\s|tslint:|deno-(?:lint|fmt)-ignore|oxlint-|(?:istanbul|c8|v8)\\s+ignore|webpack\\w+:|@ts-)`,
     '^/\\*\\s*(?:globals?|exported)\\s+[\\w$]+\\s*(?:[,:*]|$)',
     '^///\\s*<(?:reference|amd)', '^/[/*][\\s\\S]*(?:^|[\\s*])@(?:flow|noflow|jsx\\w*|(?:jest|vitest)-environment(?:-options)?|ts-(?:ignore|nocheck|check|expect-error)|vite-ignore)\\b',
   ],
   shell: ['^#\\s*shellcheck\\s', '^#(?:SBATCH|PBS|BSUB|\\$)\\s'],
   yaml: ['^#cloud-config\\b', '^#\\s*(?:yaml-language-server:|yamllint\\s|ansible-lint\\s)'],
   sql: ['^/\\*(?:\\+|M?!\\d{5})', `${start}(?:\\+(?:goose|migrate|micrate)\\s|migrate:(?:up|down)\\b|name:\\s*\\S+(?:\\s+:\\w+|[!<^$*])|liquibase\\s+formatted|changeset\\s+\\S+:|sqlfluff:|noqa\\b)`],
-  rust: ['^//\\s*(?:@generated|cbindgen:|SAFETY:)'],
+  rust: ['^//\\s*(?:@generated|cbindgen:)'],
   css: [`${start}(?:stylelint-|csslint\\s|autoprefixer:|rtl:|postcss-|purgecss\\s|@(?:no)?flip\\b|[#@]\\s*sourceMappingURL)`],
   dockerfile: ['^#\\s*(?:syntax|escape|check)\\s*=', '^#\\s*hadolint\\s'],
   swift: ['^//\\s*(?:swift-tools-version|swiftlint:|swiftformat:|swift-format-ignore|sourcery:)'],
@@ -59,7 +59,7 @@ export function needed(text, findings, language) {
     if (item.rule === 'shebang' || (item.rule === 'docstring' && documented)) return 'execution';
     if (item.rule !== 'comment' && item.rule !== 'docstring') return null;
     const found = item.rule === 'comment' ? own(item) : docstring(item);
-    return item.rule === 'comment' && reads(found, language, item.line < 3 && alone(item) && (item.line === 1 || /^\s*(#|$)/.test(rows[0]))) ? 'execution' : notice.test(found) ? 'license' : null;
+    return reads(found, language, item.line < 3 && alone(item) && (item.line === 1 || /^\s*(#|$)/.test(rows[0]))) ? 'execution' : notice.test(found) ? 'license' : null;
   });
   for (let from = 0, to; from < findings.length; from = to) {
     for (to = from + 1; to < findings.length && alone(findings[to - 1]) && alone(findings[to]) && findings[to].line === findings[to - 1].line + 1 && findings[to].column === findings[from].column; to++);
