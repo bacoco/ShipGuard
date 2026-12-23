@@ -48,8 +48,8 @@ ShipGuard replies in the chat with `PASS`, `FAIL`, or `UNAVAILABLE` for each con
 
 ## Version 2.19.1
 
-Prepared from 81 non-merge commits since 2.19.0,
-through `ca5e43d24dc9`. See the [changelog](CHANGELOG.md#2191--2026-12-22)
+Prepared from 97 non-merge commits since 2.19.0,
+through `727ba37d3550`. See the [changelog](CHANGELOG.md#2191--2026-12-22)
 for the complete commit range.
 
 ## Consolidated release 2.16.0

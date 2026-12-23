@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const here = import.meta.dirname;
-const cases = ['compose', 'workflow'].flatMap(kind => JSON.parse(readFileSync(join(here, 'fixtures', `${kind}-corpus.json`), 'utf8')).cases);
+const cases = ['compose', 'workflow', 'yaml-data'].flatMap(kind => JSON.parse(readFileSync(join(here, 'fixtures', `${kind}-corpus.json`), 'utf8')).cases);
+for (const unit of ['<li>one</li>', 'a=', '\t', ' ', 'env - ', "a' "]) {
+  cases.push({ name: `long line of ${JSON.stringify(unit)}`, file: 'templates.yaml', lines: ['note: |', `  x${unit.repeat(Math.ceil(240000 / unit.length))}x`, '  end', ''], status: 'clean', findings: [] });
+}
 const temp = mkdtempSync(join(tmpdir(), 'pdd-compose-smoke-'));
 try {
   const paths = cases.map(({ file, lines }, index) => {
@@ -23,7 +26,7 @@ try {
     return agreed ? [] : [`${name}: expected ${status} [${findings}] ${reason ?? ''}, got ${seen.status} [${seen.findings}] ${files[index].reason ?? ''}`];
   });
   assert.deepEqual(failures, []);
-  console.log(`pdd-analyzers compose and workflow smoke: passed (${cases.length} cases)`);
+  console.log(`pdd-analyzers compose, workflow and YAML data smoke: passed (${cases.length} cases)`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

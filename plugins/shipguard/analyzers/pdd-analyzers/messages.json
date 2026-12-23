@@ -19,6 +19,7 @@
   "js-syntax": "syntax at {line}: {error}",
   "json-syntax": "json: {error}",
   "json-root": "the JSON value is not an object or an array of parameters",
+  "text-sign": "multi-line text value at line {line} holds {sign}, which can start a comment or a text without effect for the program that reads it",
   "multi-line": "multi-line text value at line {line}: whether it is executed depends on its consumer",
   "compose-interpolation": "compose: invalid interpolation at line {line}",
   "compose-insert": "text inserted by Compose or by a workflow expression at line {line} is not analyzed",

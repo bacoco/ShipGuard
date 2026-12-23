@@ -348,7 +348,45 @@ def aligned(text, token):
     return marks
 
 
+NOTABLE = re.compile(
+    r"""[\x00-\x08\x0e-\x1f]|#|(?<!\bhttp:)(?<!\bhttps:)//|\bhttps?://(?![\w-]+(\.[\w-]+)+([/:?),;\s]|$))|/\*|--|\(\*|\{-|["`\\]|[$=<>]\(|\besac\b"""
+    r"""|(?<![^\W_])(?<![^\W_]')'|(?<![^\W\d_])([rbuf]{1,2}|not|void|typeof|and|or|in|is|if|else|do|delete|await|yield|throw|case)'|(?<![\w.])[\d.][\w.]*(and|or|in|is|if|else)'|^[ \t]*t'[^'\n]*'[ \t]*$"""
+    r"""|(^|[;&|({!]|(?<!\S)[^\s=<>]*[=<>]\S*[ \t]|[<>][&|]?[ \t]+\S+[ \t]|\b(if|then|elif|else|do|while|until|time|env|exec|command|builtin|nohup|sudo|doas|nice|eval|coproc)[ \t])[ \t]*:"""
+    r"""|^[ \t]*(@?rem\b|[;%!=])""",
+    re.IGNORECASE | re.MULTILINE,
+)
+OPTIONS = re.compile(r"\b(time|env|exec|command|builtin|nohup|sudo|doas|nice|eval|coproc)([ \t]+-\S*)+", re.IGNORECASE)
+GLUED = re.compile(r"(?<![^\s'])[^\s']+'")
+EXECUTED = re.compile(r"(?<![a-z])(run|scripts?|cmds?|commands?|args|arguments|entrypoint|exec|shell|eval|program|hooks?)(?![a-z])", re.IGNORECASE)
 HOSTED = re.compile(r"(ubuntu|macos)-(latest|slim|[0-9.]+)(-[a-z0-9]+)*|linux|macos", re.IGNORECASE)
+
+
+def notable(value):
+    bare = value.replace("'", "")
+    for form in (value, bare, OPTIONS.sub(r"\1", bare)):
+        sign = NOTABLE.search(form) or next((run for run in GLUED.finditer(form) if re.search("[=<>]", run[0])), None)
+        if sign:
+            return sign
+    return None
+
+
+def described(yaml, documents):
+    data, executed = set(), set()
+    seen, stack = set(), [(document, False) for document in documents]
+    while stack:
+        node, runs = stack.pop()
+        if (id(node), runs) in seen:
+            continue
+        seen.add((id(node), runs))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                stack.append((key, True))
+                stack.append((value, runs or not isinstance(key, yaml.ScalarNode) or bool(EXECUTED.search(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key.value)))))
+        elif isinstance(node, yaml.SequenceNode):
+            stack.extend((item, runs) for item in node.value)
+        else:
+            (executed if runs else data).add(node.start_mark.index)
+    return data - executed
 
 
 def embedded_commands(yaml, text, document, tokens, at, composed):
@@ -437,7 +475,7 @@ def embedded_commands(yaml, text, document, tokens, at, composed):
             keep("exec", items[1:])
         elif len(items) == 2 and items[0] and items[0]["text"] == "CMD-SHELL":
             keep("shell", items[1:])
-    return commands, explained
+    return commands, explained, composed or (triggered and "jobs" in root)
 
 
 def yaml_check(text, composed):
@@ -487,7 +525,6 @@ def yaml_check(text, composed):
                 index += 1
 
     cursor = 0
-    embedded = []
     spanning = []
     for token in tokens:
         start = token.start_mark.index
@@ -506,7 +543,6 @@ def yaml_check(text, composed):
                         break
                 gap(header, stop)
             if token.style in ("|", ">") or token.start_mark.line != token.end_mark.line:
-                embedded.append(at(start))
                 spanning.append(token)
             if has_space(token.value):
                 inventory.append(dict(kind="literal", length=token.end_mark.index - start, **at(start)))
@@ -517,13 +553,19 @@ def yaml_check(text, composed):
     if any(not isinstance(document, (yaml.MappingNode, yaml.SequenceNode)) for document in documents):
         return {"status": "indeterminate", "reason": say("yaml-root"),
                 "findings": findings, "inventory": inventory}
-    commands, explained = [], set()
-    if embedded and len(documents) == 1:
-        commands, explained = embedded_commands(yaml, text, documents[0], spanning, at, composed)
+    commands, explained, executes = [], set(), composed
+    if spanning and len(documents) == 1:
+        commands, explained, executes = embedded_commands(yaml, text, documents[0], spanning, at, composed)
     result = {"status": "violations" if findings else "clean", "findings": findings, "inventory": inventory, "commands": commands}
-    unread = [place for place in embedded if (place["line"], place["column"]) not in explained]
-    if unread:
-        result.update(status="indeterminate", reason=say("multi-line", line=unread[0]["line"]))
+    data = set() if executes or not spanning else described(yaml, documents)
+    for token in spanning:
+        place = at(token.start_mark.index)
+        sign = notable(token.value) if token.start_mark.index in data else None
+        if (place["line"], place["column"]) in explained or (token.start_mark.index in data and not sign):
+            continue
+        reason = say("text-sign", line=place["line"], sign=sign.group(0).strip()[:20]) if sign else say("multi-line", line=place["line"])
+        result.update(status="indeterminate", reason=reason)
+        break
     return result
 
 

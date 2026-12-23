@@ -8,7 +8,7 @@ authored files against the project rule served by `pdd rule`. It never rewrites 
 | Part | Path | Dependencies |
 |---|---|---|
 | Gate (core CLI) | `plugins/shipguard/cli/zero-comment-gate.mjs` | Node.js 20+ built-ins only |
-| Analyzer package `pdd-analyzers` 0.15.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
+| Analyzer package `pdd-analyzers` 0.16.0 (own version, schema `pdd-analyzers/1`) | `plugins/shipguard/analyzers/pdd-analyzers/` | `typescript` 5.9.3 (JS/TS), `markdown-it` 14.1.0 (Markdown, CommonMark), `python3` (Python), PyYAML 6.0.3 pure Python (YAML), `bash` (shell syntax) |
 | Post-write hook (opt-in) | `plugins/shipguard/hooks/write-zero-gate.mjs` | the gate |
 
 Install the analyzer dependency before running tests or the gate.
@@ -174,7 +174,7 @@ never relaxes the exit code: `clean` still means exit 0 and `violations` exit 1.
 | Category | Formats | Accepted when |
 |---|---|---|
 | `code` | Python, JS/TS, shell, Rust, SQL | No finding |
-| `parameters` | JSON, YAML | Every document is an object/mapping or an array/sequence, no text value spans several lines (block scalars `\|` and `>`, multi-line plain or quoted scalars, JSON strings containing a line break) except the Compose commands described below, no comment, no interpreter line, no executable permission |
+| `parameters` | JSON, YAML | Every document is an object/mapping or an array/sequence, no text value spans several lines (block scalars `\|` and `>`, multi-line plain or quoted scalars, JSON strings containing a line break) except the Compose commands, workflow blocks and plain YAML texts described below, no comment, no interpreter line, no executable permission |
 | `documentation` | Markdown | Proven non-executable, see below |
 
 ### Compose commands on several lines
@@ -198,7 +198,7 @@ split into arguments, and `entrypoint` and `command` are joined.
 | An unquoted `;`, `&`, `\|`, `<`, `>`, parenthesis or backquote; a default value holding a blank, a quote or `#`; a Compose variable inside a Python or JavaScript program | `indeterminate` |
 
 Everything else on several lines stays `indeterminate`: other keys (`environment`, `labels`,
-`configs`), other files except the workflow blocks below, multi-line quoted scalars, a value or a service shared through an
+`configs`), multi-line quoted scalars, a value or a service shared through an
 anchor, `!reset` and `!override`, duplicate keys, a disabled health check, CRLF line ends.
 
 ### Workflow `run` blocks on several lines
@@ -221,6 +221,24 @@ is not a plain word, when `#` follows it directly, or when the program is Python
 the step itself or given with `-c` or `-e`. In a here-document read by Python or JavaScript, it is read
 as a name that starts with `$`: accepted inside a string, but `invalid` in Python elsewhere, even if the
 inserted value would make the program valid. An expression that is not closed is `invalid`.
+
+### Texts on several lines in other YAML files
+
+In a YAML file that is neither a Compose file (by its name) nor a workflow, a text written on several lines is
+accepted when nothing in it can be a comment or a text without effect in a covered language (decision D27). A web address is
+the exception: it is read as data, although JavaScript reads `https://demo.test/a` as a label and a comment. All of these
+must hold; otherwise the file is `indeterminate`:
+
+- The text holds no `#`, `//`, `/*`, `--`, `(*`, `{-`, double quote, backquote, backslash, `$(`, `=(`, `<(`, `>(` or `esac`, and no
+  apostrophe that opens a quoted text: one after a letter is accepted (`l'accord`), except after a Python prefix or an operator such as `not`. `http://` and `https://` followed by a domain
+  name are accepted.
+- No line starts with `;`, `%`, `!`, `=` or `rem`, and no `:` stands where a shell reads it as a command
+  (at the start of a line, after `;`, `&`, `|`, `(`, `{`, a keyword, `exec`, `sudo` or another wrapper, an assignment or a redirection).
+- No key above it names something that is run: `run`, `script`, `cmd`, `command`, `args`, `arguments`, `entrypoint`,
+  `exec`, `shell`, `eval`, `program` or `hook`, alone or as a part of the key (`before_script`, `preCommands`).
+- It has no anchor and no tag, and it is not itself a key.
+
+Real YAML comments are reported as everywhere. There is nothing to declare, and no exemption by path or name.
 
 A Markdown file is `documentation` and `clean` only when all of these hold:
 

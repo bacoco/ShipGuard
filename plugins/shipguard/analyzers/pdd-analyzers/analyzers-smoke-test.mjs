@@ -249,9 +249,9 @@ try {
   status('paren.sql', 'SELECT (1;\n', 'invalid', 3);
   status('delimiters.rs', 'fn main( {\n', 'invalid', 3);
 
-  const header = status('header.yaml', 'a: | # why\n  text\n', 'indeterminate', 3);
+  const header = status('header.yaml', 'a: | # why\n  text\n', 'violations', 1);
   assert.deepEqual(found(header), ['comment@1:6']);
-  assert.deepEqual(found(status('keep.yaml', 'b: >-2 # why\n    text\n', 'indeterminate', 3)), ['comment@1:8']);
+  assert.deepEqual(found(status('keep.yaml', 'b: >-2 # why\n    text\n', 'violations', 1)), ['comment@1:8']);
   violations('cr.py', 'x=1\r# why\ry=2\r', ['comment@2:1']);
   violations('crlf.py', 'x = 1\r\n# why\r\ny = 2\r\n', ['comment@2:1']);
 

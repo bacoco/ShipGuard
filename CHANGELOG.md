@@ -3,14 +3,18 @@
 ## 2.19.1 — 2026-12-22
 
 Changes since [2.19.0](https://github.com/bacoco/ShipGuard/releases/tag/v2.19.0),
-covering `v2.19.0..ca5e43d24dc9d9f836bc627c44db39c1fa1e962c`.
+covering `v2.19.0..727ba37d35500f653d70676546e920aa5424d637`.
 
 ### Changes
 
+- Pin release inputs to pdd-analyzers 0.16.0 (`727ba37`)
+- Extend the 2.19.1 entries through ca5e43d (`5beb9c6`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`ca5e43d`)
 - Extend the 2.19.1 entries through 766468d (`7510c96`)
 - Pin release inputs to pdd-analyzers 0.14.0 (`766468d`)
 - Read programs after a brace expansion and stop Node options at the separator (D24, review) (`e65ed44`)
+- Extend the 2.19.1 entries through bc00204 (`407b2d9`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`bc00204`)
 - Extend the 2.19.1 entries through 0c60865 (`a919830`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`0c60865`)
 - Extend the 2.19.1 entries through 7d3881a (`ccf37af`)
@@ -21,6 +25,8 @@ covering `v2.19.0..ca5e43d24dc9d9f836bc627c44db39c1fa1e962c`.
 - Ignore texts that a file only prints when it looks for declarations (`018e0a6`)
 - Restore a case overwritten by a new one of the same name (`820abc9`)
 - Read redirections of declarations with the words of the command (`cd92beb`)
+- Extend the 2.19.1 entries through fe4cb6d (`57d089a`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`fe4cb6d`)
 - Extend the 2.19.1 entries through dccc933 (`31fd5da`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`dccc933`)
 - Record the second review of this decision (`957cfea`)
@@ -33,6 +39,13 @@ covering `v2.19.0..ca5e43d24dc9d9f836bc627c44db39c1fa1e962c`.
 - Read a doubled quote in a text of a workflow expression (`292aa82`)
 - Accept an empty Compose command written as a block (`9719a1a`)
 - Refuse options placed after a redirection of declare (`fc26846`)
+- Read numbers with a point and leave ordinary lists alone (`f86092b`)
+- Read long YAML texts in linear time and refuse more hidden notes (`a6f013e`)
+- Extend the 2.19.1 entries through 7fe4f4c (`900b8ad`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`7fe4f4c`)
+- Refuse the remaining spellings of a text without effect in a YAML text (`3fcb98e`)
+- Extend the 2.19.1 entries through eef188b (`7d08793`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`eef188b`)
 - Extend the 2.19.1 entries through bc50181 (`c7e58d2`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`bc50181`)
 - Extend the 2.19.1 entries through 18c6ea4 (`802b7e4`)
@@ -40,6 +53,9 @@ covering `v2.19.0..ca5e43d24dc9d9f836bc627c44db39c1fa1e962c`.
 - Extend the 2.19.1 entries through 7a323fd (`f57b833`)
 - Pin release inputs to pdd-analyzers 0.13.3 (`7a323fd`)
 - Refuse here-strings to read beside a null character (`958fe53`)
+- Extend the 2.19.1 entries through ae8929b (`9e35a27`)
+- Pin release inputs to pdd-analyzers 0.16.0 (`ae8929b`)
+- Accept a YAML text on several lines that cannot hold a comment (D27) (`c9b2b9d`)
 - Extend the 2.19.1 entries through aba1087 (`f90998a`)
 - Pin release inputs to pdd-analyzers 0.15.0 (`aba1087`)
 - Extend the 2.19.1 entries through 9bf6033 (`dc0616d`)
