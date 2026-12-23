@@ -1,4 +1,4 @@
-import { language, extensionOf, others, base, resolve, locateProgram } from './shell.mjs';
+import { keywords, language, extensionOf, others, base, resolve, locateProgram } from './shell.mjs';
 import * as json from './json.mjs';
 import { say } from './position.mjs';
 
@@ -21,12 +21,15 @@ const color = /^#[0-9A-Fa-f]{3,8}$/;
 const expression = /(\$\{\{(?:[^'}]|'[^']*'|\}(?!\}))*\}\})/u;
 const plainLiteral = /^[\w./:@%+=,~*{}()-]*$/;
 const template = /^(\S+)((?: (?:-[abd-z]+|--noprofile|--norc|--login|pipefail))*) \{0\}$/;
-const inlineOption = /^(-[A-Za-z]*[cepEr][A-Za-z]*|--(eval|print|command|execute)(=.*)?)$/s;
+const inlineOption = /^(-[A-Za-z0-9]*[cepEr][A-Za-z0-9]*|--(eval|print|command|execute))$/;
+const inlineText = /^(-[A-Za-z0-9]*[cepEr]|--(eval|print|command|execute)=)/;
+const noted = /\s|#|(?<!:)\/\/|\/\*.*\*\//s;
+const switching = new Set(['ash', 'busybox', 'su', 'runuser']);
 
 function cells({ text, marks, line, column }) {
   const characters = [...text];
   const out = [];
-  const add = (index, inserted) => out.push({ character: characters[index], inserted, at: marks ? marks[index] : [line, column] });
+  const add = (index, inserted, character = characters[index]) => out.push({ character, inserted, at: marks ? marks[index] : [line, column] });
   let i = 0;
   while (i < characters.length) {
     if (characters[i] !== '$') { add(i++, false); continue; }
@@ -49,22 +52,21 @@ function cells({ text, marks, line, column }) {
       if (!/[A-Za-z_]/.test(characters[i + 1] ?? '')) invalid('compose-interpolation', where);
       name = characters.slice(i + 1, end).join('');
     }
-    if (name === '_') unclear('compose-insert', where);
-    while (i < end) add(i++, true);
+    add(i++, true);
+    while (i < end) add(i++, true, 'x');
   }
   return out;
 }
 
 function expanded({ text, marks }) {
   const out = [];
-  const pieces = text.split(expression);
-  for (const [index, piece] of pieces.entries()) {
+  for (const [index, piece] of text.split(expression).entries()) {
     const inserted = index % 2 === 1;
     const line = (marks[out.length] ?? marks.at(-1))[0];
     if (!inserted && piece.includes('${{')) invalid('workflow-expression', { line });
-    if (inserted && (pieces[index + 1].startsWith('#') || piece.match(/'[^']*'/g)?.some(item => !plainLiteral.test(item.slice(1, -1))))) unclear('workflow-insert', { line });
+    if (inserted && piece.match(/'[^']*'/g)?.some(item => !plainLiteral.test(item.slice(1, -1)))) unclear('workflow-insert', { line });
     for (const [offset, character] of [...piece].entries()) {
-      out.push({ character: !inserted ? character : offset ? '_' : '$', inserted, at: marks[out.length] });
+      out.push({ character: !inserted ? character : offset ? 'x' : '$', inserted, at: marks[out.length] });
     }
   }
   return out;
@@ -113,34 +115,124 @@ function split(list, marked, line) {
 }
 
 function shellCommands(list, line) {
-  const commands = [[]];
-  let current = null, quote = null;
-  const close = () => { if (current) commands.at(-1).push(word(current, true, line)); current = null; };
-  const continues = index => !list[index]?.inserted && list[index]?.character === '\\' && list[index + 1]?.character === '\n';
-  for (const [index, cell] of list.entries()) {
-    const { character } = cell;
-    if (cell.inserted) (current ??= []).push(cell);
-    else if (quote !== "'" && (continues(index) || continues(index - 1))) continue;
-    else if (character === '$' && quote !== "'") (current ??= []).push({ ...cell, inserted: true });
-    else if (quote && character === quote) quote = null;
-    else if (quote === "'") current.push(cell);
-    else if (character === '\\' || character === '`' || (character === '<' && list[index + 1]?.character === '<')) return null;
-    else if (quote && character === '(' && list[index - 1]?.character === '$') return null;
-    else if (quote) current.push(cell);
-    else if (character === '"' || character === "'") {
-      if (list[index - 1]?.character === '$') return null;
-      quote = character;
-      current ??= [];
-    } else if (operators.has(character) || character === '\n') {
-      close();
-      commands.push([]);
-    } else if (spaces.has(character)) close();
-    else if (character === '#' && !current) return null;
-    else (current ??= []).push(cell);
+  const commands = [], heredocs = [], unread = new Error();
+  let i = 0;
+  const at = (offset = 0) => (list[i + offset]?.inserted === false ? list[i + offset].character : undefined);
+  const stop = () => { throw unread; };
+  const hole = (index, opaque = false) => ['$', 'x'].map(character => ({ character, inserted: true, opaque, at: list[index].at }));
+  const blanks = () => { while (at() === ' ' || at() === '\t') i++; };
+
+  const substitution = into => {
+    into.push(...hole(i));
+    i++;
+    if (at() === '(') { i++; scope(')'); }
+    else if (at() === '{') {
+      i++;
+      while (at() !== '}') piece([]);
+      i++;
+    } else if (/[A-Za-z_]/.test(at() ?? '')) while (/\w/.test(at() ?? '')) i++;
+    else if (/[@*#?$!0-9-]/.test(at() ?? '')) i++;
+  };
+  const piece = (into, quoted = false) => {
+    if (!list[i]) stop();
+    const character = at();
+    if (character === '\\' && at(1) === '\n') i += 2;
+    else if (character === '\\' && (!quoted || /[$`"\\]/.test(at(1) ?? ''))) {
+      if (!list[i + 1]) stop();
+      into.push(list[i + 1]);
+      i += 2;
+    } else if (character === '$' && at(1) === "'" && !quoted) {
+      into.push(...hole(i, true));
+      for (i += 2; at() !== "'"; i++) {
+        if (at() === '\\') i++;
+        if (!list[i]) stop();
+      }
+      i++;
+    } else if (character === '$' && at(1) === '"' && !quoted) i++;
+    else if (character === '$') substitution(into);
+    else if (character === '`') {
+      into.push(...hole(i++));
+      scope('`');
+    } else if (character === "'" && !quoted) {
+      for (i++; at() !== "'"; i++) {
+        if (!list[i]) stop();
+        into.push(list[i]);
+      }
+      i++;
+    } else if (character === '"' && !quoted) {
+      i++;
+      while (at() !== '"') piece(into, true);
+      i++;
+    } else into.push(list[i++]);
+  };
+  const token = end => {
+    const from = i, into = [];
+    while (list[i] && !spaces.has(at()) && !(operators.has(at()) && at() !== '`') && !(end === '`' && at() === '`')) piece(into);
+    return { from, item: word(into, true, list[from]?.at[0] ?? line) };
+  };
+  const redirection = (words, end) => {
+    if (at(1) === '(') {
+      const from = i;
+      i += 2;
+      scope(')');
+      words.push(word(hole(from), true, line));
+      return;
+    }
+    const here = at() === '<' && at(1) === '<' && at(2) !== '<';
+    if (here) i += 2;
+    else if (at() === '<' && at(1) === '<') i += 3;
+    else i += ['>', '&', '|'].includes(at(1)) ? 2 : 1;
+    const strip = here && at() === '-';
+    if (strip) i++;
+    blanks();
+    const { from, item } = token(end);
+    if (here) heredocs.push({ delimiter: item.value, strip, expand: !list.slice(from, i).some(cell => /["'\\]/.test(cell.character)) });
+  };
+  const bodies = () => {
+    for (const { delimiter, strip, expand } of heredocs.splice(0)) {
+      for (let text; text !== delimiter;) {
+        if (!list[i]) stop();
+        const from = i;
+        while (list[i] && at() !== '\n') i++;
+        text = list.slice(from, i++).map(cell => cell.character).join('');
+        if (strip) text = text.replace(/^\t+/, '');
+        if (expand && /\$\(|`/.test(text)) stop();
+      }
+    }
+  };
+  function scope(end) {
+    let words = [];
+    const finish = () => { if (words.length) commands.push(words); words = []; };
+    while (list[i]) {
+      const character = at();
+      if (end && character === end) { finish(); i++; return; }
+      if (character === '\n') { finish(); i++; bodies(); }
+      else if (spaces.has(character)) i++;
+      else if (character === '\\' && at(1) === '\n') i += 2;
+      else if (character === '#') while (list[i] && at() !== '\n' && !(end === '`' && at() === '`')) i++;
+      else if (character === '(') { finish(); i++; scope(')'); }
+      else if (character === '&' && at(1) === '>') i++;
+      else if (character === '<' || character === '>') redirection(words, end);
+      else if ([';', '&', '|', ')'].includes(character)) { finish(); i++; }
+      else {
+        const { from, item } = token(end);
+        const descriptor = (at() === '<' || at() === '>') && list.slice(from, i).every(cell => /\d/.test(cell.character));
+        if (end && !words.length && item.value === 'case') stop();
+        if (!descriptor) words.push(item);
+      }
+    }
+    if (end) stop();
+    finish();
   }
-  if (quote) return null;
-  close();
-  return commands;
+
+  try {
+    scope(null);
+    if (heredocs.length) stop();
+    return commands;
+  } catch (error) {
+    if (error !== unread && !(error instanceof RangeError)) throw error;
+    return null;
+  }
 }
 
 function region(kind, used, out) {
@@ -153,26 +245,53 @@ function region(kind, used, out) {
   out.regions.push({ language: kind, extension: extensionOf[kind], text: used.map(cell => cell.character).join(''), line: used[0].at[0], at });
 }
 
-const interprets = item => language(base(item)) || others.has(base(item)) || ['ash', 'busybox', 'su', 'runuser'].includes(base(item));
+const interprets = name => language(base(name)) || others.has(base(name)) || switching.has(base(name));
 
 function program(kind, used, out) {
   if (!used.length) return;
   const [line] = used[0].at;
   if (kind !== 'shell' && used.some(cell => cell.inserted)) unclear('compose-insert', { line });
+  const glued = used.find((cell, index) => cell.inserted === false && cell.character === '#' && used[index - 1]?.inserted);
+  if (glued) unclear('compose-insert', { line: glued.at[0] });
   region(kind, used, out);
   if (kind !== 'shell') return;
-  const names = used.map(cell => cell.character).join('').match(/[^\s;&|()<>"'`$=\\{}]+/g) ?? [];
-  const first = names.findIndex(interprets);
-  if (first < 0 || !names.slice(first + 1).some(name => inlineOption.test(name))) return;
   const commands = shellCommands(used, line);
-  if (!commands) unclear('compose-nested', { line });
-  for (const words of commands) {
-    const found = find(words);
-    if (found) program(found.kind, found.item.cells.slice(found.from), out);
-    const rest = words.filter(item => item !== found?.item);
-    const runner = rest.findIndex(item => interprets(item.value));
-    if (runner >= 0 && rest.slice(runner + 1).some(item => /\s/.test(item.own))) unclear('compose-nested', { line });
+  if (commands) {
+    for (const words of commands) inspect(words, out);
+    return;
   }
+  const names = used.map(cell => cell.character).join('').match(/[^\s;&|()<>"'`$=\\{}]+/g) ?? [];
+  if (names.some(name => interprets(name) || inlineOption.test(name))) unclear('compose-nested', { line });
+}
+
+const text = item => item.marked && (noted.test(item.own) || item.cells.some(cell => cell.opaque));
+const inline = words => words.some((item, index) => (inlineText.test(item.value) && text(item)) || (inlineOption.test(item.value) && words[index + 1] && text(words[index + 1])));
+
+function hides(words, k, found) {
+  const item = words[k], name = base(item.value), rest = words.slice(k + 1);
+  if (!item.literal) return k ? /^-[A-Za-z0-9]*[ce]$/.test(rest[0]?.value) && Boolean(rest[1]) && text(rest[1]) : inline(rest);
+  if (others.has(name)) return rest.some(text);
+  if (switching.has(name)) return inline(rest);
+  const kind = language(name);
+  if (!kind) return false;
+  const { role, index } = locateProgram(kind, name, rest.map(part => ({ value: part.value, literal: part.operand })));
+  if (role === 'program') return Boolean(rest[index]) && rest[index] !== found?.item && text(rest[index]);
+  if (role !== 'unknown') return false;
+  const module = kind === 'python' ? rest.findIndex(part => /^-[A-Za-z]*m$/.test(part.value)) + 1 : 0;
+  return module && rest[module]?.value !== 'timeit' ? inline(rest.slice(module + 1)) : rest.some(text);
+}
+
+function inspect(all, out) {
+  const first = all.findIndex(item => !(item.literal && keywords.has(item.value)) && !/^[A-Za-z_]\w*\+?=/.test(item.value));
+  const words = first < 0 ? [] : all.slice(first);
+  const found = find(words);
+  if (found?.item.marked) {
+    if (found.item.cells.some(cell => cell.opaque)) unclear('compose-nested', { line: found.item.line });
+    program(found.kind, found.item.cells.slice(found.from), out);
+  }
+  const hidden = words.findIndex((item, k) => item !== found?.item && hides(words, k, found));
+  if (hidden >= 0) unclear('compose-nested', { line: words[hidden].line });
+  return found;
 }
 
 function find(words) {
@@ -195,8 +314,7 @@ function command(parts, out) {
     const marked = Boolean(part.marks);
     return part.split ? split(cells(part), marked, part.line) : [word(cells(part), marked, part.line)];
   });
-  const found = find(words);
-  if (found?.item.marked) program(found.kind, found.item.cells.slice(found.from), out);
+  const found = inspect(words, out);
   for (const item of words) {
     if (item !== found?.item && item.marked && !data(item)) unclear(marker.test(item.own) ? 'compose-note' : 'compose-text', { line: item.line });
   }

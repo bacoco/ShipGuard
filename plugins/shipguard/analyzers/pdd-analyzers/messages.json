@@ -29,7 +29,7 @@
   "workflow-expression": "workflow: unterminated ${{ expression at line {line}",
   "workflow-insert": "the workflow expression at line {line} can insert a comment into the program",
   "workflow-shell": "what runs the block at line {line} is not established: only bash, sh, dash, python and node are read, and without a shell key the runner must be named as Linux or macOS",
-  "compose-nested": "program given to an interpreter inside the shell program at line {line}: it cannot be isolated and is not analyzed",
+  "compose-nested": "program or text given to an interpreter at line {line}: it cannot be isolated and is not analyzed",
   "md-html": "raw HTML",
   "md-fence": "embedded {info} block is not covered",
   "md-link": "link with the {scheme}: scheme",

@@ -6,20 +6,27 @@ class Broken extends Error {}
 
 const breaks = new Set([' ', '\t', '\n', ';', '&', '|', '(', ')', '<', '>']);
 const separators = new Set([';', '&', '|', '(', ')', '\n']);
-const keywords = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time']);
+export const keywords = new Set(['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time']);
 export const others = new Set(['ruby', 'perl', 'php', 'lua', 'luajit', 'Rscript', 'R', 'osascript', 'psql', 'sqlite3', 'mysql', 'deno', 'bun', 'tsx', 'ts-node', 'zsh', 'ksh', 'mksh', 'fish', 'pwsh', 'tclsh', 'expect']);
 export const extensionOf = { python: '.py', javascript: '.js', shell: '.sh' };
 const passing = new Set(['tee']);
 const transforming = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'tr', 'cut', 'sort', 'uniq', 'head', 'tail', 'wc', 'base64', 'rev', 'fold', 'nl', 'expand', 'unexpand', 'iconv']);
 const ignoring = new Set([':', 'true', 'false', 'echo', 'printf']);
 const wrappers = new Set(['env', 'exec', 'command', 'builtin', 'nohup', 'sudo', 'doas', 'nice']);
-const integerNames = new Set(['OPTIND', 'HISTCMD', 'RANDOM', 'SECONDS', 'LINENO', 'BASHPID']);
+const integerNames = new Set(['OPTIND', 'HISTCMD', 'RANDOM', 'SRANDOM', 'SECONDS', 'LINENO', 'BASHPID']);
 const readChanges = [
-  /(^|[\s;&|({])(function\s+read\b|read\s*\(\s*\)|read=)/m,
-  /(?<![\w./-])(alias\s+[$`]|enable[^\n;]*\bread\b)|BASH_ALIASES/,
-  /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`]|-\w*([in]|[$`]))/,
+  /(^|[\s;&|({])(function\s+(read|command|builtin)\b|(read|command|builtin)\s*\(\s*\))/m,
+  /(^|[\n;&|({])\s*((command|builtin)\s+)?enable\s|BASH_ALIASES/,
+  /(?<![\w./-])alias\s+[^=\s]*[$`{]/,
+  /(?<![\w./-])(declare|typeset|local)[ \t]+([-+]\w*[ \t]+)*([$`{]|-\w*([in]|[$`{]))/,
   /(?<![\w./-])(declare|typeset)(?![\w./-]|[ \t]+[-+\w])/,
 ];
+const readAlias = [/(?<![\w./-])alias\s/, /(^|\s)read=/m];
+const escape = /\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/g;
+const unescape = (all, x, u, long, octal) => {
+  const code = octal ? parseInt(octal, 8) : parseInt(x ?? u ?? long, 16);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+};
 const standardInput = new Set(['-', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
 
 export const base = value => value.slice(value.lastIndexOf('/') + 1);
@@ -180,6 +187,7 @@ function assigns({ name, args, builtin }) {
   const words = args.map(item => item.value);
   const targets = [];
   while (/^-./.test(words[0] ?? '')) {
+    if (words[0] === '--') { words.shift(); break; }
     const [, valued, attached] = /^-[ers]*(?:([adinNptu])([^]*))?$/.exec(words.shift()) ?? [null, 'unknown'];
     if (valued === 'unknown') return false;
     if (!valued) continue;
@@ -212,8 +220,8 @@ export function analyze(text) {
   let kept;
   const readKept = () => {
     if (kept === undefined) {
-      const bare = text.replaceAll('\\\n', '').replace(/\$?["']|\\/g, '');
-      kept = !readChanges.some(change => change.test(bare));
+      const bare = text.replaceAll('\\\n', '').replace(escape, unescape).replace(/\$?["']|\\/g, '');
+      kept = !readChanges.some(change => change.test(bare)) && !readAlias.every(part => part.test(bare));
     }
     return kept;
   };

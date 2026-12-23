@@ -744,8 +744,10 @@ Requester's goal: the commit check blocked the migration of a project because tw
 
 - Choice: Python recognizes the position and maps every character of the value to its place in the file. `lib/compose.mjs` splits the arguments and reuses the interpreter resolution of `lib/shell.mjs` (D17) to find the program. The program goes through the analyzer of its language, and findings are moved back to the YAML file.
 - Choice: both the file name and the structure are required. A name alone would be an exemption by path, and `services.*.command` exists in files that Compose does not read.
-- Choice: everything that is not a recognized program must be proven to be data. A word without a blank cannot hold a sentence, and a JSON object or array has no comment. Any other text stays `indeterminate`, whatever program receives it. `--title "part # 2"` is therefore refused.
-- Choice: a program inside a shell program is analyzed when its words can be isolated (`demo && python3 -c '…' || exit 1`). When an interpreter is present with `-c` or `-e` and the words cannot be isolated (backslash, here-document, quoted `$(…)`), the file is `indeterminate`.
+- Choice: everything that is not a recognized program must be proven to be data. A word without a blank cannot hold a sentence (behind an interpreter that is not the command word, it must also hold no `#` or `//`), and a JSON object or array has no comment. Any other text stays `indeterminate`, whatever program receives it. `--title "part # 2"` is therefore refused.
+- Choice: a shell program is split into commands and words as the shell does it: quotes, escapes, continued lines, redirections, `$(…)`, backquotes, `${…}`, process substitutions and here-documents. A program given to an interpreter is then analyzed, or the file is `indeterminate`. When the text cannot be split, it is `indeterminate` if it names an interpreter or holds an option such as `-c`.
+- Choice: a value inserted by Compose is replaced by a variable. The text of `${A:?message}` never reaches the shell, so an apostrophe in it opens no quote. A `#` directly after an inserted value is `indeterminate`, because an empty value makes it a comment.
+- Second review: on `f6e056b`, an independent Claude ran programs with real comments that were `clean`: `python3 2>/dev/null -c '…'`, `$PY -c '…'`, and a comment between two `${A:?A isn't set}`. It also showed `python setup.py` followed by `mkdir -p /data` refused. The version before looked for interpreters and options anywhere in the text, and did not split commands.
 - Alternatives rejected:
   - accepting a folded scalar because its value has no line break: a comment written in `sh -c "…"` would pass unseen;
   - refusing only suspicious arguments. The first version of this change (`c23ac5f`) sent each argument with a blank to the comment probe used for unlabeled Markdown blocks, and refused commands that name an interpreter. An independent review showed real comments passing: `ash -c`, `awk` and `jq` programs, `sh -c` behind a script entry point, and any text the shell reader cannot follow. It also showed `mysqld --datadir /var/lib/mysql` and `uv run python -m app` refused, and a crash on `node --eval=`. Requiring a proof removes the cause of both;
@@ -753,7 +755,8 @@ Requester's goal: the commit check blocked the migration of a project because tw
   - asking authors to write the command on one line: it hides programs in `inventory`, where they are not analyzed;
   - reading workflows, `environment` or `configs` in the same change: their consumers are different and were not requested.
 - Evidence:
-  - `fixtures/compose-corpus.json` holds 70 cases, checked by `compose-smoke-test.mjs`, including those of the review. Each of 21 rules removed in a throwaway copy makes that test fail.
+  - `fixtures/compose-corpus.json` holds 112 cases, checked by `compose-smoke-test.mjs`, including those of both reviews. Each of 34 changes to the reading of commands, made in a throwaway copy, makes that test fail.
+  - 1972 generated shell programs combine 17 ways to start a program with 33 shell constructs, with and without a comment. `bash` 5.2 ran each of them. Of the 915 that ran a commented program, none is `clean`; on `f6e056b`, 233 were. Of the 915 that ran the same program without a comment, 849 are `clean` and none has a finding.
   - 7552 generated files combine 16 ways to run a program, 5 entry points and 8 notes. In the lists of arguments and folded commands, no shell, Python or other program holding a note written with `#` is `clean`. The remaining `clean` files hold text that is not a comment in the language that runs it, or fall under the limit on quoted texts inside a shell program.
   - On the 24 Compose files of the blocked project, read without publishing their content, 8 stayed `indeterminate` once their comments were removed. All 24 are now `clean`, with the same YAML data before and after the removal.
 - Limits: they are listed in the contract, under "Compose commands on several lines" and "Limits".
@@ -785,24 +788,24 @@ Requester's goal: the commit check blocked the migration of a project because tw
 - Choice: a here-string whose reader is `read` is data, like `a=text`, when four facts hold.
   1. The command is the builtin: written `read` without a path, alone or after `command` or `builtin`.
   2. Its options are known, and every argument is a literal word.
-  3. Every target is a plain variable name. A subscript is refused, because `bash` evaluates it. So are the exact names that `bash` treats as integers (`OPTIND`, `HISTCMD`, `RANDOM`, `SECONDS`, `LINENO`, `BASHPID`).
-  4. Once quotes and backslashes are removed, the file does not redefine or disable `read`, and gives neither the integer attribute (`-i`) nor a name reference (`-n`) with `declare`, `typeset` or `local`. An assignment to such a variable can evaluate its text and run a command.
+  3. Every target is a plain variable name. A subscript is refused, because `bash` evaluates it. So are the exact names that `bash` treats as integers (`OPTIND`, `HISTCMD`, `RANDOM`, `SRANDOM`, `SECONDS`, `LINENO`, `BASHPID`).
+  4. Once escapes are decoded and quotes removed, the file does not redefine or alias `read`, `command` or `builtin`, does not use the `enable` builtin, and gives neither the integer attribute (`-i`) nor a name reference (`-n`) with `declare`, `typeset` or `local`. An assignment to such a variable can evaluate its text and run a command.
 
   Otherwise the refusal stays, with the same reason.
-- Review: the first version (`b6d9ccb`) searched the arguments for dangerous names and the raw text for dangerous spellings. CodeRabbit showed four inputs that ran while the file was `clean`: a quoted `declare` or alias, a name reference, a subscript, and an external `read`. It also showed ordinary names such as `RANDOM_COLOR` refused, and the search repeated for each `read`. Targets are now proven, and the search runs once per file.
+- Review: the first version (`b6d9ccb`) searched the arguments for dangerous names and the raw text for dangerous spellings. CodeRabbit showed four inputs that ran while the file was `clean`: a quoted `declare` or alias, a name reference, a subscript, and an external `read`. It also showed ordinary names such as `RANDOM_COLOR` refused, and the search repeated for each `read`. Targets are now proven, and the search runs once per file. A second review, by an independent Claude, added `SRANDOM`, functions named `command` or `builtin`, names built by brace expansion or by octal and hexadecimal escapes, and `enable -n "$n"`. It also showed the rule disabled by a variable named `read` or by `systemctl enable`, and one slow pattern.
 - Choice: a here-document given to `read` stays `indeterminate`. It is the usual way to load a multi-line program into a variable, and accepting it would let comments through that are refused today.
 - Alternatives rejected:
   - adding `read` to the commands that ignore their input: the integer, redefinition and here-document cases above would become `clean`;
   - accepting a here-string only when it holds no `#`: D18 removed marker conditions because they do not establish what runs;
   - an exemption by path, file name or project: it would hide real comments.
 - Not a false positive: the `#!` line. The rule counts it "without exception", so `shebang` is unchanged. A script without it is started as `bash script`. Started directly, it runs in `/bin/sh` from zsh, and a direct `execve` fails with `ENOEXEC`.
-- Tests: 37 executed witnesses are in `fixtures/regression-corpus.json`, each with its `bash` output. The smoke test fails on 0.13.2, and when any one of the conditions above is removed in a throwaway copy.
+- Tests: 48 executed witnesses are in `fixtures/regression-corpus.json`, each with its `bash` output. The smoke test fails on 0.13.2, and when any one of the conditions above is removed in a throwaway copy.
 - Limits:
   - a loop fed by a here-string (`while read …; do …; done <<< "$x"`) stays `indeterminate`: its body can read the same input;
   - text stored by `read` and run later by `eval` is in `inventory`, like any text stored in a variable;
   - a function, alias or integer attribute set by another sourced file is not seen;
   - a command name built while the script runs is not seen, for example `local` held in a variable or an `eval` of computed text;
-  - of the integer names, only `OPTIND` and `HISTCMD` were seen running their input on `bash` 3.2. The four others are refused as a precaution.
+  - of the integer names, `OPTIND`, `HISTCMD`, `RANDOM` and `SRANDOM` run their input on `bash` 5.2, the first two on 3.2. The three others are refused as a precaution.
 - Version: `pdd-analyzers` 0.13.3. The report schema, the exit codes and the rule are unchanged.
 
 ## D26. A workflow `run` block is read by the shell of its step
@@ -825,21 +828,19 @@ D9 refuses every YAML text on several lines because its consumer is unknown. In 
 
 - Choice: the shell must be established by the file. It comes from `shell`, or from a runner named as Linux or macOS. `self-hosted` alone does not say which system runs, and PowerShell has other comments (`<# … #>`). The refusal names the missing fact, and `shell: bash -e {0}` supplies it with the default command unchanged.
 - Choice: the workflow is recognized by its structure. The write hook analyzes a copy that keeps only the file name, so a rule on `.github/workflows/` would give two answers for one file.
-- Choice: an expression is replaced by a variable of the same length. Its own literals must be plain words, because GitHub inserts them in the program text.
-- Choice: a line continued with `\` is joined when nested programs are looked for, as the shell does. Without it, `python run.py … \` followed by `-p …` was refused. This also applies to Compose programs.
+- Choice: a shell block is split into commands as in D24, so programs nested in it are analyzed. An expression is replaced by a variable of the same length. Its own literals must be plain words, because GitHub inserts them in the program text.
 - Alternatives rejected:
   - reading every block as `bash`: a PowerShell note on a Windows runner could be missed;
   - accepting a block without `#`: D18 removed marker conditions;
   - an exemption for `.github/workflows/`: it would hide real comments.
 - Evidence:
-  - `fixtures/workflow-corpus.json` holds 65 cases, checked by `compose-smoke-test.mjs`; 39 fail on 0.14.0. Each of 24 rules changed in a throwaway copy makes it fail.
+  - `fixtures/workflow-corpus.json` holds 66 cases, checked by `compose-smoke-test.mjs`; 41 fail on 0.14.0. Each of 22 rules changed in a throwaway copy makes it fail.
   - On the published head of the blocked project (665 files), one verdict changes: its workflow, from `indeterminate` to `clean`.
   - On ten workflows of a second private project with `self-hosted` runners, once comments were removed and the system was written, seven refused files became six `clean` and one still refused for a multi-line `options` value.
 - Limits:
   - GitHub Actions was not run: the behavior was read in its workflow syntax reference.
   - A value inserted by an expression while the workflow runs is not seen. A label that names a system is believed.
   - Composite actions (`action.yml`) are not read.
-  - A block that holds both a shell comment and a nested program (`python3 -c`) is `indeterminate`: the shell comment is listed, and the nested program is analyzed once it is removed.
   - Inside a block, a quoted text given to a command that is not an interpreter (`awk '…'`) goes to `inventory`, as in a `.sh` file.
 - Version: `pdd-analyzers` 0.15.0, because verdicts change. The report schema, the exit codes and the rule are unchanged.
 
