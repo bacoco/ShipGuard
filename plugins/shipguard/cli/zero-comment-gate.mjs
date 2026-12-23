@@ -22,7 +22,7 @@ export function shippedAnalyzers() {
   const release = resolve(plugin, '../..');
   const source = resolve(plugin, 'analyzers/pdd-analyzers');
   const packaged = resolve(release, 'analyzers');
-  const released = plugin === resolve(release, 'plugins/shipguard') && !existsSync(source) && existsSync(packaged);
+  const released = plugin === resolve(release, 'plugins/shipguard') && !existsSync(source);
   return released ? packaged : source;
 }
 

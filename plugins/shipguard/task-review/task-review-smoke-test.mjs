@@ -1231,15 +1231,15 @@ try {
     return directory;
   };
   let cases = 0;
-  const verifierOf = (pluginDir) => {
+  const verifierOf = (pluginDir, gatePath = resolve(pluginDir, 'cli/zero-comment-gate.mjs')) => {
     return (analyzers) => {
       cases += 1;
       const env = { ...process.env, SHIPGUARD_PDD: packagePdd };
       delete env.SHIPGUARD_ANALYZERS;
       if (analyzers) env.SHIPGUARD_ANALYZERS = analyzers;
       const live = frozenReport.files.map((entry) => entry.path);
-      const report = JSON.parse(execFileSync(process.execPath, [resolve(pluginDir, 'cli/zero-comment-gate.mjs'), '--rule-sha256', RULE_SHA, ...live], { cwd: repoDir, encoding: 'utf8', env }));
-      const run = spawnSync(process.execPath, [resolve(pluginDir, 'task-review/cli.mjs'), 'verify', '--state', freeze(`package-${cases}`, report), '--repo', repoDir, '--base', initialHead, '--live-meta', metaNoGatePath, '--run-gate=true', '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8', env });
+      const report = JSON.parse(execFileSync(process.execPath, [gatePath, '--rule-sha256', RULE_SHA, ...live], { cwd: repoDir, encoding: 'utf8', env }));
+      const run = spawnSync(process.execPath, [resolve(pluginDir, 'task-review/cli.mjs'), 'verify', '--state', freeze(`package-${cases}`, report), '--repo', repoDir, '--base', initialHead, '--live-meta', metaNoGatePath, '--gate-cli', gatePath, '--expected-rule-sha256', RULE_SHA], { encoding: 'utf8', env });
       const verdict = JSON.parse(run.stdout);
       assert.equal(run.status, 0, JSON.stringify(verdict.errors));
       assert.equal(verdict.real_approval, verdict.gate_run.bundled_gate);
@@ -1260,6 +1260,9 @@ try {
   const foreignAnalyzers = analyzersAt(resolve(fixtureRoot, 'elsewhere/analyzers'));
   assert.equal(verifyPackaged(foreignAnalyzers), false);
   assert.equal(packagedAt(resolve(packageRoot, 'shipguard/2.0.0'))(packagedAnalyzers), false);
+  const changedGate = resolve(packageRoot, 'plugins/shipguard/cli/changed-gate.mjs');
+  writeFileSync(changedGate, `${readFileSync(resolve(taskReviewDir, '../cli/zero-comment-gate.mjs'), 'utf8')}\n`);
+  assert.equal(verifierOf(resolve(packageRoot, 'plugins/shipguard'), changedGate)(packagedAnalyzers), false);
   const currentPackage = resolve(fixtureRoot, 'current');
   symlinkSync(packageRoot, currentPackage);
   const verifyCurrent = verifierOf(resolve(currentPackage, 'plugins/shipguard'));
